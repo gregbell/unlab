@@ -1,13 +1,13 @@
 import { CowDisk, createKernel, type KernelInstance, ZeroBase } from "unkernel/node";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { execAsRoot } from "../../src/runtime/guest.ts";
-import { imagePath } from "../support/images.ts";
+import { imagePath, kernelPath } from "../support/images.ts";
 
 let vm: KernelInstance;
 
 beforeAll(async () => {
 	const disks = [new CowDisk(new ZeroBase(2 ** 30)), new CowDisk(new ZeroBase(2 ** 30))];
-	vm = await createKernel({ distro: imagePath("lab"), disks, memoryMiB: 256, log: () => {} });
+	vm = await createKernel({ kernel: kernelPath(), distro: imagePath("lab"), disks, memoryMiB: 256, log: () => {} });
 });
 afterAll(() => vm.stop());
 

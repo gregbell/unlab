@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MAX_TEXT_BYTES } from "../../src/commands/index.ts";
 import { execAsRoot } from "../../src/runtime/guest.ts";
 import { writeFile } from "../../src/runtime/write-file.ts";
-import { imagePath } from "../support/images.ts";
+import { imagePath, kernelPath } from "../support/images.ts";
 
 /** What a browser would have kept of a disk. */
 class Kept implements OverlayStore {
@@ -35,7 +35,7 @@ class Kept implements OverlayStore {
 }
 
 async function openDisk(store: OverlayStore): Promise<CowDisk> {
-	const wasm = await readFile(new URL(import.meta.resolve("unkernel/unkernel.wasm")));
+	const wasm = await readFile(kernelPath());
 	const { datadisk } = bundledBoot(await WebAssembly.compile(wasm));
 	if (!datadisk) throw new Error("the kernel has no data disk");
 	return new CowDisk(SparseBase.fromKwsparse(decodeKwsparse(await gunzipIfNeeded(datadisk))), { store }).open();
@@ -49,7 +49,13 @@ describe.each(["alpine", "debian"] as const)("%s", (image) => {
 	const kept = new Kept();
 	let vm: KernelInstance;
 	const boot = async () =>
-		createKernel({ distro: imagePath(image), disks: [await openDisk(kept)], memoryMiB: 256, log: () => {} });
+		createKernel({
+			kernel: kernelPath(),
+			distro: imagePath(image),
+			disks: [await openDisk(kept)],
+			memoryMiB: 256,
+			log: () => {},
+		});
 	beforeAll(async () => {
 		vm = await boot();
 	});

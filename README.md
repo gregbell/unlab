@@ -606,10 +606,10 @@ npm run dev
 
 Open the URL printed by Vite. The distro download checks each root image's size
 and SHA-256 against the unkernel release that matches the pinned npm package,
-or, for the lab image, against [its pin](scripts/lab-image.ts). The kernel comes
-directly from that package's `unkernel.wasm`. The
-[image manifest](public/distros/distros.json) records the upstream build IDs and
-checksums.
+or, for the lab image, against [its pin](scripts/lab-image.ts). It also mirrors
+the unLAB kernel, which every machine boots, and checks it against
+[its pin](scripts/kernel.ts). The [image manifest](public/distros/distros.json)
+records the upstream build IDs and checksums.
 
 The lab image is Alpine with packages installed. It is a
 [release asset](https://github.com/gregbell/unlab/releases/tag/lab-image-1) that
@@ -674,6 +674,8 @@ a function that upstream's does not.
    `unlab-kernel.wasm`, its source in `unlab-kernel-source.tar.gz` (the upstream
    commit, the config file and the patches), and `report.json`. The size and
    SHA-256 are in the release notes.
+4. To boot it, change [the kernel pin](scripts/kernel.ts) to the new release,
+   its size and its SHA-256 in a pull request.
 
 To build locally, install what upstream's `setup.sh --check` lists, then run
 `npm run distros -- alpine` and `scripts/build-kernel.sh`. The output is in

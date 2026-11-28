@@ -8,7 +8,7 @@ import { defaultAddress, macStr, nodeMac } from "../../src/net/index.ts";
 import { execAsRoot, hostsScript, setupScript } from "../../src/runtime/guest.ts";
 import { LabNic } from "../../src/runtime/nic.ts";
 import { createShellTracker, type ShellEvent } from "../../src/runtime/shell-tracker.ts";
-import { imagePath } from "../support/images.ts";
+import { imagePath, kernelPath } from "../support/images.ts";
 
 const TOKEN = "0123456789abcdef";
 const SETUP = setupScript({
@@ -77,7 +77,13 @@ test("setup gives every shell a prompt that reports exit codes, and running it a
 	const nic = new LabNic({ mac: macStr(nodeMac(1)), toSwitch: () => {} });
 	let vm: KernelInstance | undefined;
 	try {
-		vm = await createKernel({ distro, net: nic, memoryMiB: 256, consoleSize: { cols: 100, rows: 30 } });
+		vm = await createKernel({
+			kernel: kernelPath(),
+			distro,
+			net: nic,
+			memoryMiB: 256,
+			consoleSize: { cols: 100, rows: 30 },
+		});
 		const console_ = tracked();
 		vm.onOutput((bytes) => console_.feed(bytes));
 

@@ -1,5 +1,5 @@
-// Mirror the images that machines boot, byte for byte: the distros unkernel.dev
-// serves, and the lab image (see lab-image.ts).
+// Mirror what machines boot, byte for byte: the unLAB kernel (see kernel.ts),
+// the distros unkernel.dev serves, and the lab image (see lab-image.ts).
 //
 // The distros live as assets on the GitHub release that matches the installed
 // unkernel package's version, indexed by distros.json with a size and a
@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { KERNEL } from "./kernel.ts";
 import { LAB_IMAGE } from "./lab-image.ts";
 
 const RELEASE_REPO = "pithings/unkernel";
@@ -33,10 +34,43 @@ interface Index {
 	distros: IndexEntry[];
 }
 
+/** A file to mirror and what it is pinned at. */
+interface Pinned {
+	file: string;
+	size: number;
+	sha256: string;
+	url: URL;
+	/** What the log calls it, and which build it is. */
+	label: string;
+	build: string;
+}
+
 async function sha256(path: URL): Promise<string> {
 	const h = createHash("sha256");
 	h.update(await readFile(path));
 	return h.digest("hex");
+}
+
+async function mirror(d: Pinned): Promise<void> {
+	const out = new URL(d.file, OUT);
+	const have = await stat(out).catch(() => null);
+	if (have?.size === d.size && (await sha256(out)) === d.sha256) {
+		console.log(`  ${d.label.padEnd(7)} already mirrored (${d.build})`);
+		return;
+	}
+	process.stdout.write(`  ${d.label.padEnd(7)} downloading ${(d.size / 1e6).toFixed(1)} MB ... `);
+	const res = await fetch(d.url);
+	if (!res.ok) throw new Error(`${d.file}: HTTP ${res.status}`);
+	const bytes = new Uint8Array(await res.arrayBuffer());
+	if (bytes.length !== d.size) throw new Error(`${d.file}: got ${bytes.length} bytes, it is pinned at ${d.size}`);
+	const sum = createHash("sha256").update(bytes).digest("hex");
+	if (sum !== d.sha256) throw new Error(`${d.file}: SHA-256 ${sum}, it is pinned at ${d.sha256}`);
+	// Written through a temporary name: a half-written file must never be
+	// left behind for the dev server to hand out.
+	const tmp = new URL(`${d.file}.part`, OUT);
+	await writeFile(tmp, bytes);
+	await rename(fileURLToPath(tmp), fileURLToPath(out));
+	console.log(`ok (${d.build})`);
 }
 
 async function main(): Promise<void> {
@@ -60,28 +94,10 @@ async function main(): Promise<void> {
 	if (!picked.length)
 		throw new Error(`no such distro: ${[...wanted].join(", ")} (have ${images.map((d) => d.name).join(", ")})`);
 
-	for (const d of picked) {
-		const out = new URL(d.file, OUT);
-		const have = await stat(out).catch(() => null);
-		if (have?.size === d.size && (await sha256(out)) === d.sha256) {
-			console.log(`  ${d.name.padEnd(7)} already mirrored (${d.image})`);
-			continue;
-		}
-		const url = new URL(d.file, d.release ?? base);
-		process.stdout.write(`  ${d.name.padEnd(7)} downloading ${(d.size / 1e6).toFixed(1)} MB ... `);
-		const res = await fetch(url);
-		if (!res.ok) throw new Error(`${d.file}: HTTP ${res.status}`);
-		const bytes = new Uint8Array(await res.arrayBuffer());
-		if (bytes.length !== d.size) throw new Error(`${d.file}: got ${bytes.length} bytes, it is pinned at ${d.size}`);
-		const sum = createHash("sha256").update(bytes).digest("hex");
-		if (sum !== d.sha256) throw new Error(`${d.file}: SHA-256 ${sum}, it is pinned at ${d.sha256}`);
-		// Written through a temporary name: a half-written image must never be
-		// left behind for the dev server to hand out.
-		const tmp = new URL(`${d.file}.part`, OUT);
-		await writeFile(tmp, bytes);
-		await rename(fileURLToPath(tmp), fileURLToPath(out));
-		console.log(`ok (${d.image})`);
-	}
+	// Whichever images were asked for: every machine boots it.
+	await mirror({ ...KERNEL, url: new URL(KERNEL.file, KERNEL.release), label: "kernel", build: KERNEL.name });
+	for (const d of picked)
+		await mirror({ ...d, url: new URL(d.file, d.release ?? base), label: d.name, build: d.image });
 
 	// The manifest lists every image actually mirrored, not just the ones this
 	// run asked for: fetching one distro must not un-list the others.
@@ -95,6 +111,7 @@ async function main(): Promise<void> {
 		release: base,
 		abi: index.abi,
 		base: index.base,
+		kernel: KERNEL,
 		distros: present.map(({ name, file, size, sha256, image, release }) => ({
 			name,
 			file,
@@ -105,7 +122,7 @@ async function main(): Promise<void> {
 		})),
 	};
 	await writeFile(new URL("distros.json", OUT), `${JSON.stringify(manifest, null, 2)}\n`);
-	console.log(`wrote public/distros/distros.json (${present.map((d) => d.name).join(", ")})`);
+	console.log(`wrote public/distros/distros.json (kernel, ${present.map((d) => d.name).join(", ")})`);
 }
 
 await main();

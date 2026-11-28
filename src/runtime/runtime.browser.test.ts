@@ -34,6 +34,7 @@ const config = (n: number): BootConfig => ({
 });
 
 function lab() {
+	if (!manifest) throw new Error("No mirrored images. Run: npm run distros alpine");
 	const t0 = performance.now();
 	const now = () => performance.now() - t0;
 	const events: RuntimeEvent[] = [];
@@ -47,7 +48,7 @@ function lab() {
 			},
 		},
 		capture,
-		manifest: manifest ?? { distros: [] },
+		manifest,
 		announce: () => {},
 		now,
 	});

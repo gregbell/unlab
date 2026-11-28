@@ -8,6 +8,7 @@ import { deleteDisks } from "./disk-stores.ts";
 import { createEngine, type Engine, type RuntimeStore } from "./engine.ts";
 import { Fabric } from "./fabric.ts";
 import { type DistroManifest, imageSource } from "./image.ts";
+import { kernelSource } from "./kernel.ts";
 import { createScreens } from "./screens.ts";
 import { startVm } from "./vm.ts";
 import { spawnVmWorker, startCopy } from "./worker.ts";
@@ -26,6 +27,7 @@ export interface RuntimeOptions {
 export function createRuntime(options: RuntimeOptions): Engine {
 	const { now } = options;
 	const clock = browserClock(now);
+	const kernel = kernelSource(options.manifest.kernel);
 	const engine = createEngine({
 		store: options.store,
 		capture: options.capture,
@@ -35,6 +37,7 @@ export function createRuntime(options: RuntimeOptions): Engine {
 		startVm: (boot, sink) =>
 			startVm(boot, sink, {
 				createWorker: spawnVmWorker,
+				kernel,
 				after: (ms, fn) => {
 					setTimeout(fn, ms);
 				},

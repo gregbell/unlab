@@ -1,9 +1,10 @@
 import { createKernel } from "unkernel/node";
 import { expect, test, vi } from "vitest";
 import { packageBackend } from "../../src/runtime/package-repositories.ts";
+import { kernelPath } from "../support/images.ts";
 
 test("guest HTTP reaches only the configured HTTPS repository paths", async () => {
-	const vm = await createKernel({ net: packageBackend() });
+	const vm = await createKernel({ kernel: kernelPath(), net: packageBackend() });
 	const mirror = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("mirror response"));
 	const get = (url: string) => vm.exec("wget", ["-T", "2", "-qO-", url]);
 	try {
