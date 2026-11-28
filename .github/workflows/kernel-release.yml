@@ -75,7 +75,7 @@ jobs:
           path: |
             .kernel/unkernel/vendor/build/kernel
             .kernel/unkernel/vendor/build/kernel-smp
-          key: kernel-out-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}-${{ steps.keys.outputs.clang }}-${{ hashFiles('kernel/kw_defconfig') }}
+          key: kernel-out-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}-${{ steps.keys.outputs.clang }}-${{ hashFiles('kernel/kw_defconfig', 'kernel/kw_smp.config') }}
           restore-keys: kernel-out-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}-${{ steps.keys.outputs.clang }}-
       - name: Build the kernel
         run: |

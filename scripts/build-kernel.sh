@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the unLAB kernel: upstream unkernel's source at the commit of the
-# pinned npm package, with unLAB's config (kernel/kw_defconfig) and patches:
-# those in kernel/patches/*.patch to upstream's repository, and those in
+# pinned npm package, with unLAB's config (kernel/kw_defconfig, and
+# kernel/kw_smp.config for the multi-CPU kernel) and patches: those in
+# kernel/patches/*.patch to upstream's repository, and those in
 # kernel/patches/linux/*.patch to Linux after upstream's series, each in name
 # order.
 # It is packed as upstream packs its own unkernel.wasm: the one-CPU kernel,
@@ -13,7 +14,7 @@
 #
 # Writes to KERNEL_OUT (default .kernel/out):
 #   unlab-kernel.wasm           the kernel
-#   unlab-kernel-source.tar.gz  the upstream commit, the config file and both sets of patches
+#   unlab-kernel-source.tar.gz  the upstream commit, the config files and both sets of patches
 #   report.md, report.json      size, SHA-256 and boot time beside upstream's own file,
 #                               and beside the pinned kernel when npm run distros mirrored it
 #
@@ -95,6 +96,9 @@ fi
 # newer than any .config it built: upstream's build configures, and checks
 # that no option was dropped, only when it is.
 cp "$root/kernel/kw_defconfig" "$ksrc/arch/wasm/configs/kw_defconfig"
+# The multi-CPU kernel's options are upstream's kw_smp.config and then unLAB's.
+git -C "$ksrc" checkout -q -- arch/wasm/configs/kw_smp.config
+cat "$root/kernel/kw_smp.config" >> "$ksrc/arch/wasm/configs/kw_smp.config"
 
 node -e '
 	const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
@@ -123,7 +127,7 @@ stage="$work/source"
 rm -rf "$stage"
 mkdir -p "$stage"
 printf 'repository https://github.com/pithings/unkernel\nversion %s\ncommit %s\n' "$version" "$commit" > "$stage/UPSTREAM"
-cp "$root/kernel/kw_defconfig" "$stage/"
+cp "$root/kernel/kw_defconfig" "$root/kernel/kw_smp.config" "$stage/"
 if [ -e "${patches[0]}" ]; then
 	mkdir "$stage/patches"
 	cp "${patches[@]}" "$stage/patches/"
