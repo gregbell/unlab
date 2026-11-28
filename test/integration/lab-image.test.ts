@@ -26,6 +26,15 @@ test("ip is iproute2's", async () => {
 	expect(await run("ip -j addr show lo")).toContain('"127.0.0.1"');
 });
 
+test("nft lists the kernel's ruleset, and iptables is its nf_tables front end", async () => {
+	await run("nft add table ip lab; nft add chain ip lab input '{ type filter hook input priority 0; }'");
+	expect(await run("nft list ruleset")).toMatch(/table ip lab \{\s+chain input \{\s+type filter hook input/);
+	expect(await run("iptables -V")).toMatch(/^iptables v[\d.]+ \(nf_tables\)$/);
+	await run("iptables -A INPUT -p tcp --dport 9 -j DROP");
+	expect(await run("nft list chain ip filter INPUT")).toContain("tcp dport 9");
+	await run("nft flush ruleset");
+});
+
 test("nginx starts as packaged, curl fetches from it, and tcpdump shows it", async () => {
 	await run("timeout 20 tcpdump -lni lo -c 3 'tcp port 80' > /tmp/capture 2>/dev/null & sleep 2; nginx");
 	expect(await run("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/")).toBe("404");
