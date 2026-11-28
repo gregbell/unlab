@@ -1,0 +1,38 @@
+name: Kernel budget
+
+# Checks the pinned unLAB kernel (scripts/kernel.ts) with scripts/check-kernel.ts: it must be built from the upstream
+# commit of the unkernel package that package.json pins, and a pull request that pins a kernel over the budget beside the
+# release before it fails until it has the label "kernel budget signed off". See "Release the kernel" in the README.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Only a pull request that changes the pin can need a sign-off. Any other already has the one its pin's pull request
+      # carried, as main does.
+      - name: Does the pull request change the pin?
+        id: pin
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch -q --depth 1 origin ${{ github.event.pull_request.base.sha }}
+          if git diff --quiet FETCH_HEAD -- scripts/kernel.ts; then
+            echo changed=false >> "$GITHUB_OUTPUT"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+          fi
+      - run: node scripts/check-kernel.ts
+        env:
+          KERNEL_BUDGET_SIGNED_OFF: ${{ steps.pin.outputs.changed != 'true' || contains(github.event.pull_request.labels.*.name, 'kernel budget signed off') }}
