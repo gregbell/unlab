@@ -93,6 +93,12 @@ CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
 CONFIG_NETFILTER_XT_MATCH_COMMENT=y
 CONFIG_IP_NF_IPTABLES=y
 CONFIG_IP_NF_TARGET_REJECT=y
+# a pod network across machines: VXLAN, flannel's default backend, carries a
+# bridge's segment in UDP between hosts; and the statistic match, with which
+# kube-proxy spreads a service over its endpoints (without it, one service with
+# two fails every rule kube-proxy loads)
+CONFIG_VXLAN=y
+CONFIG_NETFILTER_XT_MATCH_STATISTIC=y
 # ss(8) for unix, packet and netlink sockets (INET_DIAG is on by default)
 CONFIG_UNIX_DIAG=y
 CONFIG_PACKET_DIAG=y
