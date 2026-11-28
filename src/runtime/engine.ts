@@ -159,6 +159,8 @@ interface SessionEntry {
 	readonly screen: Screen;
 	/** A console is open for its machine's life. A shell is open from its pty's ready to its exit. */
 	state: "closed" | "opening" | "open";
+	/** What was typed into a shell while its pty was opening, for its shell once it has. */
+	typedAhead: string[];
 	/** The one line being typed or awaited. A shell runs one command at a time. */
 	injection: Injection | null;
 	/** The person has typed at this prompt and not yet run or cancelled it. */
@@ -322,6 +324,18 @@ export function createEngine(deps: EngineDeps): Engine {
 		if (data.includes("\r")) shellEvents(s, s.screen.submitted());
 	};
 
+	/** What the session's terminal sends, from the person or answering the guest. */
+	const typed = (s: SessionEntry, data: string) => {
+		if (s.state === "opening") {
+			s.typedAhead.push(data);
+			return;
+		}
+		const vm = readyVm(s.machine);
+		if (!vm || s.state !== "open") return;
+		if (!isTerminalReply(data)) s.drafting = !data.includes("\r") && !data.includes("\x03");
+		send(s, vm, data);
+	};
+
 	const endWrites = (entry: VmEntry | undefined, why: string) => {
 		for (const { path, settle } of entry?.writes.values() ?? []) {
 			settle({ kind: "unsure", reason: `${why} while ${path} was being written, so check whether it was.` });
@@ -412,6 +426,7 @@ export function createEngine(deps: EngineDeps): Engine {
 			s.state = "open";
 			// The screen may have been fitted while the pty was opening, when the guest could not be told.
 			entry.vm.resize(s.tty, s.screen.size.cols, s.screen.size.rows);
+			for (const data of s.typedAhead.splice(0)) typed(s, data);
 			dispatch({ type: "session/opened", session: s.id });
 		},
 		ptyBytes(ref, pty, bytes) {
@@ -492,13 +507,9 @@ export function createEngine(deps: EngineDeps): Engine {
 			injection: null,
 			drafting: false,
 			quietSince: null,
+			typedAhead: [],
 			screen: screens.create(id, {
-				input(data) {
-					const vm = readyVm(s.machine);
-					if (!vm || s.state !== "open") return;
-					if (!isTerminalReply(data)) s.drafting = !data.includes("\r") && !data.includes("\x03");
-					send(s, vm, data);
-				},
+				input: (data) => typed(s, data),
 				resize(cols, rows) {
 					const entry = vms.get(s.machine);
 					if (entry && entry.phase !== "dropped" && s.state === "open") entry.vm.resize(s.tty, cols, rows);
@@ -705,6 +716,7 @@ export function createEngine(deps: EngineDeps): Engine {
 					return;
 				}
 				s.state = "opening";
+				s.typedAhead = [];
 				entry.vm.openPty(s.tty, s.screen.size.cols, s.screen.size.rows);
 				return;
 			}
