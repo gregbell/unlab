@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Build the unLAB kernel: upstream unkernel's source at the commit of the
-# pinned npm package, with unLAB's config (kernel/kw_defconfig) and patches
-# (kernel/patches/*.patch, applied to upstream's repository in name order).
+# pinned npm package, with unLAB's config (kernel/kw_defconfig, and
+# kernel/kw_smp.config for the multi-CPU kernel) and patches: those in
+# kernel/patches/*.patch to upstream's repository, and those in
+# kernel/patches/linux/*.patch to Linux after upstream's series, each in name
+# order.
 # It is packed as upstream packs its own unkernel.wasm: the one-CPU kernel,
 # with the patch to the multi-CPU kernel, the base initramfs and the data
 # disk template in custom sections. The last two are copied from the pinned
@@ -11,7 +14,7 @@
 #
 # Writes to KERNEL_OUT (default .kernel/out):
 #   unlab-kernel.wasm           the kernel
-#   unlab-kernel-source.tar.gz  the upstream commit, the config file and the patches
+#   unlab-kernel-source.tar.gz  the upstream commit, the config files and both sets of patches
 #   report.md, report.json      size, SHA-256 and boot time beside upstream's own file,
 #                               and beside the pinned kernel when npm run distros mirrored it
 #
@@ -62,8 +65,11 @@ if [ -e "${patches[0]}" ]; then
 fi
 
 # Linux at upstream's base commit with upstream's series, made as upstream's
-# kernel/build.sh makes it. A tree made from another series is made again.
-series="$(cat "$src"/kernel/patches/linux/*.patch | sha256sum | cut -d' ' -f1)"
+# kernel/build.sh makes it, then unLAB's patches. A tree made from other
+# patches is made again.
+linux_patches=("$root"/kernel/patches/linux/*.patch)
+[ -e "${linux_patches[0]}" ] || linux_patches=()
+series="$(cat "$src"/kernel/patches/linux/*.patch "${linux_patches[@]}" | sha256sum | cut -d' ' -f1)"
 if [ -e "$ksrc/.git" ] && [ "$(cat "$ksrc/.git/unlab-series" 2>/dev/null)" != "$series" ]; then
 	rm -rf "$ksrc"
 fi
@@ -78,6 +84,9 @@ if [ ! -e "$ksrc/.git" ]; then
 	git -C "$ksrc.tmp" checkout -q --detach FETCH_HEAD
 	git -C "$ksrc.tmp" -c user.name=unkernel -c user.email=unkernel@localhost am -q "$src"/kernel/patches/linux/*.patch
 	git -C "$ksrc.tmp" checkout -q -b kw-arm64-user
+	# Left uncommitted, as the config is below: the banner's build id covers
+	# them, and upstream's check counts only its own series' commits.
+	[ ${#linux_patches[@]} -eq 0 ] || git -C "$ksrc.tmp" apply "${linux_patches[@]}"
 	echo "$series" > "$ksrc.tmp/.git/unlab-series"
 	mv "$ksrc.tmp" "$ksrc"
 fi
@@ -87,6 +96,9 @@ fi
 # newer than any .config it built: upstream's build configures, and checks
 # that no option was dropped, only when it is.
 cp "$root/kernel/kw_defconfig" "$ksrc/arch/wasm/configs/kw_defconfig"
+# The multi-CPU kernel's options are upstream's kw_smp.config and then unLAB's.
+git -C "$ksrc" checkout -q -- arch/wasm/configs/kw_smp.config
+cat "$root/kernel/kw_smp.config" >> "$ksrc/arch/wasm/configs/kw_smp.config"
 
 node -e '
 	const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
@@ -115,10 +127,14 @@ stage="$work/source"
 rm -rf "$stage"
 mkdir -p "$stage"
 printf 'repository https://github.com/pithings/unkernel\nversion %s\ncommit %s\n' "$version" "$commit" > "$stage/UPSTREAM"
-cp "$root/kernel/kw_defconfig" "$stage/"
+cp "$root/kernel/kw_defconfig" "$root/kernel/kw_smp.config" "$stage/"
 if [ -e "${patches[0]}" ]; then
 	mkdir "$stage/patches"
 	cp "${patches[@]}" "$stage/patches/"
+fi
+if [ ${#linux_patches[@]} -gt 0 ]; then
+	mkdir -p "$stage/patches/linux"
+	cp "${linux_patches[@]}" "$stage/patches/linux/"
 fi
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$stage" -cf - . | gzip -9n > "$out/unlab-kernel-source.tar.gz"
 
