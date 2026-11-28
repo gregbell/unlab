@@ -147,4 +147,4 @@ jobs:
             cat out/report.md
           } > notes.md
           gh release create "kernel-$n" out/unlab-kernel.wasm out/unlab-kernel-source.tar.gz out/report.json \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "The unLAB kernel $n" --notes-file notes.md --latest=false
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "The unLAB kernel $n" --notes-file notes.md --latest
