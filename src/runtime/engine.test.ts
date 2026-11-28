@@ -969,6 +969,24 @@ describe("sessions", () => {
 		expect(t.take()).toEqual([{ type: "session/ended", session: "node2:sh1" }]);
 	});
 
+	test("keys typed while a shell's pty opens reach it in order once it has, and none from an earlier opening", () => {
+		const t = setup();
+		const vm = t.ready(2);
+		t.run({ type: "screen/create", session: "node2:sh1" }, { type: "pty/open", session: "node2:sh1" });
+		t.screens.get("node2:sh1").io.input("lost");
+		t.run({ type: "pty/close", session: "node2:sh1" }, { type: "pty/open", session: "node2:sh1" });
+		vm.sent.length = 0;
+
+		t.screens.get("node2:sh1").io.input("echo sh-42");
+		t.screens.get("node2:sh1").io.input("\r");
+		expect(vm.sent).toEqual([]);
+		vm.sink.ptyOpened(vm.ref, 1);
+		expect(vm.sent.filter(([kind]) => kind === "write")).toEqual([
+			["write", 1, "echo sh-42"],
+			["write", 1, "\r"],
+		]);
+	});
+
 	test("pty/close closes the pty and reports the session ended, once", () => {
 		const t = setup();
 		const vm = t.ready(2);
