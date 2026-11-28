@@ -28,7 +28,8 @@ jobs:
           cache-dependency-path: tailcat/go.sum
       - run: npm ci
       - run: npm run tailcat
-      - run: npm run distros alpine debian lab
+      - run: npm run distros alpine debian lab | tee "$RUNNER_TEMP/distros.log"
+      - run: grep -F ' beside ' "$RUNNER_TEMP/distros.log" >> "$GITHUB_STEP_SUMMARY"
       - run: npx playwright install --with-deps chromium
       - run: npm run check
       - run: npm run test:integration
