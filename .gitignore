@@ -1,7 +1,8 @@
 node_modules/
 dist/
-# Mirrored distro images: fetched and SHA-256 checked by scripts/fetch-distros.ts
+# The mirrored kernel and distro images: fetched and SHA-256 checked by scripts/fetch-distros.ts
 public/distros/*.erofs
+public/distros/*.wasm
 
 # Personal Claude Code settings
 .claude/settings.local.json
