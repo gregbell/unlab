@@ -1,0 +1,149 @@
+name: Release the kernel
+
+# Run by hand from the Actions tab. It builds the unLAB kernel from main with scripts/build-kernel.sh, records its report
+# beside upstream's own kernel and, unless "publish" is unticked, publishes it as the next release kernel-<n>, with its
+# source. No push starts it. See "Release the kernel" in the README.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the kernel as the next kernel-<n> release (unticked, it is only built and reported)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kernel-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # As upstream's release workflow installs them.
+      - name: Install clang 22 and the host tools
+        run: |
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/apt.llvm.org.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" |
+            sudo tee /etc/apt/sources.list.d/llvm-22.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang-22 lld-22 llvm-22 cmake ninja-build flex bison bc m4
+          echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - run: npm ci
+      - run: npm run distros -- alpine
+      - name: Cache keys
+        id: keys
+        run: |
+          {
+            echo "unkernel=$(node -p "require('./package.json').dependencies.unkernel")"
+            echo "clang=$(clang --version | head -1 | sha256sum | cut -c1-16)"
+          } >> "$GITHUB_OUTPUT"
+      # The patched wasm-ld, about an hour to build here. Upstream's version pins its LLVM.
+      - name: Restore the toolchain
+        id: toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .kernel/unkernel/vendor/build/lld22/bin/lld
+            .kernel/unkernel/vendor/toolchain/bin
+          key: kernel-toolchain-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}
+      - name: Restore the kernel tree
+        id: linux-src
+        uses: actions/cache/restore@v4
+        with:
+          path: .kernel/unkernel/vendor/src/linux-wasm-kernel
+          key: kernel-linux-src-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}
+      # Any earlier build of the same tree: Kbuild rebuilds what the config changed.
+      - name: Restore the kernel build
+        id: kernel-out
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .kernel/unkernel/vendor/build/kernel
+            .kernel/unkernel/vendor/build/kernel-smp
+          key: kernel-out-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}-${{ steps.keys.outputs.clang }}-${{ hashFiles('kernel/kw_defconfig') }}
+          restore-keys: kernel-out-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}-${{ steps.keys.outputs.clang }}-
+      - name: Build the kernel
+        run: |
+          start=$SECONDS
+          scripts/build-kernel.sh
+          {
+            echo "## The unLAB kernel"
+            echo
+            cat .kernel/out/report.md
+            echo
+            echo "Built in $(( (SECONDS - start) / 60 )) min. Restored from the cache: the toolchain ${{ steps.toolchain.outputs.cache-hit || 'no' }}, the kernel tree ${{ steps.linux-src.outputs.cache-hit || 'no' }}, the kernel build ${{ steps.kernel-out.outputs.cache-matched-key || 'none' }}."
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Saved even when a later step fails, so an hour of wasm-ld is never lost; not when cancelled mid-build.
+      - name: Save the toolchain
+        if: ${{ !cancelled() && steps.toolchain.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .kernel/unkernel/vendor/build/lld22/bin/lld
+            .kernel/unkernel/vendor/toolchain/bin
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+      - name: Save the kernel tree
+        if: ${{ !cancelled() && steps.linux-src.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .kernel/unkernel/vendor/src/linux-wasm-kernel
+          key: ${{ steps.linux-src.outputs.cache-primary-key }}
+      - name: Save the kernel build
+        if: ${{ !cancelled() && steps.kernel-out.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .kernel/unkernel/vendor/build/kernel
+            .kernel/unkernel/vendor/build/kernel-smp
+          key: ${{ steps.kernel-out.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel
+          path: |
+            .kernel/out/unlab-kernel.wasm
+            .kernel/out/unlab-kernel-source.tar.gz
+            .kernel/out/report.json
+            .kernel/out/report.md
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel
+          path: out
+      - name: Publish the next kernel-<n> release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName \
+            --jq '[.[].tagName | select(test("^kernel-[0-9]+$")) | ltrimstr("kernel-") | tonumber] | max // 0')
+          n=$((last + 1))
+          {
+            echo "The unLAB kernel $n, built from \`${GITHUB_SHA::7}\` by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            echo "Its source is \`unlab-kernel-source.tar.gz\`: the upstream commit, the config file and the patches."
+            echo
+            cat out/report.md
+          } > notes.md
+          gh release create "kernel-$n" out/unlab-kernel.wasm out/unlab-kernel-source.tar.gz out/report.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "The unLAB kernel $n" --notes-file notes.md --latest=false
