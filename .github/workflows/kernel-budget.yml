@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 jobs:
   check:
@@ -22,17 +23,23 @@ jobs:
         with:
           node-version: 24
       # Only a pull request that changes the pin can need a sign-off. Any other already has the one its pin's pull request
-      # carried, as main does.
-      - name: Does the pull request change the pin?
+      # carried, as main does. The labels are read as the check runs, not from the event, because a rerun replays the
+      # event as it was.
+      - name: Is the pin signed off?
         id: pin
         if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          git fetch -q --depth 1 origin ${{ github.event.pull_request.base.sha }}
+          git fetch -q --depth 1 origin "$BASE"
           if git diff --quiet FETCH_HEAD -- scripts/kernel.ts; then
-            echo changed=false >> "$GITHUB_OUTPUT"
+            signed=true
           else
-            echo changed=true >> "$GITHUB_OUTPUT"
+            signed=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq 'any(.[]; .name == "kernel budget signed off")')
           fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
       - run: node scripts/check-kernel.ts
         env:
-          KERNEL_BUDGET_SIGNED_OFF: ${{ steps.pin.outputs.changed != 'true' || contains(github.event.pull_request.labels.*.name, 'kernel budget signed off') }}
+          KERNEL_BUDGET_SIGNED_OFF: ${{ github.event_name != 'pull_request' || steps.pin.outputs.signed == 'true' }}
