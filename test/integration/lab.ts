@@ -33,6 +33,12 @@ export interface MachineSetup {
 	readonly distro?: "alpine" | "debian" | "lab";
 	/** `packages` is the app's own gateway, which reaches only the package repositories. */
 	readonly gateway?: boolean | "packages";
+	/** Left out, 256. */
+	readonly memoryMiB?: number;
+	/** Left out, one. */
+	readonly cpus?: number;
+	/** The size of an empty disk, /dev/wdb, in GiB. Left out, none. */
+	readonly diskGiB?: number;
 }
 
 export interface TestMachine {
@@ -193,6 +199,9 @@ export async function bootLab(setups: readonly MachineSetup[], wiring: Wiring = 
 			distro: imagePath(setup.distro ?? "alpine"),
 			hosts,
 			gateway: setup.gateway ?? false,
+			memoryMiB: setup.memoryMiB,
+			cpus: setup.cpus,
+			diskGiB: setup.diskGiB,
 		};
 		const slot = setup.on ?? 0;
 		const machine = startMachine(data, workers, (nic, frame) => {

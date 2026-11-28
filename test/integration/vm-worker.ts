@@ -1,6 +1,6 @@
 // One machine, in its own thread: the browser worker's NICs and setup, on Node's kernel.
 import { parentPort, workerData } from "node:worker_threads";
-import { createKernel, directBackend, NetStack } from "unkernel/node";
+import { CowDisk, createKernel, directBackend, NetStack, ZeroBase } from "unkernel/node";
 import { WebSocket } from "ws";
 import type { Address, HostEntry } from "../../src/model/types.ts";
 import type { NicNo } from "../../src/net/index.ts";
@@ -24,6 +24,11 @@ export interface MachineData {
 	readonly hosts: readonly HostEntry[];
 	/** Whether eth0 reaches the internet through a gateway, or only the package repositories, as the app's does. */
 	readonly gateway: boolean | "packages";
+	/** Left out, 256. */
+	readonly memoryMiB?: number;
+	readonly cpus?: number;
+	/** The size of an empty disk, /dev/wdb, in GiB. Left out, none. */
+	readonly diskGiB?: number;
 }
 
 export type ToMachine =
@@ -76,7 +81,9 @@ try {
 		kernel: kernelPath(),
 		distro: data.distro,
 		net: nics.eth0,
-		memoryMiB: 256,
+		memoryMiB: data.memoryMiB ?? 256,
+		cpus: data.cpus,
+		disks: data.diskGiB ? [new CowDisk(new ZeroBase(data.diskGiB * 2 ** 30))] : undefined,
 		log: () => {},
 	});
 	const running = vm.exited.then(
