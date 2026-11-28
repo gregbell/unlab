@@ -67,7 +67,7 @@ async function guest() {
 		for (let block = 0; block < BLOCKS; block += 1 + (block % 3)) write(disk, block);
 		await disks[disk].flush();
 	}
-	const live: LiveDisk[] = disks.map((disk) => ({ disk, store: watchable(disk) }));
+	const live: LiveDisk[] = watchable(disks);
 	return { disks, live, log, write };
 }
 
