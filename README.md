@@ -664,18 +664,29 @@ pinned package, so the kernel is the only part that differs. The build fails
 when Kconfig drops an option the config asks for, or when either kernel imports
 a function that upstream's does not.
 
+Each release adds the config for one feature group.
+
 1. In **Actions**, choose **Release the kernel**, then **Run workflow** on
    `main`. It refuses any branch but `main`, and anyone but the owner. To build
    without publishing, untick **publish**.
 2. The run's summary compares the new kernel with upstream's `unkernel.wasm`:
    size, gzipped size, boot time, SHA-256, banner, and whether the two files are
-   identical.
+   identical. It also compares it with the release before it, which is the
+   kernel pinned when it was built. It shows the growth in gzipped size and boot
+   time, and whether that is within the budget of 500,000 bytes and 10%.
 3. A published run creates the next release, `kernel-<n>`. It attaches
    `unlab-kernel.wasm`, its source in `unlab-kernel-source.tar.gz` (the upstream
    commit, the config file and the patches), and `report.json`. The size and
    SHA-256 are in the release notes.
 4. To boot it, change [the kernel pin](scripts/kernel.ts) to the new release,
-   its size and its SHA-256 in a pull request.
+   its size and its SHA-256 in a pull request. The **Kernel budget** check reads
+   the release's `report.json`. When the kernel is over the budget, the check
+   fails until the pull request has the label `kernel budget signed off`. Only
+   someone with write access can add it.
+
+A version bump of the `unkernel` package and the kernel built from it go in one
+pull request. The **Kernel budget** check refuses a pinned kernel built from
+another upstream commit than the package's.
 
 To build locally, install what upstream's `setup.sh --check` lists, then run
 `npm run distros -- alpine` and `scripts/build-kernel.sh`. The output is in

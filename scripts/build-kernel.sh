@@ -12,7 +12,8 @@
 # Writes to KERNEL_OUT (default .kernel/out):
 #   unlab-kernel.wasm           the kernel
 #   unlab-kernel-source.tar.gz  the upstream commit, the config file and the patches
-#   report.md, report.json      size, SHA-256 and boot time beside upstream's own file
+#   report.md, report.json      size, SHA-256 and boot time beside upstream's own file,
+#                               and beside the pinned kernel when npm run distros mirrored it
 #
 # Needs what upstream's kernel/build.sh needs: clang 22 with the WebAssembly
 # target, lld and the llvm tools, Zig 0.16, cmake, ninja, flex, bison, bc, m4,
@@ -29,6 +30,7 @@ src="$work/unkernel"
 ksrc="$src/vendor/src/linux-wasm-kernel"
 distro="$root/public/distros/alpine.erofs"
 packaged="$root/node_modules/unkernel/dist/unkernel.wasm"
+pinned="$root/public/distros/unlab-kernel.wasm"
 
 version="$(node -p 'require(process.argv[1]).dependencies.unkernel' "$root/package.json")"
 installed="$(node -p 'require(process.argv[1]).version' "$root/node_modules/unkernel/package.json")"
@@ -120,5 +122,8 @@ if [ -e "${patches[0]}" ]; then
 fi
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$stage" -cf - . | gzip -9n > "$out/unlab-kernel-source.tar.gz"
 
-node "$root/scripts/kernel-report.ts" "$out/unlab-kernel.wasm" "$packaged" \
+# The pinned kernel, as npm run distros mirrors it, is the release before this one.
+previous=()
+[ ! -f "$pinned" ] || previous=(--previous "$pinned")
+node "$root/scripts/kernel-report.ts" "$out/unlab-kernel.wasm" "$packaged" "${previous[@]}" \
 	--unkernel "$src" --distro "$distro" --version "$version" --commit "$commit" --out "$out"
