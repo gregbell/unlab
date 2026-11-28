@@ -19,10 +19,16 @@ interface Watcher {
 	giveUp(error: unknown): Promise<void>;
 }
 
+/** Runs a save once every save before it has ended. */
+type InTurn = (save: () => Promise<void>) => Promise<void>;
+
 /** A disk's store, which a copy can watch. */
 export class WatchedStore implements OverlayStore {
 	watcher: Watcher | null = null;
-	constructor(private readonly store: OverlayStore) {}
+	constructor(
+		private readonly store: OverlayStore,
+		private readonly inTurn: InTurn,
+	) {}
 
 	get name(): string | undefined {
 		return this.store.name;
@@ -38,12 +44,13 @@ export class WatchedStore implements OverlayStore {
 
 	async save(puts: Block[], dels: number[], meta?: { gen: number }): Promise<void> {
 		await this.watcher?.replacing([...puts.map(([block]) => block), ...dels]);
+		const save = () => this.inTurn(() => this.store.save(puts, dels, meta));
 		try {
-			await this.store.save(puts, dels, meta);
+			await save();
 		} catch (error) {
 			if (!this.watcher || !isFull(error)) throw error;
 			await this.watcher.giveUp(error);
-			await this.store.save(puts, dels, meta);
+			await save();
 		}
 	}
 
@@ -56,17 +63,30 @@ export class WatchedStore implements OverlayStore {
 	}
 }
 
-/** From here on the disk's saves can be watched. */
-export function watchable(disk: CowDisk): WatchedStore {
-	if (!disk.store) throw new Error("a disk that is not kept cannot be copied");
-	const store = new WatchedStore(disk.store);
-	disk.store = store;
-	return store;
-}
-
 export interface LiveDisk {
 	readonly disk: CowDisk;
 	readonly store: WatchedStore;
+}
+
+/**
+ * From here on a machine's disks' saves can be watched, and they take turns.
+ * The browser counts a save under way against the others' room, so a small
+ * save to one disk could be refused before the one that filled the storage,
+ * and the machine would fail naming the wrong disk.
+ */
+export function watchable(disks: readonly CowDisk[]): LiveDisk[] {
+	let last = Promise.resolve();
+	const inTurn: InTurn = (save) => {
+		const now = last.then(save);
+		last = now.catch(() => {});
+		return now;
+	};
+	return disks.map((disk) => {
+		if (!disk.store) throw new Error("a disk that is not kept cannot be copied");
+		const store = new WatchedStore(disk.store, inTurn);
+		disk.store = store;
+		return { disk, store };
+	});
 }
 
 /** One disk as it is when this is made. */

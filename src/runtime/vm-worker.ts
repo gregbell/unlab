@@ -311,7 +311,7 @@ async function boot(c: VmConfig): Promise<void> {
 	}
 
 	const kept = vm.kernel.block.disks.filter((disk) => disk instanceof CowDisk);
-	disks = kept.map((disk) => ({ disk, store: watchable(disk) }));
+	disks = watchable(kept);
 	saved = vm.exited.then((exit) => {
 		over = true;
 		stopSharing?.();
