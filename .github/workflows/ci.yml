@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +33,36 @@ jobs:
       - run: npm run check
       - run: npm run test:integration
       - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: test-results
+          if-no-files-found: ignore
+
+  # The end-to-end specs run one at a time, as some time what the lab does, so they are split across runners instead.
+  e2e:
+    name: e2e (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.27.4
+          cache-dependency-path: tailcat/go.sum
+      - run: npm ci
+      - run: npm run tailcat
+      - run: npm run distros alpine debian lab
+      - run: npx playwright install --with-deps chromium
       - name: Prepare the loopback Tailcat relay and the released SSH client
         working-directory: tailcat
         run: |
@@ -41,13 +71,13 @@ jobs:
           curl -fsSLO https://github.com/tailscale/tailcat/releases/download/v0.8.0/tailcat_0.8.0_linux_amd64.tar.gz
           echo '46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61  tailcat_0.8.0_linux_amd64.tar.gz' | sha256sum -c -
           tar xzf tailcat_0.8.0_linux_amd64.tar.gz
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
         env:
           TAILCAT_BIN: ${{ runner.temp }}/tailcat
           TAILCAT_TEST_RELAY: ${{ runner.temp }}/unlab-test-relay
       - name: Say how long sixteen machines took, and the memory they held
-        if: always()
-        run: cat test-results/sixteen-machines.txt 2>/dev/null || echo "The test of sixteen machines did not get that far."
+        if: always() && hashFiles('test-results/sixteen-machines.txt') != ''
+        run: cat test-results/sixteen-machines.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -57,6 +87,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: test-results
+          name: test-results-${{ matrix.shard }}
           path: test-results
           if-no-files-found: ignore
