@@ -12,14 +12,14 @@ import {
 } from "unkernel/node";
 import { expect, test } from "vitest";
 import { execAsRoot } from "../../src/runtime/guest.ts";
-import { imagePath } from "../support/images.ts";
+import { imagePath, kernelPath } from "../support/images.ts";
 
 type Image = "alpine" | "debian";
 const GIB = 2 ** 30;
 
 /** The root disk as the app first makes it, in memory. */
 async function rootDisk(): Promise<CowDisk> {
-	const wasm = await readFile(new URL(import.meta.resolve("unkernel/unkernel.wasm")));
+	const wasm = await readFile(kernelPath());
 	const { datadisk } = bundledBoot(await WebAssembly.compile(wasm));
 	if (!datadisk) throw new Error("the kernel has no data disk");
 	return new CowDisk(SparseBase.fromKwsparse(decodeKwsparse(await gunzipIfNeeded(datadisk))));
@@ -40,6 +40,7 @@ async function boot<T>(
 	body: (run: (script: string) => Promise<string>) => Promise<T>,
 ): Promise<T> {
 	const vm = await createKernel({
+		kernel: kernelPath(),
 		distro: imagePath(image),
 		disks,
 		net: directBackend(),

@@ -11,6 +11,7 @@ import { MachineNics } from "../../src/runtime/machine-nics.ts";
 import { alpinePackageSetup, packageBackend } from "../../src/runtime/package-repositories.ts";
 import { PingingGateway } from "../../src/runtime/ping.ts";
 import { LAB_ORIGIN } from "../../src/streams/index.ts";
+import { kernelPath } from "../support/images.ts";
 import { sshPrograms } from "../support/ssh-programs.ts";
 
 export interface MachineData {
@@ -71,7 +72,13 @@ const nics = new MachineNics({
 });
 
 try {
-	const vm = await createKernel({ distro: data.distro, net: nics.eth0, memoryMiB: 256, log: () => {} });
+	const vm = await createKernel({
+		kernel: kernelPath(),
+		distro: data.distro,
+		net: nics.eth0,
+		memoryMiB: 256,
+		log: () => {},
+	});
 	const running = vm.exited.then(
 		({ reason, code }) => say({ type: "failed", reason: reason ?? `exit ${code}` }),
 		(error: unknown) => say({ type: "failed", reason: String(error) }),

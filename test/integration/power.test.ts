@@ -13,7 +13,7 @@ import {
 import { expect, test } from "vitest";
 import { execAsRoot } from "../../src/runtime/guest.ts";
 import { nextOf, saveDisks, shutDown } from "../../src/runtime/power.ts";
-import { imagePath } from "../support/images.ts";
+import { imagePath, kernelPath } from "../support/images.ts";
 
 type Image = "alpine" | "debian";
 const IMAGES: readonly Image[] = ["alpine", "debian"];
@@ -38,7 +38,7 @@ class Kept implements OverlayStore {
 
 /** The root disk as the app first makes it. */
 async function rootDisk(): Promise<CowDisk> {
-	const wasm = await readFile(new URL(import.meta.resolve("unkernel/unkernel.wasm")));
+	const wasm = await readFile(kernelPath());
 	const { datadisk } = bundledBoot(await WebAssembly.compile(wasm));
 	if (!datadisk) throw new Error("the kernel has no data disk");
 	const base = SparseBase.fromKwsparse(decodeKwsparse(await gunzipIfNeeded(datadisk)));
@@ -46,7 +46,7 @@ async function rootDisk(): Promise<CowDisk> {
 }
 
 const boot = (image: Image, disks: CowDisk[]): Promise<KernelInstance> =>
-	createKernel({ distro: imagePath(image), disks, memoryMiB: 256, log: () => {} });
+	createKernel({ kernel: kernelPath(), distro: imagePath(image), disks, memoryMiB: 256, log: () => {} });
 
 async function run(vm: KernelInstance, script: string): Promise<string> {
 	const { exitCode, stdout, stderr } = await execAsRoot(vm, script);
