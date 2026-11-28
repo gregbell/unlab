@@ -652,6 +652,34 @@ workflow `cli-release.yml` and the environment `npm`, and leave **Allow npm
 publish** and **Allow npm dist-tag** unticked. Under **Publishing access**,
 choose **Require two-factor authentication and disallow tokens**.
 
+### Release the kernel
+
+unLAB builds its own kernel. It uses upstream unkernel's source at the commit of
+the pinned `unkernel` package, with unLAB's [config](kernel/kw_defconfig) and
+any patches in `kernel/patches/`, which are applied to upstream's repository in
+name order. [The build script](scripts/build-kernel.sh) builds both the one-CPU
+and the multi-CPU kernel, and packs them as upstream packs its own
+`unkernel.wasm`. It takes the base initramfs and the data disk template from the
+pinned package, so the kernel is the only part that differs. The build fails
+when Kconfig drops an option the config asks for, or when either kernel imports
+a function that upstream's does not.
+
+1. In **Actions**, choose **Release the kernel**, then **Run workflow** on
+   `main`. It refuses any branch but `main`, and anyone but the owner. To build
+   without publishing, untick **publish**.
+2. The run's summary compares the new kernel with upstream's `unkernel.wasm`:
+   size, gzipped size, boot time, SHA-256, banner, and whether the two files are
+   identical.
+3. A published run creates the next release, `kernel-<n>`. It attaches
+   `unlab-kernel.wasm`, its source in `unlab-kernel-source.tar.gz` (the upstream
+   commit, the config file and the patches), and `report.json`. The size and
+   SHA-256 are in the release notes.
+
+To build locally, install what upstream's `setup.sh --check` lists, then run
+`npm run distros -- alpine` and `scripts/build-kernel.sh`. The output is in
+`.kernel/out`. The first build compiles a patched wasm-ld, which takes about an
+hour on two cores. Later builds are incremental.
+
 ## How it works
 
 Each guest runs in its own worker. When Linux sends an Ethernet frame, the
