@@ -612,7 +612,7 @@ the unLAB kernel, which every machine boots, and checks it against
 records the upstream build IDs and checksums.
 
 The lab image is Alpine with packages installed. It is a
-[release asset](https://github.com/gregbell/unlab/releases/tag/lab-image-1) that
+[release asset](https://github.com/gregbell/unlab/releases/tag/lab-image-2) that
 [this script](scripts/build-lab-image.ts) built.
 
 For SSH sharing in a local build, install Go 1.27.4 and run `npm run tailcat`

@@ -85,7 +85,7 @@ async function main(): Promise<void> {
 	const indexRes = await fetch(new URL("distros.json", base));
 	if (!indexRes.ok) throw new Error(`distros.json: HTTP ${indexRes.status}`);
 	const index = (await indexRes.json()) as Index;
-	const { abi, ...lab } = LAB_IMAGE;
+	const { abi, before, ...lab } = LAB_IMAGE;
 	if (abi !== index.abi) throw new Error(`The lab image was built for abi ${abi}, and unkernel is at ${index.abi}.`);
 	const images: IndexEntry[] = [...index.distros, lab];
 
@@ -98,6 +98,10 @@ async function main(): Promise<void> {
 	await mirror({ ...KERNEL, url: new URL(KERNEL.file, KERNEL.release), label: "kernel", build: KERNEL.name });
 	for (const d of picked)
 		await mirror({ ...d, url: new URL(d.file, d.release ?? base), label: d.name, build: d.image });
+	if (picked.includes(lab)) {
+		const grew = lab.size - before.size;
+		console.log(`${lab.image} is ${lab.size} bytes, ${grew < 0 ? "" : "+"}${grew} beside ${before.image}`);
+	}
 
 	// The manifest lists every image actually mirrored, not just the ones this
 	// run asked for: fetching one distro must not un-list the others.
