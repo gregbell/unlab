@@ -281,6 +281,7 @@ async function boot(c: VmConfig): Promise<void> {
 			),
 		);
 		vm = await createKernel({
+			kernel: c.kernel,
 			distro: new MemoryDisk(c.image),
 			disks: [{ kind: "data", template: "bundled", name: rootStore(c.n, c.set), size: root.gib * 2 ** 30 }, ...extras],
 			// The extra disks report their own.

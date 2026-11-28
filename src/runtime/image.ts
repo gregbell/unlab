@@ -8,6 +8,7 @@
 // in total; otherwise each worker gets its own copy of the array.
 
 import type { BlockDevice } from "unkernel";
+import type { KernelPin } from "./kernel.ts";
 
 const images = new Map<string, Promise<ArrayBufferLike>>();
 
@@ -31,8 +32,9 @@ export function loadImage(
 	return p;
 }
 
-/** The part of public/distros/distros.json that names the images. */
+/** The part of public/distros/distros.json that names the images and pins the kernel. */
 export interface DistroManifest {
+	readonly kernel: KernelPin;
 	readonly distros: readonly { readonly name: string; readonly file: string; readonly size: number }[];
 }
 
@@ -40,7 +42,10 @@ export interface DistroManifest {
  * Image bytes by manifest name, shared by every machine that asks. A failure
  * rejects with one sentence, which becomes the machine's failure reason.
  */
-export function imageSource(manifest: DistroManifest, base = "distros/"): (name: string) => Promise<ArrayBufferLike> {
+export function imageSource(
+	manifest: Pick<DistroManifest, "distros">,
+	base = "distros/",
+): (name: string) => Promise<ArrayBufferLike> {
 	return (name) => {
 		const distro = manifest.distros.find((d) => d.name === name);
 		if (!distro) return Promise.reject(new Error(`No image called ${name}.`));

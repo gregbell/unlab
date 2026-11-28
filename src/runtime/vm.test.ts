@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Address, BootConfig } from "../model/index.ts";
 import { defaultAddress } from "../net/index.ts";
+import type { KernelLoader } from "./kernel.ts";
 import type { FromVm, ToVm } from "./protocol.ts";
 import { SAVE_MS, STOP_GRACE_MS, startVm, type VmSink, type WorkerEvents } from "./vm.ts";
 
@@ -22,7 +23,16 @@ const NODE3: BootConfig = {
 
 type Call = readonly [name: keyof VmSink, ...args: unknown[]];
 
-function boot(attempt = 1, config = NODE3, released: Promise<unknown> = Promise.resolve()) {
+/** The smallest valid module: an empty one. */
+const KERNEL = new WebAssembly.Module(Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0));
+const SMP_KERNEL = new WebAssembly.Module(Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0));
+
+function boot(
+	attempt = 1,
+	config = NODE3,
+	released: Promise<unknown> = Promise.resolve(),
+	kernel: KernelLoader = async (smp) => (smp ? SMP_KERNEL : KERNEL),
+) {
 	const posted: { message: ToVm; transfer: Transferable[] }[] = [];
 	const timers: { ms: number; fn: () => void }[] = [];
 	const calls: Call[] = [];
@@ -74,6 +84,7 @@ function boot(attempt = 1, config = NODE3, released: Promise<unknown> = Promise.
 					terminate: () => terminated++,
 				};
 			},
+			kernel,
 			after: (ms, fn) => timers.push({ ms, fn }),
 			now: () => clock,
 		},
@@ -124,6 +135,7 @@ describe("boot", () => {
 					macs: ["52:54:00:88:00:0d"],
 					addresses: [{ ip: 0x0a58000d, prefix: 24 }],
 					image,
+					kernel: KERNEL,
 					memoryMiB: 256,
 					cpus: 1,
 					disks: { root: "4", extra: [] },
@@ -223,6 +235,26 @@ describe("failure reasons are the runtime's own words", () => {
 		const t = boot();
 		await t.imageFails(new Error("distros/alpine.erofs: HTTP 404"));
 		expect(t.calls.at(-1)).toEqual(["failed", AT, "distros/alpine.erofs: HTTP 404"]);
+		expect(t.messages()).toEqual([]);
+	});
+
+	test("a machine of several CPUs boots the kernel compiled for several", async () => {
+		const t = boot(1, { ...NODE3, spec: { ...NODE3.spec, cpus: 2 } });
+		await t.imageArrives();
+		const [message] = t.messages();
+		if (message?.type !== "boot") throw new Error("expected a boot message");
+		expect(message.cfg).toMatchObject({ cpus: 2 });
+		expect(message.cfg.kernel).toBe(SMP_KERNEL);
+	});
+
+	test("a kernel that cannot be had fails the machine with its sentence, and the worker is never booted", async () => {
+		const reason = "The unLAB kernel kernel-1 did not download: HTTP 404.";
+		const t = boot(1, NODE3, Promise.resolve(), () => Promise.reject(new Error(reason)));
+		await t.imageArrives();
+		expect(t.calls).toEqual([
+			["stage", AT, "fetching image"],
+			["failed", AT, reason],
+		]);
 		expect(t.messages()).toEqual([]);
 	});
 

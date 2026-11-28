@@ -16,6 +16,7 @@ import {
 	type StopHow,
 } from "../model/index.ts";
 import { NICS } from "../net/index.ts";
+import type { KernelLoader } from "./kernel.ts";
 import type { LinkTarget } from "./machine-link.ts";
 import { SYNC_MS } from "./power.ts";
 import type { CopyReport, FromVm, ToVm, VmConfig } from "./protocol.ts";
@@ -110,6 +111,8 @@ export interface WorkerEvents {
 
 export interface VmDeps {
 	createWorker(name: MachineName, on: WorkerEvents): WorkerLike;
+	/** Shared by every machine. Rejects, never throws. */
+	readonly kernel: KernelLoader;
 	/** Run fn once, ms from now. */
 	after(ms: number, fn: () => void): void;
 	now(): number;
@@ -205,7 +208,7 @@ export function startVm(boot: VmBoot, sink: VmSink, deps: VmDeps): Vm {
 
 	const post = (m: ToVm, transfer: Transferable[] = []) => worker.postMessage(m, transfer);
 
-	const cfg: Omit<VmConfig, "image"> = {
+	const cfg: Omit<VmConfig, "image" | "kernel"> = {
 		n: identity.n,
 		name: identity.name,
 		macs: NICS.slice(0, spec.nics.length).map((nic) => nicMac(identity.n, nic)),
@@ -222,9 +225,9 @@ export function startVm(boot: VmBoot, sink: VmSink, deps: VmDeps): Vm {
 	};
 
 	sink.stage(ref, "fetching image");
-	Promise.all([boot.image, boot.released]).then(
-		([image]) => {
-			if (!over) post({ type: "boot", cfg: { ...cfg, image } });
+	Promise.all([boot.image, deps.kernel((spec.cpus ?? 1) > 1), boot.released]).then(
+		([image, kernel]) => {
+			if (!over) post({ type: "boot", cfg: { ...cfg, image, kernel } });
 		},
 		(e: unknown) => fail(e instanceof Error ? e.message : String(e)),
 	);

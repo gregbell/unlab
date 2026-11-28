@@ -18,6 +18,8 @@ export interface VmConfig {
 	addresses: readonly (Address | null)[];
 	/** The distro image bytes, shared with every machine using the same image. */
 	image: ArrayBufferLike;
+	/** The unLAB kernel, compiled once for every machine with as many CPUs. */
+	kernel: WebAssembly.Module;
 	memoryMiB: number;
 	disks: Disks;
 	/** Which set of them. */
