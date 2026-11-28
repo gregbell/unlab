@@ -4,11 +4,11 @@
   "abi": 4,
   "base": "base-4bd86cee9865eecd",
   "kernel": {
-    "name": "kernel-1",
+    "name": "kernel-2",
     "file": "unlab-kernel.wasm",
-    "size": 11440861,
-    "sha256": "4cb232389fcb80d0b6106ee883a504d02afcc1249594b5f385eeced4c7910d76",
-    "release": "https://github.com/gregbell/unlab/releases/download/kernel-1/"
+    "size": 11818095,
+    "sha256": "16e42b22612d24e139df401ee5f293d5ea57d4b05f5cf9cab57917fdd9289b12",
+    "release": "https://github.com/gregbell/unlab/releases/download/kernel-2/"
   },
   "distros": [
     {
