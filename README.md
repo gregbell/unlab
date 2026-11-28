@@ -664,6 +664,15 @@ pinned package, so the kernel is the only part that differs. The build fails
 when Kconfig drops an option the config asks for, or when either kernel imports
 a function that upstream's does not.
 
+unLAB's patches to Linux itself are in `kernel/patches/linux/`, and are applied
+in name order after upstream's series. Each is a `git format-patch` file whose
+message says why Linux needs the change. The build leaves them uncommitted in
+its tree, `.kernel/unkernel/vendor/src/linux-wasm-kernel`, so the build id in
+the kernel's banner covers them. To add or change one, clone that tree, which
+gives upstream's series alone, commit the change there, and export it with
+`git format-patch --zero-commit -1`. When a patch changes, the next build makes
+the tree again and builds the kernel from scratch.
+
 Each release adds the config for one feature group.
 
 1. In **Actions**, choose **Release the kernel**, then **Run workflow** on

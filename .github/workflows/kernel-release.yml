@@ -51,7 +51,8 @@ jobs:
             echo "unkernel=$(node -p "require('./package.json').dependencies.unkernel")"
             echo "clang=$(clang --version | head -1 | sha256sum | cut -c1-16)"
           } >> "$GITHUB_OUTPUT"
-      # The patched wasm-ld, about an hour to build here. Upstream's version pins its LLVM.
+      # The patched wasm-ld, about an hour to build here. Upstream's version pins its LLVM,
+      # and unLAB's patches to Linux (kernel/patches/linux) leave it as it is.
       - name: Restore the toolchain
         id: toolchain
         uses: actions/cache/restore@v4
@@ -59,7 +60,7 @@ jobs:
           path: |
             .kernel/unkernel/vendor/build/lld22/bin/lld
             .kernel/unkernel/vendor/toolchain/bin
-          key: kernel-toolchain-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/**') }}
+          key: kernel-toolchain-${{ steps.keys.outputs.unkernel }}-${{ hashFiles('kernel/patches/*.patch') }}
       - name: Restore the kernel tree
         id: linux-src
         uses: actions/cache/restore@v4
