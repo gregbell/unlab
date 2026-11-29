@@ -334,9 +334,18 @@ export function fail(state: LabState, name: MachineName, attempt: number, reason
 	];
 	for (const port of portsOf(life)) effects.push({ type: "port/detach", port });
 	effects.push(...alone.effects);
-	effects.push({ type: "announce", text: [`${name} failed.`, reason].filter(Boolean).join(" ") });
-	const failed: Machine = { ...alone.machine, life: { phase: "failed", attempt, reason }, lastStop: null };
+	const [told, cut] = cutShort(alone.machine);
+	effects.push({ type: "announce", text: [`${name} failed.`, reason, ...cut].filter(Boolean).join(" ") });
+	const failed: Machine = { ...told, life: { phase: "failed", attempt, reason }, lastStop: null };
 	return step(put(alone.state, failed), effects);
+}
+
+/** The machine told that the checkpoint it was saving will not be, and the words for it. */
+function cutShort(machine: Machine): [Machine, string[]] {
+	const saving = savingOf(machine.life);
+	if (!saving) return [machine, []];
+	const reason = `${machine.name} stopped before checkpoint ${saving.name} was saved.`;
+	return [{ ...machine, unsaved: { set: saving.set, reason } }, [reason]];
 }
 
 /** The machine keeps its plugs, and its links until its worker is gone. */
@@ -346,10 +355,12 @@ function stopping(state: LabState, machine: Machine, next: Next, how: StopHow, e
 	const [, ...shells] = machine.sessions;
 	const closed = [...new Set([...ended, ...shells])];
 	const doing = next === "off" ? `${name} powering off` : `${name} rebooting`;
-	const said = closed.length === 0 ? doing : [`${doing}.`, ...closedWithIt(closed)].join(" ");
+	const [told, cut] = cutShort(alone.machine);
+	const after = [...closedWithIt(closed), ...cut];
+	const said = after.length === 0 ? doing : [`${doing}.`, ...after].join(" ");
 	return step(
 		put(alone.state, {
-			...alone.machine,
+			...told,
 			life: {
 				phase: "stopping",
 				attempt: life.attempt,

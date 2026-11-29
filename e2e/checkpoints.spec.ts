@@ -4,6 +4,8 @@ import {
 	agentPanel,
 	configuration,
 	crash,
+	heard,
+	listen,
 	openLab,
 	rackRow,
 	root,
@@ -394,7 +396,9 @@ test("a restore that runs out of storage, or whose checkpoint is gone, fails wit
 	expect(await written(page)).toBe("second\ntwo");
 });
 
-test("what stops under a checkpoint that is being saved ends it, and what would is refused", async ({ page }) => {
+test("what stops under a checkpoint that is being saved ends it and says so, and what would is refused", async ({
+	page,
+}) => {
 	await withCheckpoint(page);
 	await start(page, "save", "checkpoint_save", { machine: "node1", checkpoint: "cut" });
 	await lsSays(page, "saving cut");
@@ -404,10 +408,12 @@ test("what stops under a checkpoint that is being saved ends it, and what would 
 	}
 	expect(await call(page, "checkpoint_save", { machine: "node1", checkpoint: "other" })).toEqual({ error: busy });
 	expect(await call(page, "checkpoint_restore", { machine: "node1", checkpoint: "before" })).toEqual({ error: busy });
+	await listen(page);
 	await shell(page, 1, "sudo poweroff").catch(() => {});
 	expect(await finish(page, "save")).toEqual({
 		error: "node1 stopped before checkpoint cut was saved. Nothing was changed.",
 	});
+	expect(await heard(page)).toMatch(/^node1 powering off\. .*node1 stopped before checkpoint cut was saved\.$/m);
 	await status(page, "0 of 1 ready, 1 off");
 	expect(await names(page)).toEqual([["before"]]);
 	await expect.poll(() => databases(page)).toEqual([...kept(1, 0, 1), saved(1, 1)].sort());

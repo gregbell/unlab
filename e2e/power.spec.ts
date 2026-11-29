@@ -4,6 +4,8 @@ import {
 	configuration,
 	consoleOf,
 	crash,
+	heard,
+	listen,
 	openLab,
 	portRow,
 	rackRow,
@@ -53,18 +55,6 @@ const listed = async (page: Page) => ((await call(page, "machines_list", {})) as
 const consoleText = async (page: Page, name: string) =>
 	((await call(page, "shell_read", { machine: `${name}:console`, lines: 500 })) as { text: string }).text;
 
-const announced = (page: Page) =>
-	page.evaluate(() => {
-		const heard: string[] = [];
-		const region = document.querySelector("#unlab-announcer");
-		if (!region) throw new Error("no announcer");
-		new MutationObserver(() => {
-			if (region.textContent) heard.push(region.textContent);
-		}).observe(region, { childList: true, characterData: true, subtree: true });
-		Object.assign(window, { heard });
-	});
-const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard.join("\n"));
-
 for (const image of ["alpine", "debian"]) {
 	test(`reboot brings ${image} back as it was, with its files and without what only its memory held`, async ({
 		page,
@@ -85,7 +75,7 @@ for (const image of ["alpine", "debian"]) {
 		await root(page, "box", "echo synced > /root/synced; sync");
 		await typed(page, "sh box");
 		await expect(terminal(page, "box", "sh1")).toBeVisible();
-		await announced(page);
+		await listen(page);
 		// What a program writes when it is told to end is written while the machine shuts down.
 		await (await consoleOf(page, "box")).locator(".wterm").click();
 		await root(
@@ -127,7 +117,7 @@ for (const image of ["alpine", "debian"]) {
 		await typed(page, `spawn 1 ${image} --extra-disk 1`);
 		await status(page, "1 of 1 ready");
 		const before = await listed(page);
-		await announced(page);
+		await listen(page);
 
 		await typed(page, "sh node1");
 		await expect(screen(page, "node1", "sh1")).toContainText("⇒");
@@ -341,7 +331,7 @@ test("a guest that does not shut down is stopped, says so, and keeps what its di
 		'printf "#!/bin/sh\\n" > /usr/local/sbin/poweroff; cp /usr/local/sbin/poweroff /usr/local/sbin/reboot',
 	);
 	await root(page, 1, "echo late > /root/late; printf raw | dd of=/dev/wdc bs=1M seek=7 conv=notrunc 2>/dev/null");
-	await announced(page);
+	await listen(page);
 	const said = "It did not shut down in 10 s, so it was stopped, and what it had not written to disk may be lost.";
 	const asked = Date.now();
 	expect(await call(page, "machines_poweroff", { names: "node1" })).toEqual({
@@ -433,7 +423,7 @@ test("a NIC that is gone from a running guest is said, and one that went down wi
 	page.on("console", (message) => {
 		if (/eth1/.test(message.text())) warned.push(message.text());
 	});
-	await announced(page);
+	await listen(page);
 	for (const command of ["reboot", "poweroff"]) {
 		await keys(page, "node1", command);
 		await expect(rail(page, "node1")).toContainText(command === "reboot" ? "booting" : "off");
