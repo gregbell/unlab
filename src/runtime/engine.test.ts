@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { testClock } from "../../test/support/clock.ts";
 import { arpRequest, mac, ping, routedPing } from "../../test/support/frames.ts";
 import { port0 } from "../../test/support/ports.ts";
+import { fakeScreens } from "../../test/support/screens.ts";
 import { createCaptureLog } from "../capture/index.ts";
 import type { FileOutcome, GuestFile } from "../commands/index.ts";
 import {
@@ -19,7 +20,6 @@ import {
 	parseMachineName,
 	parseSwitchName,
 	type RuntimeEvent,
-	type SessionId,
 	type StopHow,
 	type SwitchName,
 	type Tree,
@@ -28,10 +28,7 @@ import {
 import { defaultAddress, isForBridges } from "../net/index.ts";
 import { createEngine, ExecRefused } from "./engine.ts";
 import { Fabric } from "./fabric.ts";
-import type { MarkSource } from "./mark-store.ts";
 import type { CopyJob, CopyReport } from "./protocol.ts";
-import type { LineMark, Screen, ScreenIo, Screens } from "./screens.ts";
-import { createShellTracker } from "./shell-tracker.ts";
 import type { StartVm, Tty, Vm, VmBoot, VmRef, VmSink } from "./vm.ts";
 
 const ESC = "\x1b";
@@ -59,106 +56,6 @@ function config(n: number, hosts: readonly HostEntry[] = hostsOf(n), image = "al
 		set: 0,
 		hosts,
 	};
-}
-
-interface FakeMark extends LineMark {
-	readonly line: string;
-	ended: number;
-}
-
-interface FakeScreen extends Screen {
-	readonly io: ScreenIo;
-	readonly written: Uint8Array[];
-	readonly made: FakeMark[];
-	readonly notes: string[];
-	text(): string;
-	/** What the next mark's rows will read as. */
-	printed: string;
-	/** Whether the next mark's start has left the scrollback. */
-	cut: boolean;
-	resizeTo(cols: number, rows: number): void;
-}
-
-function fakeScreens() {
-	const live = new Map<SessionId, FakeScreen>();
-	const disposed: SessionId[] = [];
-	const screens: Screens = {
-		create(session, io) {
-			const tracker = createShellTracker();
-			const written: Uint8Array[] = [];
-			const made: FakeMark[] = [];
-			const notes: string[] = [];
-			let size = { cols: 100, rows: 30 };
-			const screen: FakeScreen = {
-				session,
-				io,
-				written,
-				made,
-				notes,
-				printed: "",
-				cut: false,
-				text: () => written.map((b) => new TextDecoder().decode(b)).join(""),
-				get shell() {
-					return tracker.phase;
-				},
-				expectPromptToken(token) {
-					tracker.expectToken(token);
-				},
-				get size() {
-					return size;
-				},
-				resizeTo(cols, rows) {
-					size = { cols, rows };
-					io.resize(cols, rows);
-				},
-				note(text) {
-					notes.push(text);
-				},
-				write(b) {
-					written.push(b);
-					return tracker.scan(b);
-				},
-				submitted: () => tracker.submitted(),
-				get expectsTypedAhead() {
-					return tracker.expectsTypedAhead;
-				},
-				settle: () => tracker.settle(),
-				mount: async () => {},
-				setVisible() {},
-				setFocused() {},
-				beginMark(source: MarkSource, line: string) {
-					const mark: FakeMark = {
-						source,
-						line,
-						ended: 0,
-						end() {
-							mark.ended++;
-						},
-						output: () => ({ text: screen.printed, truncated: screen.cut }),
-					};
-					made.push(mark);
-					return mark;
-				},
-				marks: () => [],
-				subscribe: () => () => {},
-				lastLines: () => "",
-				readText: () => "",
-			};
-			live.set(session, screen);
-			return screen;
-		},
-		get: (session) => live.get(session),
-		dispose(session) {
-			live.delete(session);
-			disposed.push(session);
-		},
-	};
-	const get = (session: SessionId): FakeScreen => {
-		const s = live.get(session);
-		if (!s) throw new Error(`no screen for ${session}`);
-		return s;
-	};
-	return { screens, get, disposed };
 }
 
 interface FakeVm extends Vm {

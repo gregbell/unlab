@@ -1,31 +1,32 @@
-// A lab that command-bar lines build, on real kernels in Node: the page's store and every verb, through the
-// parser that the bar and the agent tools use, with the engine's part played here. What the model asks of
-// the switches goes to a fabric as the engine sends it, and a machine it boots is a kernel in its own thread.
+// A lab that command-bar lines build, on real kernels in Node: the page's store, engine and every verb, through
+// the parser that the bar and the agent tools use. A machine the engine boots is a kernel in a thread of its own,
+// and a line run in it runs as root without a terminal, which Node does not have.
 
-import type { Worker } from "node:worker_threads";
+import { randomBytes } from "node:crypto";
+import { type CaptureLog, createCaptureLog, type SwitchedFrame } from "../../src/capture/index.ts";
 import { createRegistry, type ExecPort, isLineError, parseLine, type Result, VERBS } from "../../src/commands/index.ts";
 import {
 	type CableCounters,
+	clockHz,
 	createStore,
-	type Effect,
 	initialState,
 	type LabState,
-	type MachineName,
 	machineList,
 	nicMac,
 	type PortRef,
 	parseSessionId,
 	restoreWorkspace,
+	type Store,
 	type SwitchName,
 	saveWorkspace,
 } from "../../src/model/index.ts";
-import { defaultName, NICS, type NicNo, switchAddress } from "../../src/net/index.ts";
+import type { NicNo } from "../../src/net/index.ts";
 import { nodeClock } from "../../src/runtime/clock.ts";
+import { createEngine } from "../../src/runtime/engine.ts";
 import { Fabric, type TapEvent } from "../../src/runtime/fabric.ts";
-import { createPump } from "../../src/runtime/pump.ts";
 import { seededStreams } from "../support/conditions.ts";
-import { imagePath } from "../support/images.ts";
-import { startMachine, type TestMachine } from "./lab.ts";
+import { fakeScreens } from "../support/screens.ts";
+import { imageBytes, nodeVms } from "./node-vms.ts";
 
 /** A frame as a switch carried it, by the switch's name. */
 export interface NamedTap extends TapEvent {
@@ -63,137 +64,51 @@ const READY_MS = 120_000;
 export async function commandLab(saved: string | null = null): Promise<CommandedLab> {
 	const clock = nodeClock();
 	const frames: NamedTap[] = [];
-	const names: SwitchName[] = [];
-	const slots = new Map<SwitchName, number>();
-	const fabric = new Fabric(
-		{
-			tap: (slot, e) => frames.push({ ...e, switch: names[slot], at: clock.now() }),
-			storm: () => {},
-			tree: (slot, tree) => store.dispatchRuntime({ type: "switch/tree", switch: names[slot], tree }),
+	const log = createCaptureLog({ now: () => clock.now(), schedule: (fn) => queueMicrotask(fn) });
+	// The engine's own log, which also keeps each frame for the test. The switchboard hands it the whole of the fabric's tap.
+	const capture: CaptureLog = Object.create(log, {
+		appendFrame: {
+			value(frame: SwitchedFrame) {
+				frames.push({ ...(frame as SwitchedFrame & TapEvent), at: clock.now() });
+				log.appendFrame(frame);
+			},
 		},
-		{ random: seededStreams() },
-	);
-	const pump = createPump(fabric, clock);
-	const slotOf = (name: SwitchName): number => {
-		const known = slots.get(name);
-		if (known !== undefined) return known;
-		const slot = fabric.addSwitch();
-		slots.set(name, slot);
-		names[slot] = name;
-		return slot;
-	};
-
-	const workers: Worker[] = [];
-	const running = new Map<MachineName, TestMachine>();
-	const delivers = new Map<MachineName, (nic: NicNo, frame: Uint8Array) => void>();
-	/** Where each machine's NICs are plugged in. */
-	const sockets = new Map<MachineName, Map<NicNo, PortRef>>();
-	const socketsOf = (machine: MachineName) => sockets.get(machine) ?? sockets.set(machine, new Map()).get(machine);
-
-	const boot = (effect: Extract<Effect, { type: "vm/boot" }>): void => {
-		const { machine, attempt, config } = effect;
-		const { identity, spec, hosts } = config;
-		const started = startMachine(
-			{
-				n: identity.n,
-				name: identity.name,
-				namedPrompt: identity.name !== defaultName(identity.n),
-				addresses: spec.nics.map(({ address }) => address),
-				macs: NICS.slice(0, spec.nics.length).map((nic) => nicMac(identity.n, nic)),
-				distro: imagePath(spec.image as "alpine" | "debian" | "lab"),
-				hosts,
-				gateway: spec.gateway ? "packages" : false,
-			},
-			workers,
-			(nic, frame) => {
-				const at = sockets.get(machine)?.get(nic);
-				if (at) pump.receive(slotOf(at.switch), at.port, frame);
-			},
-		);
-		delivers.set(machine, started.deliver);
-		started.ready.then(
-			(vm) => {
-				running.set(machine, vm);
-				store.dispatchRuntime({ type: "vm/ready", machine, attempt, bootMs: Math.round(vm.bootMs) });
-			},
-			(error: unknown) => store.dispatchRuntime({ type: "vm/failed", machine, attempt, reason: String(error) }),
-		);
-	};
-
-	// As the engine runs them, for what a switch or a machine's kernel does. The rest is the page's own.
-	const runEffect = (effect: Effect): void => {
-		switch (effect.type) {
-			case "vm/boot":
-				boot(effect);
-				return;
-			case "vm/stop":
-				running.delete(effect.machine);
-				store.dispatchRuntime({
-					type: "vm/stopped",
-					machine: effect.machine,
-					attempt: effect.attempt,
-					clean: true,
-					at: clock.now(),
-				});
-				return;
-			case "port/attach": {
-				const { machine, nic, port } = effect;
-				const slot = slotOf(port.switch);
-				socketsOf(machine)?.set(nic, port);
-				fabric.attach(slot, port.port, { deliver: (frame) => delivers.get(machine)?.(nic, frame) });
-				fabric.setLink(slot, port.port, false);
-				return;
-			}
-			case "port/detach":
-				fabric.detach(slotOf(effect.port.switch), effect.port.port);
-				return;
-			case "cable/attach": {
-				const [a, b] = effect.ends;
-				fabric.cable({ slot: slotOf(a.switch), port: a.port }, { slot: slotOf(b.switch), port: b.port });
-				fabric.setLink(slotOf(a.switch), a.port, false);
-				return;
-			}
-			case "cable/detach":
-				fabric.detach(slotOf(effect.ends[0].switch), effect.ends[0].port);
-				return;
-			case "cable/link":
-				if (!effect.cut) fabric.setLink(slotOf(effect.ends[0].switch), effect.ends[0].port, effect.up);
-				break;
-			case "link/set":
-				fabric.setLink(slotOf(effect.port.switch), effect.port.port, effect.up);
-				break;
-			case "port/vlan":
-				fabric.setVlan(slotOf(effect.port.switch), effect.port.port, effect.vlan);
-				return;
-			case "port/conditions":
-				fabric.setConditions(slotOf(effect.port.switch), effect.port.port, effect.conditions);
-				return;
-			case "switch/stp":
-				fabric.setTree(slotOf(effect.switch), effect.on ? { address: switchAddress(effect.switch) } : null);
-				break;
-			case "switch/priority":
-				fabric.setPriority(slotOf(effect.switch), effect.priority);
-				break;
-			case "port/cost":
-				fabric.setCost(slotOf(effect.port.switch), effect.port.port, effect.cost);
-				break;
-			default:
-				return;
-		}
-		pump.wake();
-	};
-
+	});
+	const vms = nodeVms();
 	const restored = restoreWorkspace(initialState(IMAGES, { width: 1300, height: 500 }), saved);
-	const store = createStore(restored.state, runEffect);
-	for (const effect of restored.effects) runEffect(effect);
+	const store: Store = createStore(restored.state, (effect) => engine.run(effect));
+	const engine = createEngine({
+		store,
+		clock,
+		// What a cable loses and reorders is the same from run to run.
+		newFabric: (events) => new Fabric(events, { random: seededStreams() }),
+		capture,
+		screens: fakeScreens().screens,
+		startVm: vms.startVm,
+		image: imageBytes,
+		deleteDisks: () => {},
+		startCopy: (job, on) => {
+			on({ kind: "failed", reason: `${job.copy.machine}: a lab in Node keeps no checkpoints.` });
+			return () => {};
+		},
+		announce: () => {},
+		every(ms, fn) {
+			const id = setInterval(fn, ms);
+			return () => clearInterval(id);
+		},
+		promptToken: () => randomBytes(8).toString("hex"),
+	});
+	for (const effect of restored.effects) engine.run(effect);
+	// As the page starts it: at rest the model still needs a clock, or its idea of now never moves.
+	engine.run({ type: "clock", hz: clockHz(store.state) });
 
 	const exec: ExecPort = {
 		async inject(session, line) {
 			const machine = parseSessionId(session)?.machine;
-			const vm = machine && running.get(machine);
-			if (!vm) throw new Error(`${session} is not at a prompt.`);
+			if (!machine || store.state.machines[machine]?.life.phase !== "ready")
+				throw new Error(`${session} is not at a prompt.`);
 			const started = performance.now();
-			const { exitCode, stdout, stderr } = await vm.exec(line);
+			const { exitCode, stdout, stderr } = await vms.exec(machine, line);
 			const output = `${stdout}${stderr}`;
 			const lines = output.split("\n").filter((one) => one.trim() !== "");
 			return { exitCode, output, truncated: false, lastLine: lines.at(-1) ?? "", ms: performance.now() - started };
@@ -205,12 +120,8 @@ export async function commandLab(saved: string | null = null): Promise<Commanded
 			dispatch: (event) => store.dispatchCommand(event),
 			until: store.until,
 			now: () => clock.now(),
-			carried: (port) => fabric.carried(slotOf(port.switch), port.port),
-			switches: {
-				macTable: (of) => fabric.macTable(slotOf(of), clock.now()),
-				totals: (of) => fabric.totals(slotOf(of)),
-				now: () => clock.now(),
-			},
+			carried: engine.reads.carried,
+			switches: { ...engine.reads, now: () => clock.now() },
 			capture: { frames: () => [], startedAt: 0 },
 			download: () => {
 				throw new Error("This lab saves no files.");
@@ -233,22 +144,18 @@ export async function commandLab(saved: string | null = null): Promise<Commanded
 		},
 		async ready() {
 			const timeout = AbortSignal.timeout(READY_MS);
-			await store.until(
-				(state) => machineList(state).every(({ name, life }) => life.phase === "ready" && running.has(name)),
-				timeout,
-			);
+			await store.until((state) => machineList(state).every(({ life }) => life.phase === "ready"), timeout);
 		},
 		get state() {
 			return store.state;
 		},
 		frames,
-		carried: (port) =>
-			fabric.carried(slotOf(port.switch), port.port) ?? { delivered: 0, dropped: { loss: 0, rate: 0, mtu: 0 } },
+		carried: (port) => engine.reads.carried(port) ?? { delivered: 0, dropped: { loss: 0, rate: 0, mtu: 0 } },
 		saved: () => saveWorkspace(store.state),
 		async stop() {
-			pump.stop();
+			engine.dispose();
 			clock.stop();
-			await Promise.all(workers.map((worker) => worker.terminate()));
+			await vms.stop();
 		},
 	};
 }
