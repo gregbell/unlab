@@ -1,11 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { status, typed } from "./lab.ts";
 import { call, finish, start } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 async function openLab(page: Page): Promise<void> {
 	await page.goto("/");

@@ -325,7 +325,7 @@ function settleKeyboard(state: LabState): LabState {
 	const visible = visiblePanes(panes);
 	const holder = keyboardHolder(keyboard);
 	if (holder !== null && visible.includes(holder)) return state;
-	const heir = lastFocused(panes, visible) ?? (visible.length > 0 ? visible[0] : null);
+	const heir = lastFocused(panes, visible) ?? visible[0] ?? null;
 	if (keyboard.kind === "bar") return withKeyboard(state, { kind: "bar", returnTo: heir });
 	if (heir === null) return withKeyboard(state, NOWHERE);
 	return withKeyboard(patch(state, { panes: focusPane(panes, heir) }), { kind: "pane", machine: heir });

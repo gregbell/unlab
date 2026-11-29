@@ -55,36 +55,3 @@ export function browserClock(now: () => number): Clock {
 		},
 	};
 }
-
-/**
- * Node's clock, for the lab on real kernels in tests. A chain of MessagePort
- * messages there runs ahead of every timer, so a task of its own is an immediate.
- */
-export function nodeClock(now: () => number = () => performance.now()): Clock {
-	const timers = new Set<ReturnType<typeof setTimeout>>();
-	let stopped = false;
-	return {
-		now,
-		after(ms, fn) {
-			const id = setTimeout(() => {
-				timers.delete(id);
-				fn();
-			}, ms);
-			timers.add(id);
-			return () => {
-				clearTimeout(id);
-				timers.delete(id);
-			};
-		},
-		soon(fn) {
-			setImmediate(() => {
-				if (!stopped) fn();
-			});
-		},
-		stop() {
-			stopped = true;
-			for (const id of timers) clearTimeout(id);
-			timers.clear();
-		},
-	};
-}

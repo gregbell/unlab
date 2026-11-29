@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
 	configuration,
 	inspector,
@@ -17,10 +16,6 @@ import { call } from "./webmcp.ts";
 
 /** When set, the test also saves screenshots of a lab with a two-NIC machine there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 /** node3 has two NICs and forwards between node1's subnet and node2's. */
 async function openRouted(page: Page): Promise<void> {

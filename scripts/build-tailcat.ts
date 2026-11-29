@@ -8,12 +8,16 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const cwd = resolve(root, "tailcat");
 const go = process.env.GO ?? "go";
 const env = { ...process.env, GOTOOLCHAIN: "go1.27.4" };
-const run = (args, options = {}) => execFileSync(go, args, { cwd, env, stdio: "inherit", ...options });
-const version = run(["version"], { encoding: "utf8", stdio: "pipe" });
+const wasmEnv = { ...env, GOOS: "js", GOARCH: "wasm", CGO_ENABLED: "0" };
+const run = (args: string[], runEnv = env) => execFileSync(go, args, { cwd, env: runEnv, stdio: "inherit" });
+/** What the command prints, as text. */
+const read = (args: string[], runEnv = env) =>
+	execFileSync(go, args, { cwd, env: runEnv, encoding: "utf8", stdio: "pipe" });
+const version = read(["version"]);
 if (!version.startsWith("go version go1.27.4 ")) throw new Error("Tailcat requires Go 1.27.4.");
 const output = resolve(root, "public/tailcat");
 mkdirSync(output, { recursive: true });
-const tags = run(["run", "./tags"], { encoding: "utf8", stdio: "pipe" }).trim();
+const tags = read(["run", "./tags"]).trim();
 run(
 	[
 		"build",
@@ -26,18 +30,16 @@ run(
 		resolve(output, "tailcat.wasm"),
 		".",
 	],
-	{
-		env: { ...env, GOOS: "js", GOARCH: "wasm", CGO_ENABLED: "0" },
-	},
+	wasmEnv,
 );
-const goroot = run(["env", "GOROOT"], { encoding: "utf8", stdio: "pipe" }).trim();
+const goroot = read(["env", "GOROOT"]).trim();
 copyFileSync(resolve(goroot, "lib/wasm/wasm_exec.js"), resolve(output, "wasm_exec.js"));
 
 const wasm = resolve(output, "tailcat.wasm");
 writeFileSync(`${wasm}.gz`, gzipSync(readFileSync(wasm), { level: 9 }));
 unlinkSync(wasm);
 
-const dependencies = run(
+const dependencies = read(
 	[
 		"list",
 		"-mod=readonly",
@@ -47,11 +49,7 @@ const dependencies = run(
 		"{{if .Module}}{{.Module.Path}}|{{.Module.Dir}}|{{.Dir}}{{else}}Go|{{.Root}}|{{.Dir}}{{end}}",
 		".",
 	],
-	{
-		encoding: "utf8",
-		stdio: "pipe",
-		env: { ...env, GOOS: "js", GOARCH: "wasm", CGO_ENABLED: "0" },
-	},
+	wasmEnv,
 )
 	.trim()
 	.split("\n");

@@ -22,7 +22,10 @@ export interface Disk {
 
 /** Every disk the machine keeps, the root's first. */
 export function disksOf({ disks }: Pick<MachineSpec, "disks">): readonly Disk[] {
-	return [Number(disks.root), ...disks.extra].map((size, i) => ({ device: DEVICES[i], gib: size }));
+	return [Number(disks.root), ...disks.extra].flatMap((size, i) => {
+		const device = DEVICES[i];
+		return device === undefined ? [] : [{ device, gib: size }];
+	});
 }
 
 /** The machine's disks and its checkpoints before anything has been saved or restored. */

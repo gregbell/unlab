@@ -69,10 +69,11 @@ export function sessionEnded(state: LabState, id: SessionId): Step {
 	const machine = state.machines[session.machine];
 	if (!machine) return step({ ...state, sessions }, effects);
 	const at = machine.sessions.indexOf(id);
+	const [tab, ...shells] = machine.sessions;
 	const closed: Machine = {
 		...machine,
-		sessions: machine.sessions.filter((other) => other !== id),
-		activeSession: machine.activeSession === id ? machine.sessions[Math.max(0, at - 1)] : machine.activeSession,
+		sessions: [tab, ...shells.filter((other) => other !== id)],
+		activeSession: machine.activeSession === id ? (machine.sessions[at - 1] ?? tab) : machine.activeSession,
 	};
 	return step(put({ ...state, sessions }, closed), effects);
 }

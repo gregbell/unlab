@@ -21,7 +21,7 @@ import { andList, count, imageLabel, planErrorSentence, pluggedInto } from "./wo
 function multiCpuBlocker(): string | undefined {
 	if (globalThis.crossOriginIsolated === false || typeof SharedArrayBuffer !== "function")
 		return "shared memory requires a cross-origin isolated page";
-	if (typeof Atomics.waitAsync !== "function" || (typeof window !== "undefined" && typeof Worker !== "function"))
+	if (typeof Atomics.waitAsync !== "function" || ("window" in globalThis && typeof Worker !== "function"))
 		return "the browser lacks support for shared CPU workers";
 	return undefined;
 }

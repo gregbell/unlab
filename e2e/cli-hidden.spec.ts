@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, expect, test } from "@playwright/test";
 import { chromiumExecutable } from "../test/support/chromium.ts";
-import { buildCli, freePort, TestCli } from "../test/support/cli.ts";
+import { freePort, TestCli } from "../test/support/cli.ts";
 
 const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 4173}`;
 /**
@@ -110,7 +110,6 @@ test.afterEach(() => cleanUp());
 
 test("a lab behind other windows answers the CLI and SSH as one in front does", async () => {
 	test.setTimeout((MINUTES + 3) * 60_000);
-	await buildCli();
 	const cli = new TestCli(await freePort(), { origin: ORIGIN });
 	const session = cli.start();
 	const browser = new Browser(`${ORIGIN}/#cli=${cli.port}`);

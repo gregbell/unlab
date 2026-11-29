@@ -1,13 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Topology } from "../src/commands/index.ts";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { inGuests, scenarioLines, THREE_SUBNETS_WIRING, waitsForMachines, wiringOf } from "../test/support/scenario.ts";
 import { learned, shell, switchDetails, typed } from "./lab.ts";
 import { call, registered } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 const LINES = scenarioLines("three-subnets");
 

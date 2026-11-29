@@ -741,13 +741,13 @@ If people would notice it, also add an entry to
 Run `npm run format:md` to format Markdown. After local setup, run the checks
 that cover your change.
 
-| Command                    | Coverage                                                                     |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| `npm run check:md`         | Markdown formatting                                                          |
-| `npm run check`            | Type checking, lint, import boundaries, unit tests, and the production build |
-| `npm run test:integration` | Linux guests switching and routing traffic in Node.js                        |
-| `npm run test:browser`     | UI components and guest workers in Chromium                                  |
-| `npm run test:e2e`         | The built app, including the first boot, ping, and reload                    |
+| Command                    | Coverage                                                                                           |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm run check:md`         | Markdown formatting                                                                                |
+| `npm run check`            | Type checking, lint, import boundaries, unit tests, the Manual’s links, and the app and CLI builds |
+| `npm run test:integration` | Linux guests switching and routing traffic in Node.js                                              |
+| `npm run test:browser`     | UI components and guest workers in Chromium                                                        |
+| `npm run test:e2e`         | The built app, including the first boot, ping, and reload                                          |
 
 For the browser and end-to-end suites, install Chromium with
 `npx playwright install chromium` or set `CHROMIUM_PATH` to a Chromium

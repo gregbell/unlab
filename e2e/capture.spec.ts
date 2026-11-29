@@ -1,15 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { inspector, openLab, root, shell, status, switchCapture, typed } from "./lab.ts";
+import { inspector, openLab, readCapture, root, shell, status, switchCapture, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
 
 /** When set, the tests also save screenshots of the capture there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 interface End {
 	readonly kind: string;
@@ -31,12 +26,6 @@ interface Row {
 
 const bar = (page: Page) => page.locator("unlab-command-bar");
 const full = (page: Page) => page.locator("unlab-capture[mode=full]");
-
-async function read(page: Page, filter: string): Promise<readonly Row[]> {
-	const reply = (await call(page, "capture_read", { filter, limit: 1000 })) as { rows?: Row[]; error?: string };
-	if (!reply.rows) throw new Error(`${filter}: ${reply.error}`);
-	return reply.rows;
-}
 
 /** node1 and node4 in different subnets, with two routers and a switch of their own between them. */
 async function routed(page: Page): Promise<void> {
@@ -79,10 +68,10 @@ test("a ping across two routers is captured at every hop in order, each with its
 	const errors: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));
 	await routed(page);
-	const before = (await read(page, "icmp")).length;
+	const before = (await readCapture<Row>(page, "icmp")).length;
 	expect(await pinged(page, 3)).toBe(true);
 
-	const rows = (await read(page, "icmp")).slice(before);
+	const rows = (await readCapture<Row>(page, "icmp")).slice(before);
 	expect(rows.map(hop)).toEqual([...PING, ...PING, ...PING]);
 	expect(rows.map(({ seq }) => seq)).toEqual(rows.map(({ seq }) => seq).sort((a, b) => a - b));
 	// A ping takes less than its clock shows, so hops on different switches have one time.
@@ -113,7 +102,7 @@ test("a filter takes a switch or one cable, beside the other terms, the same in 
 	await typed(page, "link down node4");
 	await typed(page, "link up node4");
 	expect(await pinged(page, 1)).toBe(true);
-	const all = await read(page, "");
+	const all = await readCapture<Row>(page, "");
 	const on = (row: Row, name: string, port?: number) =>
 		row.switch === name && (port === undefined || row.in === port || (row.out ?? []).includes(port));
 	const icmp = (row: Row) => row.proto === "ICMP";
@@ -133,7 +122,7 @@ test("a filter takes a switch or one cable, beside the other terms, the same in 
 	] as readonly (readonly [string, (row: Row) => boolean])[]) {
 		const want = all.filter(test).map(({ seq }) => seq);
 		expect(
-			(await read(page, filter)).map(({ seq }) => seq).filter((seq) => seq <= all[all.length - 1].seq),
+			(await readCapture<Row>(page, filter)).map(({ seq }) => seq).filter((seq) => seq <= all[all.length - 1].seq),
 			filter,
 		).toEqual(want);
 		await typed(page, `capture ${filter}`);
@@ -141,10 +130,10 @@ test("a filter takes a switch or one cable, beside the other terms, the same in 
 		await expect(full(page).getByRole("textbox", { name: "filter" })).toHaveAttribute("aria-invalid", "false");
 		await expect.poll(async () => (await full(page).locator(".matches").textContent())?.split(" ")[0]).not.toBe("");
 		const counted = Number((await full(page).locator(".matches").textContent())?.split(" ")[0]);
-		expect(counted, filter).toBe((await read(page, filter)).length);
+		expect(counted, filter).toBe((await readCapture<Row>(page, filter)).length);
 		await page.keyboard.press("Escape");
 	}
-	expect((await read(page, "mid:1 icmp")).length).toBe(8);
+	expect((await readCapture<Row>(page, "mid:1 icmp")).length).toBe(8);
 
 	// Typed in the inspector itself. Each cable has its own event rows.
 	await inspector(page);
@@ -208,12 +197,12 @@ test("a filter takes a switch or one cable, beside the other terms, the same in 
 	for (const term of ["switch (lan)", "cable (lan:3)", "port:N"]) expect(described).toContain(term);
 
 	// A switch that is gone keeps its name for what it carried.
-	const carried = (await read(page, "far icmp")).length;
+	const carried = (await readCapture<Row>(page, "far icmp")).length;
 	await typed(page, "rmswitch far");
 	await page.keyboard.press("Enter");
 	await expect(await inspector(page)).toContainText("far port 1 link down. Cable to r2:eth1 unplugged by you.");
-	expect((await read(page, "far icmp")).length).toBe(carried);
-	expect((await read(page, "far:2 icmp")).length).toBe(carried);
+	expect((await readCapture<Row>(page, "far icmp")).length).toBe(carried);
+	expect((await readCapture<Row>(page, "far:2 icmp")).length).toBe(carried);
 });
 
 interface Saved {
@@ -273,7 +262,7 @@ test("a capture narrowed to one cable saves each of its frames once, and any oth
 		expect(
 			file.frames.map(({ bytes }) => bytes.length),
 			cable,
-		).toEqual((await read(page, cable)).slice(0, file.frames.length).map(({ len }) => len));
+		).toEqual((await readCapture<Row>(page, cable)).slice(0, file.frames.length).map(({ len }) => len));
 		const times = file.frames.map(({ at }) => at);
 		expect(times).toEqual([...times].sort((a, b) => a - b));
 		expect(Math.abs(times[0] / 1000 - Date.now())).toBeLessThan(120_000);

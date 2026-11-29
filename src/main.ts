@@ -1,8 +1,7 @@
 // The composition root: the one module that sees every layer. It builds the
 // store, the runtime and the command service, binds them, and mounts the app.
 import "@wterm/dom/css";
-import "./ui/styles/index.css";
-import "./ui/app/app.ts";
+import "./ui/index.ts";
 
 import { detectModelContext, startAgent } from "./agent/index.ts";
 import { createCaptureLog, followLab } from "./capture/index.ts";
@@ -22,11 +21,8 @@ import {
 	unusedDiskSets,
 	workspaceSaver,
 } from "./model/index.ts";
-import { createRuntime, type DistroManifest, type Engine, sweepDisks } from "./runtime/index.ts";
-import { startTailcat } from "./runtime/tailcat.ts";
-import { download } from "./ui/base/download.ts";
-import type { AppServices, TerminalHost } from "./ui/services.ts";
-import { createShareService } from "./ui/share-ssh/service.ts";
+import { createRuntime, type DistroManifest, type Engine, startTailcat, sweepDisks } from "./runtime/index.ts";
+import { type AppServices, createShareService, download, type TerminalHost } from "./ui/index.ts";
 
 interface Manifest extends DistroManifest {
 	readonly distros: readonly {

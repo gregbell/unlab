@@ -1,11 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { portRow, shell, status, switchDetails, typed } from "./lab.ts";
+import { portRow, reaches, readCapture, shell, status, switchDetails, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 type Conditions = Readonly<Partial<Record<"delay" | "loss" | "reorder" | "rate" | "mtu", string>>>;
 interface Carried {
@@ -42,15 +37,6 @@ async function cable(page: Page, name: string) {
 	if (!found) throw new Error(`${name} has no cable`);
 	return found;
 }
-
-async function read(page: Page, filter: string): Promise<readonly Row[]> {
-	const reply = (await call(page, "capture_read", { filter, limit: 1000 })) as { rows?: Row[]; error?: string };
-	if (!reply.rows) throw new Error(`${filter}: ${reply.error}`);
-	return reply.rows;
-}
-
-const reaches = async (page: Page, machine: number, to: string, options = "") =>
-	(await shell(page, machine, `ping -c 1 -W 1 ${options} ${to}`)).exitCode === 0;
 
 /** A ping's average round trip in ms, by the guest's own clock. */
 async function roundTrip(page: Page, machine: number, to: string): Promise<number> {
@@ -124,7 +110,7 @@ test("one command gives a NIC's cable or a cable between switches a delay, loss 
 	await call(page, "link_set", { link: "up", machines: "switch0:8", loss: "100%" });
 	expect(await reaches(page, 1, "node2")).toBe(false);
 	expect(await reaches(page, 2, "node1")).toBe(false);
-	const lost = (await read(page, "icmp")).filter((row) => row.dropped);
+	const lost = (await readCapture<Row>(page, "icmp")).filter((row) => row.dropped);
 	expect(lost.map((row) => `${row.switch} ${row.note?.split(" · ").at(-1)}`).sort()).toEqual([
 		"lan dropped by the cable out of lan port 8: loss",
 		"switch0 dropped by the cable out of switch0 port 8: loss",
@@ -140,7 +126,9 @@ test("one command gives a NIC's cable or a cable between switches a delay, loss 
 	await expect.poll(async () => (await cable(page, "switch0:1")).conditions).toEqual({ mtu: "1400" });
 	expect(await reaches(page, 1, "node2", "-s 1372")).toBe(true);
 	expect(await reaches(page, 1, "node2", "-s 1373")).toBe(false);
-	const long = (await read(page, "icmp")).filter((row) => row.dropped?.some(({ reason }) => reason === "mtu"));
+	const long = (await readCapture<Row>(page, "icmp")).filter((row) =>
+		row.dropped?.some(({ reason }) => reason === "mtu"),
+	);
 	expect(long.map((row) => [row.switch, row.in, row.note])).toEqual([
 		["switch0", 1, "dropped by the cable into switch0 port 1: MTU"],
 	]);
@@ -191,13 +179,13 @@ test("with reordering, pings arrive out of order and the capture shows it, and w
 	await expect.poll(async () => (await cable(page, "switch0:1")).conditions).toEqual({ delay: "50ms", reorder: "50%" });
 	await typed(page, "capture");
 	await page.keyboard.press("Escape");
-	const before = (await read(page, "icmp")).length;
+	const before = (await readCapture<Row>(page, "icmp")).length;
 	const { output } = await shell(page, 1, "ping -c 40 -i 0.01 -W 2 node2");
 	const answered = [...output.matchAll(/seq=(\d+)/g)].map((m) => Number(m[1]));
 	expect(answered).toHaveLength(40);
 	expect(sorted(answered)).toBe(false);
 	// The switch's rows are in the order that it took the frames in: the requests came out of order too.
-	const requests = (await read(page, "icmp"))
+	const requests = (await readCapture<Row>(page, "icmp"))
 		.slice(before)
 		.flatMap((row) => /^echo request seq (\d+)/.exec(row.info)?.[1] ?? [])
 		.map(Number);
@@ -211,7 +199,9 @@ test("with reordering, pings arrive out of order and the capture shows it, and w
 	const { carried } = await cable(page, "switch0:1");
 	expect(carried.dropped.rate).toBeGreaterThanOrEqual(4);
 	expect(carried.dropped.rate).toBeLessThanOrEqual(6);
-	const over = (await read(page, "icmp")).filter((row) => row.dropped?.some(({ reason }) => reason === "rate"));
+	const over = (await readCapture<Row>(page, "icmp")).filter((row) =>
+		row.dropped?.some(({ reason }) => reason === "rate"),
+	);
 	expect(over).toHaveLength(carried.dropped.rate);
 	expect(new Set(over.map((row) => row.note))).toEqual(new Set(["dropped by the cable into port 1: rate"]));
 

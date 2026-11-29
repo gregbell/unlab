@@ -1,12 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { portRow, shell, status, switchDetails, switchesListed, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 const SAVED = readFileSync(new URL("../test/fixtures/saved-labs/version-6.json", import.meta.url), "utf8");
 

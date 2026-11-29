@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
 	configuration,
 	crash,
@@ -18,10 +17,6 @@ import { call } from "./webmcp.ts";
 
 /** When set, the test also saves screenshots of a lab with chosen addresses there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 /** Every IPv4 address in the guest but loopback's, as `eth0 10.1.0.1/24`. */
 async function held(page: Page, node: number): Promise<string[]> {

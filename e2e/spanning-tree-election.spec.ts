@@ -1,11 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { portRow, root, shell, status, switchDetails, typed } from "./lab.ts";
+import { portRow, reaches, readCapture, root, status, switchDetails, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 interface Bridge {
 	readonly priority: number;
@@ -54,15 +49,6 @@ const blocked = async (page: Page) =>
 			cable?.to.kind === "port" && stp && stp.state !== "forwarding" ? [`${name}:${port}`] : [],
 		),
 	);
-
-const reaches = async (page: Page, machine: number, address: string) =>
-	(await shell(page, machine, `ping -c 1 -W 1 ${address}`)).exitCode === 0;
-
-async function read(page: Page, filter: string): Promise<readonly Row[]> {
-	const reply = (await call(page, "capture_read", { filter, limit: 1000 })) as { rows?: Row[]; error?: string };
-	if (!reply.rows) throw new Error(`${filter}: ${reply.error}`);
-	return reply.rows;
-}
 
 /** What a guest's tcpdump makes of the next BPDU that its eth0 hears. */
 const dumped = (page: Page, machine: number) => root(page, machine, "timeout 10 tcpdump -vnni eth0 -c 1 stp 2>&1");
@@ -121,7 +107,7 @@ test("the switches exchange BPDUs that the capture decodes and a guest's tcpdump
 	await page.keyboard.press("Escape");
 
 	// The BPDUs are real frames: the capture decodes what switch0 tells lan, and node2's tcpdump what lan tells it.
-	const rows = await read(page, "stp");
+	const rows = await readCapture<Row>(page, "stp");
 	const told = rows.find((row) => row.switch === "lan" && row.in === 8);
 	expect(told).toMatchObject({ proto: "RSTP" });
 	expect(told?.info).toMatch(
@@ -143,12 +129,16 @@ test("the switches exchange BPDUs that the capture decodes and a guest's tcpdump
 	const passedOn = new RegExp(`^root 4096\\.${ADDRESS.wan} · cost 20000 · from 32768\\.${ADDRESS.switch0} port 7 · `);
 	await expect
 		.poll(async () =>
-			(await read(page, "stp")).some((row) => row.switch === "lan" && row.in === 8 && passedOn.test(row.info)),
+			(await readCapture<Row>(page, "stp")).some(
+				(row) => row.switch === "lan" && row.in === 8 && passedOn.test(row.info),
+			),
 		)
 		.toBe(true);
 	await root(page, 1, "arping -c 1 -w 1 -I eth0 10.88.0.99; true");
 	await page.waitForTimeout(500);
-	expect((await read(page, "arp 10.88.0.99")).map((row) => [row.switch, Boolean(row.looped)]).sort()).toEqual([
+	expect(
+		(await readCapture<Row>(page, "arp 10.88.0.99")).map((row) => [row.switch, Boolean(row.looped)]).sort(),
+	).toEqual([
 		["lan", false],
 		["switch0", false],
 		["wan", false],

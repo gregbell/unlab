@@ -3,12 +3,13 @@
 // agent and opened the lab.
 
 import { expect, type Page, test } from "@playwright/test";
-import { buildCli, freePort, type McpSession, TestCli } from "../test/support/cli.ts";
+import { chromiumExecutable } from "../test/support/chromium.ts";
+import { freePort, type McpSession, TestCli } from "../test/support/cli.ts";
 import { agentPanel, linkSaid, openWithTwoMachines } from "./lab.ts";
 
 const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 4173}`;
 
-test.beforeAll(buildCli);
+test.use({ launchOptions: { executablePath: chromiumExecutable() } });
 
 let cli: TestCli;
 test.beforeEach(async () => {

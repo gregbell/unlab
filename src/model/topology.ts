@@ -203,7 +203,10 @@ export function claimPorts(state: LabState, nets: readonly NicSpec["net"][]): Ni
 		const nics = nets.flatMap((net, nic) => (net === on ? [nic] : []));
 		const free = lowestFreePorts(state, on, nics.length);
 		if (free.length < nics.length) return { kind: "no-ports", switch: on, free: free.length, wanted: nics.length };
-		for (const [i, nic] of nics.entries()) ports[nic] = { switch: on, port: free[i] };
+		for (const [i, nic] of nics.entries()) {
+			const port = free[i];
+			if (port !== undefined) ports[nic] = { switch: on, port };
+		}
 	}
 	return ports;
 }

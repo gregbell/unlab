@@ -4,6 +4,7 @@
 // machine is called, and which addresses are its, the lab knows.
 
 import type { Address } from "./address.ts";
+import { byte } from "./frames.ts";
 
 declare const chosen: unique symbol;
 /** What a machine goes by: `node<n>`, or a name that was chosen and checked. */
@@ -75,7 +76,7 @@ export function nicOfMac(f: Uint8Array, off: number): NodeNic | null {
 	if (f.length < off + 6) return null;
 	for (let i = 0; i < MAC_PREFIX.length; i++) if (f[off + i] !== MAC_PREFIX[i]) return null;
 	const nic = NICS.find((k) => k === f[off + 4]);
-	const n = f[off + 5] - HOST_OFFSET;
+	const n = byte(f, off + 5) - HOST_OFFSET;
 	return nic === undefined || n < 1 || n > MAX_NODE ? null : { n, nic };
 }
 

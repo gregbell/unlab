@@ -3,6 +3,7 @@
 import { bpduText, decodeBpdu } from "./bpdu.ts";
 import {
 	arpAddrs,
+	byte,
 	dstMac,
 	ETH_ARP,
 	ETH_HDR,
@@ -90,17 +91,17 @@ export function decode(frame: Uint8Array): Decoded {
 				proto: "ICMP",
 				src: s,
 				dst: d,
-				info: `${ICMP_TYPES[type] ?? `type ${type}`} seq ${seq}, ${payload} bytes`,
+				info: `${(type === undefined ? undefined : ICMP_TYPES[type]) ?? `type ${type}`} seq ${seq}, ${payload} bytes`,
 			};
 		}
 		if (ip.proto === IP_TCP && l4) {
 			const o = ETH_HDR + ip.ihl;
-			const dataOff = frame.length >= o + 13 ? (frame[o + 12] >> 4) * 4 : 20;
+			const dataOff = frame.length >= o + 13 ? (byte(frame, o + 12) >> 4) * 4 : 20;
 			return {
 				proto: "TCP",
 				src: `${s}:${l4.sport}`,
 				dst: `${d}:${l4.dport}`,
-				info: `[${frame.length < o + 14 ? "" : tcpFlagText(frame[o + 13])}] ${Math.max(0, payload - dataOff)} bytes`,
+				info: `[${frame.length < o + 14 ? "" : tcpFlagText(byte(frame, o + 13))}] ${Math.max(0, payload - dataOff)} bytes`,
 			};
 		}
 		if (ip.proto === IP_UDP && l4) {

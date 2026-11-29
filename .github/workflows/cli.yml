@@ -28,6 +28,7 @@ jobs:
           node-version: 22.12.0
           cache: npm
       - run: npm ci
+      - run: npm run cli
       - run: npx vitest run --project unit cli src/streams
       - run: npx vitest run --project integration test/integration/cli-link.test.ts
       - run: node cli/dist/cli.mjs --version

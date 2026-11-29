@@ -86,7 +86,7 @@ export function labWith(fixtures: readonly MachineFixture[], images: readonly Im
 	const rail: MachineName[] = [];
 	for (const f of fixtures) {
 		const name: MachineName = f.name ?? `node${f.n}`;
-		const ids: SessionId[] = [`${name}:console`];
+		const ids: [SessionId, ...SessionId[]] = [`${name}:console`];
 		for (let k = 1; k <= (f.shells ?? 0); k++) ids.push(`${name}:sh${k}`);
 		machines[name] = {
 			n: f.n,

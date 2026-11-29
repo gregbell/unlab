@@ -12,22 +12,84 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# What the tests boot and dial is built from pinned inputs, so it is built once for each change to them and kept in
+# a cache: the Tailcat wasm, the kernel and distro images, the loopback relay and the released Tailcat client.
+env:
+  BUILT_PATHS: |
+    public/tailcat/tailcat.wasm.gz
+    public/tailcat/wasm_exec.js
+    public/tailcat/licenses.txt
+    public/distros/*.erofs
+    public/distros/*.wasm
+    ~/unlab-tools
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=built-v1-go1.27.4-tailcat0.8.0-${{ hashFiles('tailcat/**', 'scripts/build-tailcat.*', 'scripts/fetch-distros.ts', 'scripts/kernel.ts', 'scripts/lab-image.ts', 'package-lock.json') }}" >> "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.BUILT_PATHS }}
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.27.4
+          cache-dependency-path: tailcat/go.sum
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm ci
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm run tailcat
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: npm run distros alpine debian lab
+      - name: Build the loopback Tailcat relay and fetch the released client
+        if: steps.built.outputs.cache-hit != 'true'
+        working-directory: tailcat
+        run: |
+          tools="$HOME/unlab-tools"
+          mkdir -p "$tools"
+          go build -mod=readonly -o "$tools/unlab-test-relay" ./testrelay
+          cd "$tools"
+          curl -fsSLO https://github.com/tailscale/tailcat/releases/download/v0.8.0/tailcat_0.8.0_linux_amd64.tar.gz
+          echo '46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61  tailcat_0.8.0_linux_amd64.tar.gz' | sha256sum -c -
+          tar xzf tailcat_0.8.0_linux_amd64.tar.gz
+          rm tailcat_0.8.0_linux_amd64.tar.gz
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.BUILT_PATHS }}
+          key: ${{ steps.key.outputs.key }}
+
   test:
+    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.BUILT_PATHS }}
+          key: ${{ needs.prepare.outputs.key }}
+          fail-on-cache-miss: true
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-go@v5
-        with:
-          go-version: 1.27.4
-          cache-dependency-path: tailcat/go.sum
       - run: npm ci
-      - run: npm run tailcat
+      # Checks what the cache gave against the pins, which is all it does when they match.
       - run: npm run distros alpine debian lab | tee "$RUNNER_TEMP/distros.log"
       - run: grep -F ' beside ' "$RUNNER_TEMP/distros.log" >> "$GITHUB_STEP_SUMMARY"
       - run: npx playwright install --with-deps chromium
@@ -43,39 +105,30 @@ jobs:
 
   # The end-to-end specs run one at a time, as some time what the lab does, so they are split across runners instead.
   e2e:
-    name: e2e (${{ matrix.shard }}/4)
+    name: e2e (${{ matrix.shard }}/5)
+    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.BUILT_PATHS }}
+          key: ${{ needs.prepare.outputs.key }}
+          fail-on-cache-miss: true
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-go@v5
-        with:
-          go-version: 1.27.4
-          cache-dependency-path: tailcat/go.sum
       - run: npm ci
-      - run: npm run tailcat
-      - run: npm run distros alpine debian lab
       - run: npx playwright install --with-deps chromium
-      - name: Prepare the loopback Tailcat relay and the released SSH client
-        working-directory: tailcat
-        run: |
-          go build -mod=readonly -o "$RUNNER_TEMP/unlab-test-relay" ./testrelay
-          cd "$RUNNER_TEMP"
-          curl -fsSLO https://github.com/tailscale/tailcat/releases/download/v0.8.0/tailcat_0.8.0_linux_amd64.tar.gz
-          echo '46a243659c28249f42702ecad4af136a388d5c8f7a77a7eaaa77f98495d5ba61  tailcat_0.8.0_linux_amd64.tar.gz' | sha256sum -c -
-          tar xzf tailcat_0.8.0_linux_amd64.tar.gz
-      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
-        env:
-          TAILCAT_BIN: ${{ runner.temp }}/tailcat
-          TAILCAT_TEST_RELAY: ${{ runner.temp }}/unlab-test-relay
+      - run: |
+          export TAILCAT_BIN="$HOME/unlab-tools/tailcat" TAILCAT_TEST_RELAY="$HOME/unlab-tools/unlab-test-relay"
+          npm run test:e2e -- --shard=${{ matrix.shard }}/5
       - name: Say how long sixteen machines took, and the memory they held
         if: always() && hashFiles('test-results/sixteen-machines.txt') != ''
         run: cat test-results/sixteen-machines.txt
