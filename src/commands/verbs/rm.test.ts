@@ -146,7 +146,7 @@ describe("rm", () => {
 		expect(lab.store.state.rail).toEqual(["node1", "node2"]);
 		expect(lab.events).toEqual([
 			{ type: "cmd/remove", machines: ["node3"], cause: "agent" },
-			{ type: "cmd/logged", line: "rm node3", source: "agent", at: 0, outcome: "ok" },
+			{ type: "cmd/logged", line: "rm node3", source: "agent", at: 0, outcome: "ok", window: null },
 		]);
 		expect(lab.effects.map((e) => e.type).slice(0, 2)).toEqual(["link/set", "vm/stop"]);
 	});

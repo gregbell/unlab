@@ -33,6 +33,7 @@ const logged = (line: string, source: Source, at: number): LabEvent => ({
 	source,
 	at,
 	outcome: "ok",
+	window: null,
 });
 
 const threeReady = (...more: LabEvent[]): LabState =>
@@ -416,7 +417,7 @@ describe("<unlab-command-bar> CmdConfirm: rm asks first", () => {
 	});
 
 	it("opens already confirming when a button asks the app to confirm in the bar", async () => {
-		const { element } = await mount("unlab-app", {
+		const { services } = await mount("unlab-app", {
 			state: threeReady(),
 			prepare: (app, services) => {
 				app.services = services;
@@ -424,7 +425,7 @@ describe("<unlab-command-bar> CmdConfirm: rm asks first", () => {
 		});
 		const opener = page.getByRole("button", { name: "Open terminal for node2" }).element();
 		opener.focus();
-		element.dispatchEvent(new CustomEvent("unlab-open-bar", { detail: "rm node2" }));
+		services.commands.confirmInBar("rm node2");
 		await expect
 			.poll(() => document.querySelector("unlab-command-bar unlab-confirm .heading")?.textContent)
 			.toBe("Remove node2?");

@@ -225,6 +225,7 @@ export const logged = (line: string, source: Source, at = 0): CommandEvent => ({
 	source,
 	at,
 	outcome: "ok",
+	window: null,
 });
 
 export const agentCall = (id: number, at: number, overrides: Partial<AgentCall> = {}): AgentCall => ({

@@ -38,6 +38,7 @@ export const focus = defineVerb({
 				return `maximise ${plan.machine}, or restore it if it is maximised, and move the keyboard to ${plan.target}`;
 		}
 	},
+	window: (plan) => ({ kind: "terminal", max: plan.mode === "max" }),
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/focus", target: plan.target, mode: plan.mode });
 		const { machine, session } = plan;

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { port0 } from "../../test/support/ports.ts";
 import { labEvent, labIntents } from "./lab-arbitrary.ts";
 import { addressText } from "./selectors.ts";
@@ -22,7 +22,7 @@ import {
 } from "./testkit.ts";
 import { DEFAULT_SWITCH, MAX_CPUS, MAX_MEM_MIB } from "./types.ts";
 import { initialState } from "./update.ts";
-import { restoreWorkspace, saveWorkspace } from "./workspace.ts";
+import { restoreWorkspace, saveWorkspace, workspaceSaver } from "./workspace.ts";
 
 test("the agent's policies and pause come back, and what the last browser made of the tools does not", () => {
 	const s = run(
@@ -516,4 +516,40 @@ test("a saved lab that cannot be read is refused, and the refusal says where in 
 			`The saved Unlab workspace could not be read (${at}). Its disks and settings have been kept.`,
 		);
 	}
+});
+
+describe("workspaceSaver", () => {
+	test("serializes the lab again only once something it saves has changed, not on a tick of the clock", () => {
+		const save = workspaceSaver();
+		const s = labWith(2);
+		const stringify = vi.spyOn(JSON, "stringify");
+		try {
+			const text = save(s);
+			expect(save(run(s, { type: "tick", now: s.now + 1000 }, { type: "tick", now: s.now + 2000 }))).toBe(text);
+			expect(stringify).toHaveBeenCalledTimes(1);
+			const cut = run(s, linkEvent(s, false, "node1"));
+			const after = save(cut);
+			expect(stringify).toHaveBeenCalledTimes(2);
+			stringify.mockRestore();
+			expect(after).toBe(saveWorkspace(cut));
+			expect(after).not.toBe(text);
+		} finally {
+			stringify.mockRestore();
+		}
+	});
+
+	test("saves what saveWorkspace saves after any run of events", () => {
+		fc.assert(
+			fc.property(labIntents, (intents) => {
+				const save = workspaceSaver();
+				let s = emptyLab();
+				for (const intent of intents) {
+					const event = labEvent(intent, s);
+					if (event) s = run(s, event);
+					expect(save(s)).toBe(saveWorkspace(s));
+				}
+			}),
+			{ numRuns: 200 },
+		);
+	});
 });

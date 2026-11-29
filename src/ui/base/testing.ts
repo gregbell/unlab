@@ -5,7 +5,7 @@ import "../styles/index.css";
 import { ContextProvider } from "@lit/context";
 import { ReactiveElement } from "lit";
 import type { CaptureView } from "../../capture/index.ts";
-import { completeLine, createRegistry, parseLine, type Registry, VERBS } from "../../commands/index.ts";
+import { createCommandService, createRegistry, type Registry, VERBS } from "../../commands/index.ts";
 import {
 	type AgentCall,
 	type AgentEvent,
@@ -233,6 +233,8 @@ export interface MountOptions<E extends HTMLElement> {
 	/** What `services.agent.tryCall` is. Defaults to null, as where a page cannot call tools. */
 	readonly tryCall?: AgentService["tryCall"];
 	readonly shareStart?: Parameters<typeof createShareService>[1];
+	/** Lines run through `services.commands.run` reach the store as the app's do, as well as going into `runs`. */
+	readonly liveCommands?: boolean;
 	/** Runs before the element connects: <unlab-app> takes its services here. */
 	readonly prepare?: (element: E, services: AppServices) => void;
 }
@@ -278,7 +280,7 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 	const registry = createRegistry(
 		{
 			state: () => store.state,
-			dispatch: () => {},
+			dispatch: options.liveCommands ? (event) => store.dispatchCommand(event) : () => {},
 			until: (predicate, signal) => store.until(predicate, signal),
 			now: () => store.state.now,
 			carried: (port) => carried.get(portName(port)),
@@ -290,18 +292,19 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 		},
 		VERBS,
 	);
+	const commands = createCommandService({ registry, store });
 	const services: AppServices = {
 		store,
 		commands: {
-			registry,
-			parse: (line) => parseLine(registry, line, store.state),
-			complete: (line, caret) => completeLine(registry, line, caret, store.state),
+			...commands,
 			run: async (line, source) => {
 				runs.push({ line, source });
+				if (options.liveCommands) return commands.run(line, source);
 				return { kind: "visible", text: "", data: null };
 			},
 			confirmInBar: (line) => {
 				confirms.push(line);
+				commands.confirmInBar(line);
 			},
 		},
 		capture: options.capture ?? EMPTY_CAPTURE,

@@ -393,7 +393,8 @@ function blockOf(bar: OpenBar, reading: Reading, lab: LabState, registry: Regist
 	}
 }
 
-function signatureOf(bar: OpenBar, lab: LabState, registry: Registry): Signature | null {
+/** The reading's completion is of this text and caret whenever it is not null. */
+function signatureOf(bar: OpenBar, completion: Completion | null, lab: LabState, registry: Registry): Signature | null {
 	const { mode } = bar;
 	if (mode.kind === "running" || mode.kind === "result") return null;
 	const text = mode.kind === "confirm" ? mode.line : bar.text;
@@ -402,7 +403,8 @@ function signatureOf(bar: OpenBar, lab: LabState, registry: Registry): Signature
 	if (!command) return null;
 	const errorToken = mode.kind === "error" && mode.error.token !== undefined ? tokens[mode.error.token] : undefined;
 	const caret = errorToken ? errorToken.end : mode.kind === "confirm" ? text.length : bar.caret;
-	return { verb: command.name, parts: command.signature, current: completeLine(registry, text, caret, lab).slot };
+	const current = (completion ?? completeLine(registry, text, caret, lab)).slot;
+	return { verb: command.name, parts: command.signature, current };
 }
 
 export function barView(bar: OpenBar, lab: LabState, registry: Registry): BarView {
@@ -410,7 +412,7 @@ export function barView(bar: OpenBar, lab: LabState, registry: Registry): BarVie
 	return {
 		rows: reading.rows,
 		chosen: reading.chosen,
-		signature: signatureOf(bar, lab, registry),
+		signature: signatureOf(bar, reading.completion, lab, registry),
 		block: blockOf(bar, reading, lab, registry),
 		hint: hintOf(reading.next, reading.rows),
 		footer: footerOf(bar.mode, reading.next),

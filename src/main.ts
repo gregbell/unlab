@@ -16,11 +16,11 @@ import {
 	initialState,
 	restoreWorkspace,
 	type Store,
-	saveWorkspace,
 	selectNames,
 	severalNics,
 	switchLabel,
 	unusedDiskSets,
+	workspaceSaver,
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, type Engine, sweepDisks } from "./runtime/index.ts";
 import { startTailcat } from "./runtime/tailcat.ts";
@@ -138,8 +138,9 @@ async function main(): Promise<void> {
 		schedule,
 	);
 	let saved = localStorage.getItem(key);
+	const workspace = workspaceSaver();
 	const save = () => {
-		const next = saveWorkspace(store.state);
+		const next = workspace(store.state);
 		if (next !== saved) {
 			localStorage.setItem(key, next);
 			saved = next;
@@ -177,11 +178,7 @@ async function main(): Promise<void> {
 		},
 		VERBS,
 	);
-	const commands = createCommandService({
-		registry,
-		store,
-		openBar: (line) => app.dispatchEvent(new CustomEvent("unlab-open-bar", { detail: line })),
-	});
+	const commands = createCommandService({ registry, store });
 
 	const agent = startAgent({
 		store,
