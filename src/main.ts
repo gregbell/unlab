@@ -14,13 +14,13 @@ import {
 	type Effect,
 	type ImageInfo,
 	initialState,
-	machineList,
 	restoreWorkspace,
 	type Store,
 	saveWorkspace,
 	selectNames,
 	severalNics,
 	switchLabel,
+	unusedDiskSets,
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, type Engine, sweepDisks } from "./runtime/index.ts";
 import { startTailcat } from "./runtime/tailcat.ts";
@@ -127,12 +127,7 @@ async function main(): Promise<void> {
 		initialState(images, { width: window.innerWidth - 232, height: window.innerHeight - 300 }),
 		localStorage.getItem(key),
 	);
-	const kept = new Map(machineList(restored.state).map(({ n, sets }) => [n, sets]));
-	await sweepDisks((n, set) => {
-		const sets = kept.get(n);
-		if (!sets) return n < restored.state.nextN;
-		return set < sets.next && set !== sets.live && sets.checkpoints.every((checkpoint) => checkpoint.set !== set);
-	});
+	await sweepDisks(unusedDiskSets(restored.state));
 	const store: Store = createStore(
 		restored.state,
 		(effect: Effect) => {

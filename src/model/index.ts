@@ -31,7 +31,16 @@ export {
 	writeCondition,
 	writtenConditions,
 } from "./conditions.ts";
-export { type Device, type Disk, disksOf, MAX_EXTRA_DISKS, MAX_EXTRA_GIB, parseGiB, sizeText } from "./disks.ts";
+export {
+	type Device,
+	type Disk,
+	disksOf,
+	MAX_EXTRA_DISKS,
+	MAX_EXTRA_GIB,
+	parseGiB,
+	sizeText,
+	unusedDiskSets,
+} from "./disks.ts";
 export {
 	andList,
 	identity,
