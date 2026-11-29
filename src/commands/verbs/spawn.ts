@@ -4,6 +4,7 @@ import {
 	DISK_SIZES,
 	type Disks,
 	isPlanError,
+	MAX_CPUS,
 	MAX_MACHINES,
 	MAX_MEM_MIB,
 	type MachineName,
@@ -26,7 +27,6 @@ function multiCpuBlocker(): string | undefined {
 }
 
 export const MULTICPU_BLOCKER = multiCpuBlocker();
-const MAX_CPUS = 16;
 const NETWORKS = slots.networks();
 export const DEFAULT_CPUS = MULTICPU_BLOCKER ? 1 : 2;
 

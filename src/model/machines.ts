@@ -139,7 +139,10 @@ function specFor({ name: _, ...hardware }: SpawnRequest, n: number): MachineSpec
 }
 
 /** Why the machine cannot have the addresses it asks for, or null when it can. */
-export function addressClash(spec: MachineSpec, held: ReadonlyMap<number, NicRef>): PlanError | null {
+export function addressClash(
+	spec: MachineSpec,
+	held: ReadonlyMap<number, NicRef>,
+): Extract<PlanError, { kind: `address-${string}` }> | null {
 	const own = addressed(spec);
 	for (const [i, { nic, address }] of own.entries()) {
 		const by = held.get(address.ip);

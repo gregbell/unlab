@@ -3,6 +3,7 @@ import { DEFAULT_CPUS, isLineError, MULTICPU_BLOCKER, spawn } from "../../comman
 import {
 	DEFAULT_SWITCH,
 	DISK_SIZES,
+	MAX_CPUS,
 	MAX_EXTRA_DISKS,
 	MAX_EXTRA_GIB,
 	MAX_MACHINES,
@@ -104,7 +105,7 @@ class MachineWizard extends UnlabElement {
 		<p class="mw-note">${this.count > 1 ? "Each machine gets its own automatic hostname." : `${qty(remaining, "machine slot")} available in this lab.`}</p>`;
 	}
 	private compute() {
-		return html`<div class="mw-grid">${this.input("Virtual CPUs", this.cpus, (v) => (this.cpus = v), { numeric: MULTICPU_BLOCKER ? 1 : 16 })}
+		return html`<div class="mw-grid">${this.input("Virtual CPUs", this.cpus, (v) => (this.cpus = v), { numeric: MULTICPU_BLOCKER ? 1 : MAX_CPUS })}
 		${this.input("Memory (MiB)", this.memory, (v) => (this.memory = v), { numeric: MAX_MEM_MIB })}</div>
 		${MULTICPU_BLOCKER ? html`<p class="mw-note">One virtual CPU is available because ${MULTICPU_BLOCKER}.</p>` : nothing}
 		${this.count > 1 ? html`<p class="mw-note">Across ${this.count} machines · ${this.count * Number(this.cpus)} vCPU · ${this.count * Number(this.memory)} MiB</p>` : nothing}`;

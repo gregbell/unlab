@@ -20,7 +20,7 @@ import {
 	WIDE,
 	withSwitches,
 } from "./testkit.ts";
-import { DEFAULT_SWITCH } from "./types.ts";
+import { DEFAULT_SWITCH, MAX_CPUS, MAX_MEM_MIB } from "./types.ts";
 import { initialState } from "./update.ts";
 import { restoreWorkspace, saveWorkspace } from "./workspace.ts";
 
@@ -455,4 +455,65 @@ describe("a lab the app saved", () => {
 			expect(opened(reopen(once))).toEqual(opened(once));
 		},
 	);
+});
+
+describe("a saved lab that no spawn could have made", () => {
+	const open = (raw: string) => () => restoreWorkspace(initialState(IMAGES, WIDE), raw);
+	const two = () => {
+		let s = emptyLab();
+		s = run(s, spawnEvent(s, 1, { net: ["switch0", "switch0"], addr: ["10.1.0.1/24", "10.2.0.1/24"], gateway: false }));
+		return JSON.parse(saveWorkspace(run(s, spawnEvent(s, 1, { addr: ["10.1.0.2/24"], gateway: false }))));
+	};
+	const changed = (change: (lab: ReturnType<typeof two>) => void) => {
+		const lab = two();
+		change(lab);
+		return JSON.stringify(lab);
+	};
+
+	test("opens when it is as a spawn made it", () => {
+		expect(open(JSON.stringify(two()))().state.rail).toEqual(["node1", "node2"]);
+	});
+
+	test("is refused, and the refusal says which machine and which of its fields", () => {
+		const refusals: [string, (lab: ReturnType<typeof two>) => void][] = [
+			["nodes[1].memMiB", (lab) => (lab.nodes[1].memMiB = MAX_MEM_MIB + 1)],
+			["nodes[0].cpus", (lab) => (lab.nodes[0].cpus = MAX_CPUS + 1)],
+			["nodes[1].nics[0].address", (lab) => (lab.nodes[1].nics[0].address = "10.1.0.1/24")],
+			["nodes[0].nics[1].address", (lab) => (lab.nodes[0].nics[1].address = "10.1.0.9/16")],
+			[
+				"nodes[1].nics[0].address",
+				(lab) => {
+					lab.nodes[1].nics[0].address = "10.0.2.20/24";
+					lab.nodes[1].gateway = true;
+				},
+			],
+		];
+		for (const [at, change] of refusals) expect(open(changed(change)), at).toThrow(`could not be read (${at})`);
+	});
+});
+
+test("a saved lab that cannot be read is refused, and the refusal says where in it", () => {
+	const lab = JSON.parse(saveWorkspace(labWith(1)));
+	const refusals: [string, string][] = [
+		["not JSON", "{"],
+		["version", JSON.stringify({ ...lab, version: 13 })],
+		[
+			"nodes[0].nics[0].port.port",
+			JSON.stringify({
+				...lab,
+				nodes: [{ ...lab.nodes[0], nics: [{ ...lab.nodes[0].nics[0], port: { switch: "switch0", port: 9 } }] }],
+			}),
+		],
+		[
+			"vlans[0].trunk.native",
+			JSON.stringify({ ...lab, vlans: [{ port: port0(1), trunk: { allowed: "all", native: 0 } }] }),
+		],
+		["nodes[0].sets.checkpoints", JSON.stringify({ ...lab, nodes: [{ ...lab.nodes[0], sets: { live: 0, next: 1 } }] })],
+		["nextN", JSON.stringify({ ...lab, nextN: 1 })],
+	];
+	for (const [at, raw] of refusals) {
+		expect(() => restoreWorkspace(initialState(IMAGES, WIDE), raw), at).toThrow(
+			`The saved Unlab workspace could not be read (${at}). Its disks and settings have been kept.`,
+		);
+	}
 });

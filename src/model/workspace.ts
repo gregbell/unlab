@@ -12,10 +12,10 @@ import { cableEffects } from "./cables.ts";
 import { CONDITION_PARTS, conditionsOf, hasConditions, isConditionsFault } from "./conditions.ts";
 import { FIRST_SETS, MAX_EXTRA_DISKS, parseGiB } from "./disks.ts";
 import { identity, isNameFault, parseCheckpointName, parseMachineName, parseSwitchName } from "./identity.ts";
-import { type BootNode, bootMachines } from "./machines.ts";
+import { addressClash, type BootNode, bootMachines } from "./machines.ts";
 import { addPanes, focusPane, keyboardHolder, parkPane, toggleMaximise } from "./panes.ts";
 import { parseCost, parsePriority } from "./stp.ts";
-import { machineList, plugsOf, samePort } from "./topology.ts";
+import { addressed, machineList, plugsOf, samePort } from "./topology.ts";
 import {
 	type Checkpoint,
 	type ConditionPart,
@@ -27,8 +27,12 @@ import {
 	HUES,
 	type Identity,
 	type LabState,
+	MAX_CPUS,
 	MAX_MACHINES,
+	MAX_MEM_MIB,
 	MAX_SWITCHES,
+	type MachineSpec,
+	type NicRef,
 	type NicSpec,
 	NO_CONDITIONS,
 	type Plug,
@@ -101,176 +105,211 @@ export function saveWorkspace(state: LabState): string {
 }
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-function invalid(): never {
-	throw new Error("The saved Unlab workspace could not be read. Its disks and settings have been kept.");
+
+/** Refuses the saved lab, and says where in it the value is that the lab cannot have: `nodes[2].nics[0].port`. */
+function invalid(at: string): never {
+	throw new Error(`The saved Unlab workspace could not be read (${at}). Its disks and settings have been kept.`);
 }
+
+/** The index of the first item that an earlier one matches, or -1 when none does. */
+const repeated = <T>(list: readonly T[], same: (a: T, b: T) => boolean): number =>
+	list.findIndex((item, i) => list.findIndex((other) => same(other, item)) !== i);
 
 interface SavedNic {
 	readonly spec: NicSpec;
 	readonly plug: Plug;
 }
 
-function readSwitches(saved: unknown): LabState["switches"] {
-	if (!Array.isArray(saved) || saved.length > MAX_SWITCHES || new Set(saved).size !== saved.length) return invalid();
-	const [first, ...others] = saved.map((saved: unknown) => {
-		const name = typeof saved === "string" ? parseSwitchName(saved) : invalid();
-		return isNameFault(name) ? invalid() : name;
+function readSwitches(saved: unknown, at: string): LabState["switches"] {
+	if (!Array.isArray(saved) || saved.length > MAX_SWITCHES) return invalid(at);
+	const [first, ...others] = saved.map((saved: unknown, i) => {
+		const name = typeof saved === "string" ? parseSwitchName(saved) : invalid(`${at}[${i}]`);
+		return isNameFault(name) ? invalid(`${at}[${i}]`) : name;
 	});
-	return first === DEFAULT_SWITCH ? [DEFAULT_SWITCH, ...others] : invalid();
+	const twice = repeated(saved, Object.is);
+	if (twice >= 0) return invalid(`${at}[${twice}]`);
+	return first === DEFAULT_SWITCH ? [DEFAULT_SWITCH, ...others] : invalid(`${at}[0]`);
 }
 
-function readSwitch(saved: unknown, switches: LabState["switches"]): SwitchName {
-	return switches.find((name) => name === saved) ?? invalid();
+function readSwitch(saved: unknown, switches: LabState["switches"], at: string): SwitchName {
+	return switches.find((name) => name === saved) ?? invalid(at);
 }
 
-function readPort(saved: unknown, switches: LabState["switches"]): PortRef | null {
+function readPort(saved: unknown, switches: LabState["switches"], at: string): PortRef | null {
 	if (saved === null) return null;
-	if (!record(saved)) return invalid();
-	return { switch: readSwitch(saved.switch, switches), port: PORTS.find((port) => port === saved.port) ?? invalid() };
+	if (!record(saved)) return invalid(at);
+	return {
+		switch: readSwitch(saved.switch, switches, `${at}.switch`),
+		port: PORTS.find((port) => port === saved.port) ?? invalid(`${at}.port`),
+	};
 }
 
 /** A cable's conditions, each part a number in its range. In the lab, a cable with none has no such field. */
-function readConditions(saved: unknown): { readonly conditions?: Conditions } {
-	if (!record(saved) || Object.keys(saved).some((key) => !CONDITION_PARTS.some((part) => part === key))) {
-		return invalid();
-	}
+function readConditions(saved: unknown, at: string): { readonly conditions?: Conditions } {
+	if (!record(saved)) return invalid(at);
 	const values: Partial<Record<ConditionPart, number>> = {};
-	for (const part of CONDITION_PARTS) {
-		const value = saved[part];
-		if (value === undefined) continue;
-		if (typeof value !== "number") return invalid();
+	for (const [key, value] of Object.entries(saved)) {
+		const part = CONDITION_PARTS.find((part) => part === key);
+		if (!part || typeof value !== "number") return invalid(`${at}.${key}`);
 		values[part] = value;
 	}
 	const conditions = conditionsOf(values);
-	if (isConditionsFault(conditions)) return invalid();
+	if (isConditionsFault(conditions))
+		return invalid(conditions.kind === "out-of-range" ? `${at}.${conditions.part}` : at);
 	return hasConditions(conditions) ? { conditions } : {};
 }
 
-function readCable(saved: unknown, switches: LabState["switches"]): SwitchCable {
-	if (!record(saved) || typeof saved.cut !== "boolean" || !Array.isArray(saved.ends) || saved.ends.length !== 2) {
-		return invalid();
-	}
-	const [a, b] = saved.ends.map((end: unknown) => readPort(end, switches) ?? invalid());
-	return { ends: [a, b], link: saved.cut ? "cut" : "up", ...readConditions(saved.conditions) };
+function readCable(saved: unknown, switches: LabState["switches"], at: string): SwitchCable {
+	if (!record(saved)) return invalid(at);
+	if (typeof saved.cut !== "boolean") return invalid(`${at}.cut`);
+	if (!Array.isArray(saved.ends) || saved.ends.length !== 2) return invalid(`${at}.ends`);
+	const [a, b] = saved.ends.map(
+		(end: unknown, i) => readPort(end, switches, `${at}.ends[${i}]`) ?? invalid(`${at}.ends[${i}]`),
+	);
+	return { ends: [a, b], link: saved.cut ? "cut" : "up", ...readConditions(saved.conditions, `${at}.conditions`) };
 }
 
-function readCables(saved: unknown, switches: LabState["switches"]): readonly SwitchCable[] {
-	return Array.isArray(saved) ? saved.map((cable: unknown) => readCable(cable, switches)) : invalid();
+function readCables(saved: unknown, switches: LabState["switches"], at: string): readonly SwitchCable[] {
+	return Array.isArray(saved)
+		? saved.map((cable: unknown, i) => readCable(cable, switches, `${at}[${i}]`))
+		: invalid(at);
 }
 
 /** The switches that take part in the spanning tree, each once, in the order of the lab's switches. */
-function readStp(saved: unknown, switches: LabState["switches"]): readonly SwitchName[] {
-	if (!Array.isArray(saved) || new Set(saved).size !== saved.length) return invalid();
-	const names = saved.map((name: unknown) => readSwitch(name, switches));
+function readStp(saved: unknown, switches: LabState["switches"], at: string): readonly SwitchName[] {
+	if (!Array.isArray(saved)) return invalid(at);
+	const twice = repeated(saved, Object.is);
+	if (twice >= 0) return invalid(`${at}[${twice}]`);
+	const names = saved.map((name: unknown, i) => readSwitch(name, switches, `${at}[${i}]`));
 	return switches.filter((name) => names.includes(name));
 }
 
 /** Each switch's priority, of those that have one set. */
-function readPriorities(saved: unknown, switches: LabState["switches"]): LabState["priorities"] {
-	if (!record(saved)) return invalid();
+function readPriorities(saved: unknown, switches: LabState["switches"], at: string): LabState["priorities"] {
+	if (!record(saved)) return invalid(at);
 	return Object.fromEntries(
 		Object.entries(saved).map(([name, priority]) => [
-			readSwitch(name, switches),
-			(typeof priority === "number" ? parsePriority(String(priority)) : null) ?? invalid(),
+			readSwitch(name, switches, `${at}.${name}`),
+			(typeof priority === "number" ? parsePriority(String(priority)) : null) ?? invalid(`${at}.${name}`),
 		]),
 	);
 }
 
-function readCosts(saved: unknown, switches: LabState["switches"]): readonly PortCost[] {
-	if (!Array.isArray(saved)) return invalid();
-	const costs = saved.map((held: unknown): PortCost => {
-		if (!record(held)) return invalid();
-		const cost = (typeof held.cost === "number" ? parseCost(String(held.cost)) : null) ?? invalid();
-		return { port: readPort(held.port, switches) ?? invalid(), cost };
+/** Settings of ports, one for each port at most. */
+function onePerPort<T extends { readonly port: PortRef }>(settings: readonly T[], at: string): readonly T[] {
+	const twice = repeated(settings, (a, b) => samePort(a.port, b.port));
+	return twice >= 0 ? invalid(`${at}[${twice}].port`) : settings;
+}
+
+function readCosts(saved: unknown, switches: LabState["switches"], at: string): readonly PortCost[] {
+	if (!Array.isArray(saved)) return invalid(at);
+	const costs = saved.map((held: unknown, i): PortCost => {
+		if (!record(held)) return invalid(`${at}[${i}]`);
+		const cost = (typeof held.cost === "number" ? parseCost(String(held.cost)) : null) ?? invalid(`${at}[${i}].cost`);
+		return { port: readPort(held.port, switches, `${at}[${i}].port`) ?? invalid(`${at}[${i}].port`), cost };
 	});
-	const ports = costs.map(({ port }) => port);
-	return ports.some((port, i) => ports.findIndex((other) => samePort(other, port)) !== i) ? invalid() : costs;
+	return onePerPort(costs, at);
 }
 
-function readVlanId(saved: unknown): VlanId {
-	return (typeof saved === "number" ? parseVlanId(String(saved)) : null) ?? invalid();
+function readVlanId(saved: unknown, at: string): VlanId {
+	return (typeof saved === "number" ? parseVlanId(String(saved)) : null) ?? invalid(at);
 }
 
-function readPortVlan(saved: Record<string, unknown>): PortVlan {
-	if (saved.trunk === undefined) return { mode: "access", vlan: readVlanId(saved.vlan) };
+function readPortVlan(saved: Record<string, unknown>, at: string): PortVlan {
+	if (saved.trunk === undefined) return { mode: "access", vlan: readVlanId(saved.vlan, `${at}.vlan`) };
 	const { trunk } = saved;
-	if (!record(trunk)) return invalid();
+	if (!record(trunk)) return invalid(`${at}.trunk`);
 	const { allowed } = trunk;
-	if (allowed !== "all" && !Array.isArray(allowed)) return invalid();
+	if (allowed !== "all" && !Array.isArray(allowed)) return invalid(`${at}.trunk.allowed`);
 	return {
 		mode: "trunk",
-		allowed: allowed === "all" ? "all" : vlanList(allowed.map(readVlanId)),
-		native: readVlanId(trunk.native),
+		allowed:
+			allowed === "all"
+				? "all"
+				: vlanList(allowed.map((id: unknown, i) => readVlanId(id, `${at}.trunk.allowed[${i}]`))),
+		native: readVlanId(trunk.native, `${at}.trunk.native`),
 	};
 }
 
-function readVlans(saved: unknown, switches: LabState["switches"]): readonly VlanPort[] {
-	if (!Array.isArray(saved)) return invalid();
-	const vlans = saved.map((held: unknown): VlanPort => {
-		if (!record(held)) return invalid();
-		return { port: readPort(held.port, switches) ?? invalid(), vlan: readPortVlan(held) };
+function readVlans(saved: unknown, switches: LabState["switches"], at: string): readonly VlanPort[] {
+	if (!Array.isArray(saved)) return invalid(at);
+	const vlans = saved.map((held: unknown, i): VlanPort => {
+		if (!record(held)) return invalid(`${at}[${i}]`);
+		const port = readPort(held.port, switches, `${at}[${i}].port`) ?? invalid(`${at}[${i}].port`);
+		return { port, vlan: readPortVlan(held, `${at}[${i}]`) };
 	});
-	const ports = vlans.map(({ port }) => port);
-	return ports.some((port, i) => ports.findIndex((other) => samePort(other, port)) !== i) ? invalid() : vlans;
+	return onePerPort(vlans, at);
 }
 
-function readNic(saved: unknown, switches: LabState["switches"]): SavedNic {
-	if (!record(saved) || typeof saved.cut !== "boolean") return invalid();
-	const port = readPort(saved.port, switches);
-	const net = saved.net === "none" ? "none" : readSwitch(saved.net, switches);
+function readNic(saved: unknown, switches: LabState["switches"], at: string): SavedNic {
+	if (!record(saved)) return invalid(at);
+	if (typeof saved.cut !== "boolean") return invalid(`${at}.cut`);
+	const port = readPort(saved.port, switches, `${at}.port`);
+	const net = saved.net === "none" ? "none" : readSwitch(saved.net, switches, `${at}.net`);
 	return {
 		spec: {
 			// A NIC that was plugged in after it was spawned on none used to be saved as on none.
 			net: port?.switch ?? net,
-			address: readAddress(saved.address),
+			address: readAddress(saved.address, `${at}.address`),
 		},
 		plug: port
-			? { kind: "port", port, link: saved.cut ? "cut" : "up", ...readConditions(saved.conditions) }
+			? { kind: "port", port, link: saved.cut ? "cut" : "up", ...readConditions(saved.conditions, `${at}.conditions`) }
 			: { kind: "none" },
 	};
 }
 
-function readAddress(saved: unknown): NicSpec["address"] {
+function readAddress(saved: unknown, at: string): NicSpec["address"] {
 	if (saved === null) return null;
-	const address = typeof saved === "string" ? parseAddress(saved) : invalid();
-	return isAddressFault(address) ? invalid() : address;
+	const address = typeof saved === "string" ? parseAddress(saved) : invalid(at);
+	return isAddressFault(address) ? invalid(at) : address;
 }
 
-function readNics(saved: unknown, switches: LabState["switches"]): readonly SavedNic[] {
-	if (!Array.isArray(saved) || saved.length < 1 || saved.length > MAX_NICS) return invalid();
-	return saved.map((nic: unknown) => readNic(nic, switches));
+function readNics(saved: unknown, switches: LabState["switches"], at: string): readonly SavedNic[] {
+	if (!Array.isArray(saved) || saved.length < 1 || saved.length > MAX_NICS) return invalid(at);
+	return saved.map((nic: unknown, k) => readNic(nic, switches, `${at}[${k}]`));
 }
 
-function readDisks(saved: unknown): Disks {
-	if (!record(saved) || !Array.isArray(saved.extra) || saved.extra.length > MAX_EXTRA_DISKS) return invalid();
+function readDisks(saved: unknown, at: string): Disks {
+	if (!record(saved)) return invalid(at);
+	if (!Array.isArray(saved.extra) || saved.extra.length > MAX_EXTRA_DISKS) return invalid(`${at}.extra`);
 	return {
-		root: DISK_SIZES.find((size) => size === saved.root) ?? invalid(),
-		extra: saved.extra.map((size) => parseGiB(size) ?? invalid()),
+		root: DISK_SIZES.find((size) => size === saved.root) ?? invalid(`${at}.root`),
+		extra: saved.extra.map((size, i) => parseGiB(size) ?? invalid(`${at}.extra[${i}]`)),
 	};
 }
 
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
-function readCheckpoint(saved: unknown): Checkpoint {
-	if (!record(saved)) return invalid();
-	const name = typeof saved.name === "string" ? parseCheckpointName(saved.name) : null;
+function readCheckpoint(saved: unknown, at: string): Checkpoint {
+	if (!record(saved)) return invalid(at);
+	const name = (typeof saved.name === "string" ? parseCheckpointName(saved.name) : null) ?? invalid(`${at}.name`);
 	const { set, bytes } = saved;
-	return name && isCount(set) && isCount(bytes) ? { name, set, bytes } : invalid();
+	if (!isCount(set)) return invalid(`${at}.set`);
+	return isCount(bytes) ? { name, set, bytes } : invalid(`${at}.bytes`);
 }
 
-function readSets(saved: unknown): DiskSets {
-	if (!record(saved) || !isCount(saved.live) || !isCount(saved.next) || !Array.isArray(saved.checkpoints))
-		return invalid();
+/** The live set and each checkpoint's are different sets, each below the next, and no two checkpoints share a name. */
+function readSets(saved: unknown, at: string): DiskSets {
+	if (!record(saved)) return invalid(at);
 	const { live, next } = saved;
-	const checkpoints = saved.checkpoints.map(readCheckpoint);
-	const sets = [live, ...checkpoints.map(({ set }) => set)];
-	const names = checkpoints.map(({ name }) => name);
-	const distinct = new Set(sets).size === sets.length && new Set(names).size === names.length;
-	return distinct && sets.every((set) => set < next) ? { live, next, checkpoints } : invalid();
+	if (!isCount(live)) return invalid(`${at}.live`);
+	if (!isCount(next)) return invalid(`${at}.next`);
+	if (!Array.isArray(saved.checkpoints)) return invalid(`${at}.checkpoints`);
+	const checkpoints = saved.checkpoints.map((checkpoint: unknown, i) =>
+		readCheckpoint(checkpoint, `${at}.checkpoints[${i}]`),
+	);
+	if (live >= next) return invalid(`${at}.live`);
+	const clash = checkpoints.findIndex(
+		({ name, set }, i) =>
+			set === live ||
+			set >= next ||
+			checkpoints.some((other, j) => j < i && (other.set === set || other.name === name)),
+	);
+	return clash >= 0 ? invalid(`${at}.checkpoints[${clash}]`) : { live, next, checkpoints };
 }
 
-function readRestore(saved: unknown, { checkpoints }: DiskSets): Checkpoint | undefined {
-	return saved === undefined ? undefined : (checkpoints.find(({ set }) => set === saved) ?? invalid());
+function readRestore(saved: unknown, { checkpoints }: DiskSets, at: string): Checkpoint | undefined {
+	return saved === undefined ? undefined : (checkpoints.find(({ set }) => set === saved) ?? invalid(at));
 }
 
 interface SavedNode extends Readonly<Record<string, unknown>> {
@@ -281,54 +320,58 @@ interface SavedLab extends Readonly<Record<string, unknown>> {
 	readonly nodes: readonly SavedNode[];
 }
 
-/** What changes of each machine. */
+/** What each machine is as the next version saves it. A field of the version before that the next has not is gone. */
 const eachNode =
-	(change: (node: SavedNode) => Readonly<Record<string, unknown>>) =>
-	(lab: SavedLab): SavedLab => ({ ...lab, nodes: lab.nodes.map((node) => ({ ...node, ...change(node) })) });
+	(change: (node: SavedNode, at: string) => SavedNode) =>
+	(lab: SavedLab): SavedLab => ({ ...lab, nodes: lab.nodes.map((node, i) => change(node, `nodes[${i}]`)) });
 
-function savedNics({ nics }: SavedNode): readonly Readonly<Record<string, unknown>>[] {
-	return Array.isArray(nics) ? nics.map((nic: unknown) => (record(nic) ? nic : invalid())) : invalid();
+function savedNics({ nics }: SavedNode, at: string): readonly Readonly<Record<string, unknown>>[] {
+	if (!Array.isArray(nics)) return invalid(`${at}.nics`);
+	return nics.map((nic: unknown, k) => (record(nic) ? nic : invalid(`${at}.nics[${k}]`)));
 }
-
-const withPortRefs = eachNode((node) => ({
-	nics: savedNics(node).map(({ port, ...nic }) => ({
-		...nic,
-		port: port === null ? null : { switch: DEFAULT_SWITCH, port },
-	})),
-}));
 
 /** Each takes a lab from one version to the next, the first from version 1. */
 const UPGRADES: readonly ((lab: SavedLab) => SavedLab)[] = [
 	// A machine had one NIC, saved in the machine itself.
-	eachNode(({ net, port, cut }) => ({ nics: [{ net, port, cut }] })),
+	eachNode(({ net, port, cut, ...node }) => ({ ...node, nics: [{ net, port, cut }] })),
 	// It had no addresses, and no choice of gateway.
-	eachNode((node) => {
-		const [eth0, ...rest] = savedNics(node);
-		if (!eth0) return invalid();
+	eachNode((node, at) => {
+		const [eth0, ...rest] = savedNics(node, at);
+		if (!eth0) return invalid(`${at}.nics`);
 		const address = addressStr(defaultAddress(node.n));
 		return {
+			...node,
 			gateway: eth0.net === DEFAULT_SWITCH,
 			nics: [{ ...eth0, address }, ...rest.map((nic) => ({ ...nic, address: null }))],
 		};
 	}),
 	// It had no name.
-	eachNode(({ n }) => ({ name: defaultName(n) })),
+	eachNode((node) => ({ ...node, name: defaultName(node.n) })),
 	// It had no extra disks.
-	eachNode(({ diskGiB }) => ({ disks: { root: diskGiB ?? "4", extra: [] } })),
+	eachNode(({ diskGiB, ...node }) => ({ ...node, disks: { root: diskGiB ?? "4", extra: [] } })),
 	// It had no checkpoints.
-	eachNode(() => ({ sets: FIRST_SETS })),
+	eachNode((node) => ({ ...node, sets: FIRST_SETS })),
 	// A port was a number on the only switch.
-	(lab) => ({ ...withPortRefs(lab), switches: [DEFAULT_SWITCH] }),
+	(lab) => ({
+		...eachNode((node, at) => ({
+			...node,
+			nics: savedNics(node, at).map(({ port, ...nic }) => ({
+				...nic,
+				port: port === null ? null : { switch: DEFAULT_SWITCH, port },
+			})),
+		}))(lab),
+		switches: [DEFAULT_SWITCH],
+	}),
 	// No cable went from one switch to another.
 	(lab) => ({ ...lab, cables: [] }),
 	// Every port was in VLAN 1.
 	(lab) => ({ ...lab, vlans: [] }),
 	// No cable had conditions.
 	(lab) => ({
-		...eachNode((node) => ({ nics: savedNics(node).map((nic) => ({ ...nic, conditions: {} })) }))(lab),
+		...eachNode((node, at) => ({ ...node, nics: savedNics(node, at).map((nic) => ({ ...nic, conditions: {} })) }))(lab),
 		cables: Array.isArray(lab.cables)
-			? lab.cables.map((cable: unknown) => (record(cable) ? { ...cable, conditions: {} } : invalid()))
-			: invalid(),
+			? lab.cables.map((cable: unknown, i) => (record(cable) ? { ...cable, conditions: {} } : invalid(`cables[${i}]`)))
+			: invalid("cables"),
 	}),
 	// No switch took part in a spanning tree.
 	(lab) => ({ ...lab, stp: [] }),
@@ -339,87 +382,112 @@ const VERSION = UPGRADES.length + 1;
 
 /** The lab as this version would have saved it. */
 function readLab(raw: string): SavedLab {
-	const saved: unknown = JSON.parse(raw);
-	if (!record(saved) || !Array.isArray(saved.nodes) || saved.nodes.length > MAX_MACHINES) return invalid();
+	let saved: unknown;
+	try {
+		saved = JSON.parse(raw);
+	} catch {
+		return invalid("not JSON");
+	}
+	if (!record(saved)) return invalid("not a lab");
 	const { version } = saved;
-	if (!isCount(version) || version < 1 || version > VERSION) return invalid();
-	const nodes = saved.nodes.map((node: unknown): SavedNode => {
-		if (!record(node) || typeof node.n !== "number") return invalid();
-		return { ...node, n: node.n };
+	if (!isCount(version) || version < 1 || version > VERSION) return invalid("version");
+	if (!Array.isArray(saved.nodes) || saved.nodes.length > MAX_MACHINES) return invalid("nodes");
+	const nodes = saved.nodes.map((node: unknown, i): SavedNode => {
+		if (!record(node)) return invalid(`nodes[${i}]`);
+		return typeof node.n === "number" ? { ...node, n: node.n } : invalid(`nodes[${i}].n`);
 	});
 	return UPGRADES.slice(version - 1).reduce<SavedLab>((lab, upgrade) => upgrade(lab), { ...saved, nodes });
 }
 
 /** `node<n>` names machine n and no other, as it does when the lab gives it out. */
-function readIdentity(n: number, saved: unknown): Identity {
-	const name = (typeof saved === "string" ? parseMachineName(saved) : null) ?? invalid();
-	return [n, null].includes(parseDefaultName(name)) ? identity(n, name) : invalid();
+function readIdentity(n: number, saved: unknown, at: string): Identity {
+	const name = (typeof saved === "string" ? parseMachineName(saved) : null) ?? invalid(at);
+	return [n, null].includes(parseDefaultName(name)) ? identity(n, name) : invalid(at);
+}
+
+/** What one machine was, as `planSpawn` would have let it be. */
+function readNode(m: SavedNode, at: string, switches: LabState["switches"], taken: PortRef[]): BootNode {
+	const id = readIdentity(m.n, m.name, `${at}.name`);
+	if (switches.some((name) => name === id.name)) return invalid(`${at}.name`);
+	const cpus = m.cpus ?? 1;
+	if (typeof cpus !== "number" || !Number.isInteger(cpus) || cpus < 1 || cpus > MAX_CPUS) return invalid(`${at}.cpus`);
+	const { memMiB } = m;
+	if (typeof memMiB !== "number" || !Number.isSafeInteger(memMiB) || memMiB < 1 || memMiB > MAX_MEM_MIB) {
+		return invalid(`${at}.memMiB`);
+	}
+	if (typeof m.image !== "string") return invalid(`${at}.image`);
+	if (typeof m.gateway !== "boolean") return invalid(`${at}.gateway`);
+	const hue = HUES.find((h) => h === m.hue) ?? invalid(`${at}.hue`);
+	const nics = readNics(m.nics, switches, `${at}.nics`);
+	for (const [k, { plug }] of nics.entries()) {
+		if (plug.kind === "none") continue;
+		if (taken.some((other) => samePort(other, plug.port))) return invalid(`${at}.nics[${k}].port`);
+		taken.push(plug.port);
+	}
+	const sets = readSets(m.sets, `${at}.sets`);
+	return {
+		identity: id,
+		failure: typeof m.failure === "string" ? m.failure : undefined,
+		off: m.off === true,
+		sets,
+		restore: readRestore(m.restore, sets, `${at}.restore`),
+		hue,
+		spec: {
+			image: m.image,
+			memMiB,
+			disks: readDisks(m.disks, `${at}.disks`),
+			cpus,
+			gateway: m.gateway,
+			nics: nics.map((nic) => nic.spec),
+		},
+		plugs: nics.map((nic) => nic.plug),
+	};
+}
+
+/** The NIC whose address the machine cannot have, as `planSpawn` would have said, or -1 when it can have them all. */
+function clashingNic(spec: MachineSpec, held: ReadonlyMap<number, NicRef>): number {
+	const clash = addressClash(spec, held);
+	if (!clash) return -1;
+	if (clash.kind === "address-overlap") return clash.nics[1];
+	return spec.nics.findIndex(({ address }) => address?.ip === clash.address.ip);
 }
 
 /** Before panels parked one at a time, one `dock` was open or collapsed. */
 export function restoreWorkspace(base: LabState, raw: string | null): Step {
 	if (raw === null) return { state: base, effects: [] };
 	const saved = readLab(raw);
-	const switches = readSwitches(saved.switches);
-	const switchCables = readCables(saved.cables, switches);
-	const vlans = readVlans(saved.vlans, switches);
-	const stp = readStp(saved.stp, switches);
-	const priorities = readPriorities(saved.priorities, switches);
-	const costs = readCosts(saved.costs, switches);
-	const nodes: BootNode[] = [];
+	const switches = readSwitches(saved.switches, "switches");
+	const switchCables = readCables(saved.cables, switches, "cables");
+	const vlans = readVlans(saved.vlans, switches, "vlans");
+	const stp = readStp(saved.stp, switches, "stp");
+	const priorities = readPriorities(saved.priorities, switches, "priorities");
+	const costs = readCosts(saved.costs, switches, "costs");
 	const taken: PortRef[] = switchCables.flatMap(({ ends }) => ends);
-	if (taken.some((port, i) => taken.findIndex((other) => samePort(other, port)) !== i)) return invalid();
-	for (const m of saved.nodes) {
-		const id = readIdentity(m.n, m.name);
-		const cpus = m.cpus ?? 1;
-		if (typeof cpus !== "number" || !Number.isInteger(cpus) || cpus < 1 || cpus > 16) return invalid();
-		const hue = HUES.find((h) => h === m.hue);
-		const nics = readNics(m.nics, switches);
-		for (const { plug } of nics) {
-			if (plug.kind === "none") continue;
-			if (taken.some((other) => samePort(other, plug.port))) return invalid();
-			taken.push(plug.port);
-		}
-		const disks = readDisks(m.disks);
-		const sets = readSets(m.sets);
-		if (
-			!hue ||
-			typeof m.gateway !== "boolean" ||
-			typeof m.image !== "string" ||
-			typeof m.memMiB !== "number" ||
-			!Number.isSafeInteger(m.memMiB) ||
-			m.memMiB < 1 ||
-			switches.some((name) => name === id.name) ||
-			nodes.some((node) => node.identity.n === id.n || node.identity.name === id.name)
-		)
-			return invalid();
-		nodes.push({
-			identity: id,
-			failure: typeof m.failure === "string" ? m.failure : undefined,
-			off: m.off === true,
-			sets,
-			restore: readRestore(m.restore, sets),
-			hue,
-			spec: {
-				image: m.image,
-				memMiB: m.memMiB,
-				disks,
-				cpus,
-				gateway: m.gateway,
-				nics: nics.map((nic) => nic.spec),
-			},
-			plugs: nics.map((nic) => nic.plug),
-		});
+	const twice = repeated(taken, samePort);
+	if (twice >= 0) return invalid(`cables[${Math.floor(twice / 2)}].ends[${twice % 2}]`);
+	const nodes: BootNode[] = [];
+	const addresses = new Map<number, NicRef>();
+	for (const [i, m] of saved.nodes.entries()) {
+		const at = `nodes[${i}]`;
+		const node = readNode(m, at, switches, taken);
+		const { identity: id, spec } = node;
+		if (nodes.some((other) => other.identity.n === id.n)) return invalid(`${at}.n`);
+		if (nodes.some((other) => other.identity.name === id.name)) return invalid(`${at}.name`);
+		const nic = clashingNic(spec, addresses);
+		if (nic >= 0) return invalid(`${at}.nics[${nic}].address`);
+		for (const { nic, address } of addressed(spec)) addresses.set(address.ip, { machine: id.name, nic });
+		nodes.push(node);
 	}
+	const { nextN } = saved;
 	if (
-		typeof saved.nextN !== "number" ||
-		!Number.isInteger(saved.nextN) ||
-		saved.nextN > MAX_NODE + 1 ||
-		saved.nextN <= Math.max(0, ...nodes.map((n) => n.identity.n))
+		typeof nextN !== "number" ||
+		!Number.isInteger(nextN) ||
+		nextN > MAX_NODE + 1 ||
+		nextN <= Math.max(0, ...nodes.map((n) => n.identity.n))
 	)
-		return invalid();
+		return invalid("nextN");
 	const wired: LabState = { ...base, switches, switchCables, stp, priorities, portVlans: vlans, portCosts: costs };
-	const booted = bootMachines(wired, nodes, saved.nextN, 0);
+	const booted = bootMachines(wired, nodes, nextN, 0);
 	// Settled as any change is, from a lab that has none of it. A machine that failed holds no port, so the one it held
 	// is in VLAN 1 and costs 20000.
 	const settled = settleSwitches(base, booted.state);
