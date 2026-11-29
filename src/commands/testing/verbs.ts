@@ -5,6 +5,7 @@ import {
 	lowestFreePorts,
 	MAX_MACHINES,
 	type MachineName,
+	plugsOf,
 	type SessionId,
 } from "../../model/index.ts";
 import { type Approval, grantApproval } from "../approval.ts";
@@ -27,13 +28,11 @@ export const link = defineVerb({
 	danger: false,
 	grammar: { dir: slots.choice("Up or down.", ["up", "down"]), targets: slots.machines() },
 	example: { dir: "down", targets: "node1" },
-	plan(a, lab) {
+	plan(a) {
 		const changes: LinkChange[] = [];
-		for (const name of a.targets.machines) {
-			const m = lab.machines[name];
-			if (m?.life.phase !== "ready") return refuse(`${name} is no longer ready.`, "targets");
-			const [plug] = m.life.plugs;
-			if (plug.kind === "port") {
+		for (const { name, life } of a.targets.machines) {
+			const [plug] = plugsOf(life);
+			if (plug?.kind === "port") {
 				changes.push({ machine: name, nic: 0, up: a.dir === "up", port: plug.port, newPort: false });
 			}
 		}
@@ -104,11 +103,7 @@ export const rm = defineVerb({
 	phases: ["booting", "ready", "failed"],
 	grammar: { targets: slots.machines() },
 	example: { targets: "node1" },
-	plan(a, lab) {
-		const gone = a.targets.machines.find((n) => !lab.machines[n] || lab.machines[n]?.life.phase === "removing");
-		if (gone) return refuse(`${gone} is already gone.`, "targets");
-		return { machines: a.targets.machines };
-	},
+	plan: (a) => ({ machines: a.targets.machines.map((m) => m.name) }),
 	describe: (p) => `remove ${names(p.machines)} and ${p.machines.length > 1 ? "their disks" : "its disk"}`,
 	confirm(p, lab) {
 		const going = p.machines.flatMap((name) => lab.machines[name] ?? []);
@@ -133,7 +128,7 @@ export const exec = defineVerb({
 	danger: false,
 	grammar: { targets: slots.machines(), command: slots.passthrough("command", "The command.") },
 	example: { targets: "node1", command: "ls" },
-	plan: (a) => ({ machines: a.targets.machines, command: a.command }),
+	plan: (a) => ({ machines: a.targets.machines.map((m) => m.name), command: a.command }),
 	describe: (p) => `type \`${p.command}\` into ${names(p.machines)}`,
 	async execute(plan) {
 		return { kind: "report", header: `ran in ${plan.machines.length} consoles`, blocks: [], data: null };
@@ -158,7 +153,10 @@ export const focus = defineVerb({
 		]),
 	},
 	example: { target: "node1" },
-	plan: (a): { target: MachineName | SessionId; mode: "plain" | "main" | "max" } => a,
+	plan: (a): { target: MachineName | SessionId; mode: "plain" | "main" | "max" } => ({
+		target: a.target.target,
+		mode: a.mode,
+	}),
 	describe: (p) => `focus ${p.target}`,
 	async execute(plan, _ctx, deps) {
 		deps.dispatch({ type: "cmd/focus", target: plan.target, mode: plan.mode });
@@ -187,7 +185,7 @@ export const boot = defineVerb({
 	phases: ["off", "failed"],
 	grammar: { machine: slots.machine() },
 	example: { machine: "node5" },
-	plan: (a) => ({ machine: a.machine }),
+	plan: (a) => ({ machine: a.machine.name }),
 	describe: (p) => `boot ${p.machine} again`,
 	async execute(plan, _ctx, deps) {
 		deps.dispatch({ type: "cmd/boot", machines: [{ machine: plan.machine, ports: [null] }], at: deps.now() });

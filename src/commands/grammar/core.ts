@@ -40,6 +40,19 @@ export interface Value<T> {
 	readonly schema: Omit<JsonSchema, "description">;
 }
 
+/**
+ * A value that names something in the lab, which can change after the line
+ * is read. The line keeps what was read, and each plan of it gets what
+ * `resolve` finds in the lab that it plans against.
+ */
+export interface Live<T, R> extends Value<T> {
+	resolve(value: T, ctx: ReadContext): R | Miss;
+}
+
+export function isLive(slot: Slot): slot is Live<unknown, unknown> {
+	return slot.kind === "positional" && "resolve" in slot;
+}
+
 /** A value that can be left out, with nothing after it. Null is what left out says. */
 export interface Optional<T> {
 	readonly kind: "optional";
@@ -99,6 +112,10 @@ export type Grammar = Readonly<Record<string, Slot>>;
 type SlotValue<S> =
 	S extends Value<infer T> ? T : S extends Optional<infer T> ? T | null : S extends Options<infer T> ? T : string;
 export type ArgsOf<G extends Grammar> = { readonly [K in keyof G]: SlotValue<G[K]> };
+/** The arguments as a plan takes them: each live value as the lab it plans against has it. */
+export type PlanArgsOf<G extends Grammar> = {
+	readonly [K in keyof G]: G[K] extends Live<infer _T, infer R> ? R : SlotValue<G[K]>;
+};
 
 export function list(words: readonly string[], conjunction: string): string {
 	if (words.length < 2) return words.join("");

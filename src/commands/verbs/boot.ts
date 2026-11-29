@@ -1,5 +1,5 @@
 import { isPlanError, type Machine, planBoot, savingOf } from "../../model/index.ts";
-import { defineVerb, machineNow, Refusal, refuse } from "../define.ts";
+import { defineVerb, refuse } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import { whenSettled } from "./power.ts";
 import { andList, imageLabel, planErrorSentence, pluggedInto, skippedPart } from "./words.ts";
@@ -14,17 +14,16 @@ export const boot = defineVerb({
 	phases: ["off", "failed"],
 	grammar: { names: slots.machines() },
 	example: { names: "node2" },
-	plan(a, lab, ctx) {
-		const machines: Machine[] = [];
-		for (const name of a.names.machines) {
-			const machine = machineNow(name, ctx, "names");
-			if (machine instanceof Refusal) return machine;
-			if (savingOf(machine.life)) return refuse(`${name} is saving a checkpoint, so wait until it is done.`, "names");
-			machines.push(machine);
-		}
-		const plans = planBoot(lab, a.names.machines);
+	plan(a, lab) {
+		const { machines, skipped } = a.names;
+		const saving = machines.find((machine) => savingOf(machine.life));
+		if (saving) return refuse(`${saving.name} is saving a checkpoint, so wait until it is done.`, "names");
+		const plans = planBoot(
+			lab,
+			machines.map((m) => m.name),
+		);
 		if (isPlanError(plans)) return refuse(planErrorSentence(plans), "names");
-		return { plans, machines, skipped: a.names.skipped };
+		return { plans, machines, skipped };
 	},
 	describe({ plans, machines, skipped }, lab) {
 		const plugged = plans.flatMap((plan) => plan.ports.flatMap((port) => port ?? []));

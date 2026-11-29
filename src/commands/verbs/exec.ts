@@ -1,6 +1,5 @@
 import {
 	type HueNo,
-	type LabState,
 	type Machine,
 	type MachineName,
 	machineList,
@@ -56,7 +55,10 @@ const BUSY = "running a program";
  * as `slots.machines` skips them; a session names itself, so its machine must
  * be ready.
  */
-function consoles(): slots.Value<ExecTargets> {
+function consoles(): slots.Live<
+	ExecTargets,
+	{ readonly targets: readonly Target[]; readonly skipped: readonly Skip[] }
+> {
 	const machines = slots.machines();
 	const target = slots.target();
 	return {
@@ -98,6 +100,29 @@ function consoles(): slots.Value<ExecTargets> {
 			}
 			return { picks, skipped, written: text };
 		},
+		/** A bare machine is its active session now, and a busy session is skipped. */
+		resolve(read, { lab }) {
+			const targets: Target[] = [];
+			const skipped: Skip[] = [...read.skipped];
+			for (const pick of read.picks) {
+				const { machine, hue } = pick;
+				const named = pick.session ?? machine;
+				const m = lab.machines[machine];
+				const reason = !m ? "gone" : m.life.phase === "ready" ? null : slots.PHASE_REASON[m.life.phase];
+				if (!m || reason !== null) {
+					skipped.push({ target: named, machine, hue, reason: reason ?? "gone" });
+					continue;
+				}
+				const session = pick.session ?? m.activeSession;
+				const shell = lab.sessions[session]?.shell;
+				if (shell === undefined || shell === "running") {
+					skipped.push({ target: session, machine, hue, reason: shell ? BUSY : "closed" });
+					continue;
+				}
+				if (!targets.some((t) => t.session === session)) targets.push({ machine, hue, session, label: named });
+			}
+			return { targets, skipped };
+		},
 		suggest(typed, ctx) {
 			const part = typed.slice(typed.lastIndexOf(",") + 1);
 			const colon = part.indexOf(":");
@@ -114,30 +139,6 @@ const clause = ({ target, reason }: Skip): string => slots.because({ name: targe
 
 function skippedText(skipped: readonly Skip[]): string {
 	return skipped.map((s) => `${s.target}: ${s.reason}`).join(", ");
-}
-
-/** The plan's targets, resolved against the lab now: a bare machine is its active session, a busy session is skipped. */
-function resolve(read: ExecTargets, lab: LabState): { targets: Target[]; skipped: Skip[] } {
-	const targets: Target[] = [];
-	const skipped: Skip[] = [...read.skipped];
-	for (const pick of read.picks) {
-		const { machine, hue } = pick;
-		const named = pick.session ?? machine;
-		const m = lab.machines[machine];
-		const reason = !m ? "gone" : m.life.phase === "ready" ? null : slots.PHASE_REASON[m.life.phase];
-		if (!m || reason !== null) {
-			skipped.push({ target: named, machine, hue, reason: reason ?? "gone" });
-			continue;
-		}
-		const session = pick.session ?? m.activeSession;
-		const shell = lab.sessions[session]?.shell;
-		if (shell === undefined || shell === "running") {
-			skipped.push({ target: session, machine, hue, reason: shell ? BUSY : "closed" });
-			continue;
-		}
-		if (!targets.some((t) => t.session === session)) targets.push({ machine, hue, session, label: named });
-	}
-	return { targets, skipped };
 }
 
 /** One line typed into one session, as `shell_exec` returns it. */
@@ -178,8 +179,8 @@ export const exec = defineVerb({
 		command: slots.passthrough("command", "The shell command, on one line, passed on untouched."),
 	},
 	example: { targets: "node1", command: "ping -c 1 node2" },
-	plan(a, lab) {
-		const { targets, skipped } = resolve(a.targets, lab);
+	plan(a) {
+		const { targets, skipped } = a.targets;
 		if (targets.length === 0)
 			return refuse(`exec wants a session at its prompt here, and ${andList(skipped.map(clause))}.`, "targets");
 		return { command: a.command, targets, skipped };

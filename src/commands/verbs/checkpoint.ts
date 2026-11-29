@@ -7,7 +7,7 @@ import {
 	savingOf,
 	sizeText,
 } from "../../model/index.ts";
-import { defineVerb, machineNow, Refusal, refuse } from "../define.ts";
+import { defineVerb, type Refusal, refuse } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import { lineError } from "../types.ts";
 
@@ -17,10 +17,10 @@ export interface CheckpointData {
 	readonly bytes: number;
 }
 
-/** Why the machine's disks are not to be touched now, or null. */
-export function busySaving(machine: Machine): Refusal<"machine"> | null {
+/** Why the machine's disks are not to be touched now, or null. `at` is the argument that names the machine. */
+export function busySaving<K extends string>(machine: Machine, at: K): Refusal<K> | null {
 	const saving = savingOf(machine.life);
-	return saving && refuse(`${machine.name} is saving checkpoint ${saving.name}, so wait until it is done.`, "machine");
+	return saving && refuse(`${machine.name} is saving checkpoint ${saving.name}, so wait until it is done.`, at);
 }
 
 /** The machine's checkpoint of that name, or what it has instead. */
@@ -53,16 +53,14 @@ export const checkpoint = defineVerb({
 	phases: ["ready", "off"],
 	grammar: { machine: slots.machine(), checkpoint: slots.newCheckpoint() },
 	example: { machine: "node2", checkpoint: "before" },
-	plan(a, _lab, ctx) {
-		const machine = machineNow(a.machine, ctx, "machine");
-		if (machine instanceof Refusal) return machine;
-		const busy = busySaving(machine);
+	plan({ machine, checkpoint }) {
+		const busy = busySaving(machine, "machine");
 		if (busy) return busy;
-		if (machine.sets.checkpoints.some(({ name }) => name === a.checkpoint)) {
-			const taken = `${a.machine} already has a checkpoint called ${a.checkpoint}`;
+		if (machine.sets.checkpoints.some(({ name }) => name === checkpoint)) {
+			const taken = `${machine.name} already has a checkpoint called ${checkpoint}`;
 			return refuse(`${taken}, so choose another name, or delete it with forget.`, "checkpoint");
 		}
-		return { machine, checkpoint: a.checkpoint };
+		return { machine, checkpoint };
 	},
 	describe({ machine, checkpoint }) {
 		const disks = disksOf(machine.spec).length;

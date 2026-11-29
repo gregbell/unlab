@@ -46,6 +46,16 @@ describe("validate", () => {
 		expect(parsedOk(parseLine(registry, "spawn 3 alpine --no-net", crowded)).validate(crowded)).toBeNull();
 	});
 
+	it("refuses a machine that the lab it is given no longer has, with carets under its name", () => {
+		const { registry } = toyRegistry(lab);
+		const line = parsedOk(parseLine(registry, "link down node1", lab));
+		const later = labWith([{ n: 2 }, { n: 3 }]);
+		expect(line.validate(later)).toEqual({
+			message: "No machine is called node1, so use node2 or node3. Nothing was changed.",
+			token: 2,
+		});
+	});
+
 	it("checks the lab it is given, not the one the line was parsed against", () => {
 		const { registry } = toyRegistry(lab);
 		const line = parsedOk(parseLine(registry, "spawn 3 alpine", lab));
@@ -85,6 +95,19 @@ describe("run", () => {
 		]);
 	});
 
+	it("plans with each machine as the lab has it at run time", async () => {
+		const { registry, events, setState } = toyRegistry(lab);
+		const line = parsedOk(parseLine(registry, "link down node1", lab));
+		setState(labWith([{ n: 5, name: "node1" }, { n: 2 }]));
+		if (line.danger) throw new Error("link is not dangerous");
+		await line.run({ source: "agent", signal });
+		expect(events[0]).toEqual({
+			type: "cmd/link",
+			changes: [{ machine: "node1", nic: 0, up: false, port: port0(5), newPort: false }],
+			cause: "agent",
+		});
+	});
+
 	it("re-plans against the state at run time and changes nothing when the plan now refuses", async () => {
 		const { registry, events, setState } = toyRegistry(lab);
 		const line = parsedOk(parseLine(registry, "link down node1", lab));
@@ -92,7 +115,7 @@ describe("run", () => {
 		if (line.danger) throw new Error("link is not dangerous");
 		expect(await line.run({ source: "bar", signal })).toEqual({
 			kind: "failed",
-			error: { message: "node1 is no longer ready. Nothing was changed." },
+			error: { message: "link wants a ready machine here, and node1 is being removed. Nothing was changed." },
 		});
 		expect(events).toEqual([
 			{ type: "cmd/logged", line: "link down node1", source: "bar", at: expect.any(Number), outcome: "failed" },

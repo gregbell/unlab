@@ -11,7 +11,7 @@ import {
 	type SwitchName,
 	stpOn,
 } from "../../model/index.ts";
-import { defineVerb, refuse } from "../define.ts";
+import { defineVerb } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import { HOLDING, inIt } from "./vlan.ts";
 import { andList } from "./words.ts";
@@ -153,10 +153,8 @@ export const cost = defineVerb({
 	phases: HOLDING,
 	grammar: { port: slots.port(), cost: slots.cost() },
 	example: { port: "lan:3", cost: 200_000 },
-	plan(a, lab, ctx) {
-		const read = slots.readPort(a.port, ctx);
-		if (read instanceof slots.Miss) return refuse(String(read.message), "port");
-		const { ref, held } = read;
+	plan(a, lab) {
+		const { ref, held } = a.port;
 		const notes = offPart(lab, [ref.switch], "the cost counts");
 		return { port: ref, held, cost: a.cost, already: costOf(lab, ref) === a.cost, notes } satisfies CostPlan;
 	},

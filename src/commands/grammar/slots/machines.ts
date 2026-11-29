@@ -15,10 +15,20 @@ import {
 	type Phase,
 	parseChosenName,
 	parseGiB,
+	parseSessionId,
 	type SessionId,
 } from "../../../model/index.ts";
 import type { Suggestion } from "../../types.ts";
-import { list, Miss, POSITIVE_INTEGER, type ReadContext, readList, suggestPart, type Value } from "../core.ts";
+import {
+	type Live,
+	list,
+	Miss,
+	POSITIVE_INTEGER,
+	type ReadContext,
+	readList,
+	suggestPart,
+	type Value,
+} from "../core.ts";
 import { globMatch } from "../glob.ts";
 
 /** A machines argument as typed, expanded against the lab when it was read. */
@@ -26,6 +36,12 @@ export interface Selection {
 	readonly machines: readonly MachineName[];
 	readonly skipped: readonly { readonly name: MachineName; readonly reason: string }[];
 	readonly written: string;
+}
+
+/** The machines of a selection as the lab has them when the line is planned. */
+export interface Selected {
+	readonly machines: readonly Machine[];
+	readonly skipped: Selection["skipped"];
 }
 
 /** The state a machine is in, as a reason to leave it out. */
@@ -127,7 +143,7 @@ export function image(): Value<string> {
 	};
 }
 
-export function machine(): Value<MachineName> {
+export function machine(): Live<MachineName, Machine> {
 	return {
 		kind: "positional",
 		label: "machine",
@@ -137,6 +153,7 @@ export function machine(): Value<MachineName> {
 			const m = readMachine(text, ctx);
 			return m instanceof Miss ? m : m.name;
 		},
+		resolve: readMachine,
 		suggest(_typed, ctx) {
 			return machineList(ctx.lab)
 				.filter((m) => allowed(m, ctx))
@@ -184,8 +201,16 @@ export function newName(): Value<MachineName | null> {
 	};
 }
 
+/** A machine or one of its sessions, with the machine as the lab has it when the line is planned. */
+export interface Targeted {
+	readonly target: MachineName | SessionId;
+	readonly machine: Machine;
+	/** Null for the machine's active session. */
+	readonly session: SessionId | null;
+}
+
 /** A machine (its active session) or one session: `node2`, `node2:sh1`. */
-export function target(): Value<MachineName | SessionId> {
+export function target(): Live<MachineName | SessionId, Targeted> {
 	return {
 		kind: "positional",
 		label: "machine or session",
@@ -200,6 +225,11 @@ export function target(): Value<MachineName | SessionId> {
 			if (session) return session;
 			const has = m.sessions.map((s) => s.slice(m.name.length + 1));
 			return new Miss(`${m.name} has no session called ${text.slice(colon + 1)}, so use ${list(has, "or")}.`);
+		},
+		resolve(target, ctx) {
+			const address = parseSessionId(target);
+			const machine = readMachine(address?.machine ?? target, ctx);
+			return machine instanceof Miss ? machine : { target, machine, session: address?.session ?? null };
 		},
 		suggest(_typed, ctx) {
 			return machineList(ctx.lab)
@@ -242,7 +272,7 @@ export const EVERY_MACHINE: Suggestion = {
  * verb's phases and records the rest as skipped, so `link down all` acts on
  * ready machines and says `skipped node4: still booting`.
  */
-export function machines(): Value<Selection> {
+export function machines(): Live<Selection, Selected> {
 	return {
 		kind: "positional",
 		label: "machines",
@@ -262,6 +292,15 @@ export function machines(): Value<Selection> {
 			}
 			if (picked.length === 0) return wrongState(ctx, skipped);
 			return { machines: picked, skipped, written: text };
+		},
+		resolve({ machines: names, skipped }, ctx) {
+			const machines: Machine[] = [];
+			for (const name of names) {
+				const m = readMachine(name, ctx);
+				if (m instanceof Miss) return m;
+				machines.push(m);
+			}
+			return { machines, skipped };
 		},
 		suggest: (typed, ctx) =>
 			suggestPart(

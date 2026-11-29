@@ -63,7 +63,7 @@ import {
 	parseNicName,
 } from "../../../net/index.ts";
 import type { Suggestion } from "../../types.ts";
-import { list, Miss, type ReadContext, readList, suggestPart, type Value } from "../core.ts";
+import { type Live, list, Miss, type ReadContext, readList, suggestPart, type Value } from "../core.ts";
 import {
 	allowed,
 	EVERY_MACHINE,
@@ -117,7 +117,7 @@ export function newSwitch(): Value<SwitchName> {
 }
 
 /** The switch, unless it is not there or is the one that every lab has. */
-export function readAddedSwitch(text: string, { switches }: LabState): SwitchName | Miss {
+function readAddedSwitch(text: string, { switches }: LabState): SwitchName | Miss {
 	const others = switches.filter((name) => name !== DEFAULT_SWITCH);
 	const found = others.find((name) => name === text);
 	if (found) return found;
@@ -132,13 +132,14 @@ export function readAddedSwitch(text: string, { switches }: LabState): SwitchNam
 }
 
 /** A switch that was added. */
-export function addedSwitch(): Value<SwitchName> {
+export function addedSwitch(): Live<SwitchName, SwitchName> {
 	return {
 		kind: "positional",
 		label: "switch",
 		noun: "a switch such as lan",
 		about: `A switch's name, such as lan. ${DEFAULT_SWITCH} stays.`,
 		read: (text, { lab }) => readAddedSwitch(text, lab),
+		resolve: (name, { lab }) => readAddedSwitch(name, lab),
 		suggest: (_typed, { lab }) =>
 			lab.switches
 				.filter((name) => name !== DEFAULT_SWITCH)
@@ -167,8 +168,14 @@ function switchCablePorts(lab: LabState): readonly (readonly [SwitchName, HeldPo
 	);
 }
 
+/** A port that something is in, and what is in it. */
+export interface UsedPort {
+	readonly ref: PortRef;
+	readonly held: HeldPort;
+}
+
 /** The port, when it names one of a switch that is there and something is in it. */
-function readHeldPort(text: string, lab: LabState): { readonly ref: PortRef; readonly held: HeldPort } | Miss | null {
+function readHeldPort(text: string, lab: LabState): UsedPort | Miss | null {
 	const colon = text.indexOf(":");
 	const on = lab.switches.find((name) => name === (colon < 0 ? text : text.slice(0, colon)));
 	if (!on) return null;
@@ -188,7 +195,7 @@ function readHeldPort(text: string, lab: LabState): { readonly ref: PortRef; rea
 }
 
 /** The port, when a cable between switches is in it. */
-export function readSwitchCable(text: string, lab: LabState): PortRef | Miss {
+function readSwitchCable(text: string, lab: LabState): PortRef | Miss {
 	const read = readHeldPort(text, lab);
 	if (read instanceof Miss) return read;
 	if (read === null) {
@@ -201,7 +208,7 @@ export function readSwitchCable(text: string, lab: LabState): PortRef | Miss {
 }
 
 /** A port that something is in, by its name, or by the NIC whose cable is in it. */
-export function readPort(text: string, ctx: ReadContext): { readonly ref: PortRef; readonly held: HeldPort } | Miss {
+function readPort(text: string, ctx: ReadContext): UsedPort | Miss {
 	const read = readHeldPort(text, ctx.lab);
 	if (read !== null) return read;
 	const nic = readNic(text, ctx);
@@ -214,7 +221,7 @@ export function readPort(text: string, ctx: ReadContext): { readonly ref: PortRe
 }
 
 /** A port that something is in, named by itself or by the NIC in it. */
-export function port(): Value<string> {
+export function port(): Live<string, UsedPort> {
 	return {
 		kind: "positional",
 		label: "port",
@@ -224,6 +231,7 @@ export function port(): Value<string> {
 			const read = readPort(text, ctx);
 			return read instanceof Miss ? read : text;
 		},
+		resolve: readPort,
 		suggest: (_typed, { lab }) =>
 			lab.switches.flatMap((on) =>
 				heldPorts(lab, on).map(({ port }): Suggestion => {
@@ -324,7 +332,7 @@ export function vlans(about: string): Value<readonly VlanId[] | typeof ALL_VLANS
 }
 
 /** A cable between two switches, by either of the ports it is in. */
-export function switchCable(): Value<string> {
+export function switchCable(): Live<string, PortRef> {
 	return {
 		kind: "positional",
 		label: "switch:port",
@@ -334,6 +342,7 @@ export function switchCable(): Value<string> {
 			const read = readSwitchCable(text, lab);
 			return read instanceof Miss ? read : text;
 		},
+		resolve: (text, { lab }) => readSwitchCable(text, lab),
 		suggest: (_typed, { lab }) => switchCableSuggestions(lab),
 		format: (written) => written,
 		schema: { type: "string" },
@@ -397,7 +406,7 @@ function cablesIn(part: string, ctx: ReadContext): readonly CablePart[] | Miss {
  * every NIC it has. A port that a cable is in names that cable, which is how
  * one between two switches is named: `lan:3`.
  */
-export function cables(): Value<CableSelection> {
+export function cables(): Live<CableSelection, CableSelection> {
 	return {
 		kind: "positional",
 		label: "machines",
@@ -422,6 +431,13 @@ export function cables(): Value<CableSelection> {
 			}
 			if (picked.size === 0 && between.length === 0) return wrongState(ctx, skipped);
 			return { nics: [...picked.values()], between, skipped, written: text };
+		},
+		resolve(selection, ctx) {
+			for (const { machine } of selection.nics) {
+				const m = readMachine(machine, ctx);
+				if (m instanceof Miss) return m;
+			}
+			return selection;
 		},
 		suggest: (typed, ctx) =>
 			suggestPart(
@@ -448,8 +464,14 @@ export function cables(): Value<CableSelection> {
 	};
 }
 
+/** One NIC of a machine. */
+export interface ChosenNic {
+	readonly machine: Machine;
+	readonly nic: NicNo;
+}
+
 /** One NIC, named by itself or by a machine that has no other. */
-export function readNic(text: string, ctx: ReadContext): { readonly machine: Machine; readonly nic: NicNo } | Miss {
+function readNic(text: string, ctx: ReadContext): ChosenNic | Miss {
 	if (text === ALL_MACHINES || /[*,]/.test(text)) {
 		return new Miss(`${ctx.verb} takes one NIC at a time, such as node2 or node2:eth1, not ${text}.`, undefined, false);
 	}
@@ -482,7 +504,7 @@ function noNic(machine: MachineName, asked: string, has: readonly NicRef[]): str
 		: `${machine} has no NIC called ${asked}, so use ${names}.`;
 }
 
-export function nic(): Value<string> {
+export function nic(): Live<string, ChosenNic> {
 	return {
 		kind: "positional",
 		label: "nic",
@@ -492,6 +514,7 @@ export function nic(): Value<string> {
 			const read = readNic(text, ctx);
 			return read instanceof Miss ? read : text;
 		},
+		resolve: readNic,
 		suggest(_typed, ctx) {
 			return machineList(ctx.lab)
 				.filter((m) => allowed(m, ctx))
@@ -508,7 +531,7 @@ export function nic(): Value<string> {
 }
 
 /** A switch, or one of its ports as `portName` writes it. */
-export function readPlace(text: string, lab: LabState): Place | Miss {
+function readPlace(text: string, lab: LabState): Place | Miss {
 	const colon = text.indexOf(":");
 	const end = colon < 0 ? text.length : colon;
 	const named = text.slice(0, end);
@@ -531,7 +554,7 @@ export const portsTaken = (lab: LabState, on: SwitchName): string =>
 	`${takenPorts(lab, on).size} of ${PORTS.length} ports taken`;
 
 /** Where a cable goes. */
-export function place(): Value<string> {
+export function place(): Live<string, Place> {
 	return {
 		kind: "positional",
 		label: "switch[:port]",
@@ -541,6 +564,7 @@ export function place(): Value<string> {
 			const read = readPlace(text, lab);
 			return read instanceof Miss ? read : text;
 		},
+		resolve: (text, { lab }) => readPlace(text, lab),
 		suggest(typed, { lab }) {
 			const on = lab.switches.find((name) => typed.startsWith(`${name}:`));
 			if (!on) return lab.switches.map((name) => ({ insert: name, label: name, detail: portsTaken(lab, name) }));

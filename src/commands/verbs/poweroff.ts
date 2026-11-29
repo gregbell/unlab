@@ -11,7 +11,7 @@ export const poweroff = defineVerb({
 	danger: false,
 	grammar: { names: slots.machines() },
 	example: { names: "node2" },
-	plan: (a, _lab, ctx) => planStop(a.names, ctx),
+	plan: (a) => planStop(a.names),
 	describe: (plan) => describeStop("power off", plan),
 	async execute(plan, ctx, deps) {
 		const names = plan.machines.map((m) => m.name);

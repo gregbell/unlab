@@ -1,5 +1,5 @@
 import type { SessionId } from "../../model/index.ts";
-import { defineVerb, machineNow, Refusal } from "../define.ts";
+import { defineVerb } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 
 export const sh = defineVerb({
@@ -10,9 +10,7 @@ export const sh = defineVerb({
 	danger: false,
 	grammar: { machine: slots.machine() },
 	example: { machine: "node2" },
-	plan(a, _lab, ctx) {
-		const m = machineNow(a.machine, ctx, "machine");
-		if (m instanceof Refusal) return m;
+	plan({ machine: m }) {
 		const session: SessionId = `${m.name}:sh${m.nextShell}`;
 		return { machine: m.name, session };
 	},
