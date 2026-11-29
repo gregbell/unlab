@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { port0 } from "../../test/support/ports.ts";
+import { labEvent, labIntents } from "./lab-arbitrary.ts";
 import { addressText } from "./selectors.ts";
 import {
 	address,
@@ -413,4 +416,43 @@ test("a lab saved with a switch panel and a dock restores, and saves again witho
 		order: ["node1", "node2"],
 	});
 	expect(restoreWorkspace(initialState(IMAGES, WIDE), JSON.stringify(again)).state.rail).toEqual(["node1", "node2"]);
+});
+
+describe("a lab the app saved", () => {
+	const reopen = (saved: string) => saveWorkspace(restoreWorkspace(initialState(IMAGES, WIDE), saved).state);
+	/** As saved, but for the set that each restore cut short by a reload writes to, which is a new one each time. */
+	const opened = (saved: string) => {
+		const lab = JSON.parse(saved);
+		for (const node of lab.nodes) if (node.restore !== undefined) node.sets.next = undefined;
+		return lab;
+	};
+
+	test("opens again whatever was done in it, and opens the same each time after", () => {
+		fc.assert(
+			fc.property(labIntents, (intents) => {
+				let s = emptyLab();
+				for (const intent of intents) {
+					const event = labEvent(intent, s);
+					if (event) s = run(s, event);
+				}
+				const saved = saveWorkspace(s);
+				const once = reopen(saved);
+				expect(opened(reopen(once))).toEqual(opened(once));
+			}),
+			{ numRuns: 300 },
+		);
+	});
+
+	test.each(Array.from({ length: 11 }, (_, i) => i + 1))(
+		"by version %i opens, and opens the same each time after",
+		(version) => {
+			const saved = readFileSync(
+				new URL(`../../test/fixtures/saved-labs/version-${version}.json`, import.meta.url),
+				"utf8",
+			);
+			const once = reopen(saved);
+			expect(JSON.parse(once)).toMatchObject({ version: 12 });
+			expect(opened(reopen(once))).toEqual(opened(once));
+		},
+	);
 });
