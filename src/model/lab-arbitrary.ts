@@ -1,10 +1,6 @@
 // Labs of every shape for the model's property tests, built through `update` from what a person or the runtime could do.
 
 import fc from "fast-check";
-import { isCablePlanError, planCable } from "./cables.ts";
-import { planRestore } from "./checkpoints.ts";
-import { planBoot, planSpawn } from "./machines.ts";
-import { planSwitch } from "./switches.ts";
 import {
 	checkpoint,
 	hasFailed,
@@ -17,7 +13,11 @@ import {
 	remove,
 	spawnRequest,
 	switchNamed,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { isCablePlanError, planCable } from "./cables.ts";
+import { planRestore } from "./checkpoints.ts";
+import { planBoot, planSpawn } from "./machines.ts";
+import { planSwitch } from "./switches.ts";
 import { heldPorts, isPlanError } from "./topology.ts";
 import {
 	type BridgePriority,

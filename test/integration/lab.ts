@@ -15,7 +15,6 @@ import {
 	type PortVlan,
 	type Tree,
 } from "../../src/model/index.ts";
-import { address, gib, named } from "../../src/model/testkit.ts";
 import {
 	addressStr,
 	defaultAddress,
@@ -33,6 +32,7 @@ import { createPump } from "../../src/runtime/pump.ts";
 import type { StormReading } from "../../src/runtime/storm.ts";
 import { DEFAULT_TTY_SIZE } from "../../src/runtime/vm.ts";
 import { conditions, seededStreams } from "../support/conditions.ts";
+import { address, gib, named } from "../support/model.ts";
 import { imageBytes, type NodeVms, nodeVms } from "./node-vms.ts";
 import type { ExecDone } from "./vm-worker.ts";
 

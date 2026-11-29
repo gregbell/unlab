@@ -1,10 +1,5 @@
 import { describe, expect, test } from "vitest";
 import { conditions } from "../../test/support/conditions.ts";
-import { port0 } from "../../test/support/ports.ts";
-import { nameOf } from "../net/index.ts";
-import { identity } from "./identity.ts";
-import { memoryGiven, nextHues, planBoot, planSpawn } from "./machines.ts";
-import { addressText } from "./selectors.ts";
 import {
 	address,
 	bootEvent,
@@ -32,7 +27,12 @@ import {
 	switchNamed,
 	WIDE,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { nameOf } from "../net/index.ts";
+import { identity } from "./identity.ts";
+import { memoryGiven, nextHues, planBoot, planSpawn } from "./machines.ts";
+import { addressText } from "./selectors.ts";
 import { ACCEPTS, hostsFor, isPlanError, lowestFreePorts, machineList, nameBook, takenPorts } from "./topology.ts";
 import {
 	BOOT_TIMEOUT_MS,

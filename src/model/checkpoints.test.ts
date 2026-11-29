@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { port0 } from "../../test/support/ports.ts";
-import { disksOf, unusedDiskSets } from "./disks.ts";
 import {
 	bootEvent,
 	checkpoint,
@@ -22,7 +20,9 @@ import {
 	run,
 	spawnEvent,
 	WIDE,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { disksOf, unusedDiskSets } from "./disks.ts";
 import { savingOf, takenPorts } from "./topology.ts";
 import type { LabState, RuntimeEvent } from "./types.ts";
 import { initialState, update } from "./update.ts";
