@@ -75,14 +75,13 @@ export class SshServer {
 		return port;
 	}
 
+	/** Ends the server, and takes away its state directory with the keys in it. */
 	async stop(): Promise<void> {
 		await this.#running?.port.catch(() => {});
 		this.#running = undefined;
-		if (this.#stateDir)
-			await this.#root(
-				`cd ${sh(this.#stateDir)} && if [ -f pid ]; then kill "$(cat pid)" 2>/dev/null; fi; rm -f pid authorized_keys host_key`,
-				[],
-			);
+		if (!this.#stateDir) return;
+		const dir = sh(this.#stateDir);
+		await this.#root(`if [ -f ${dir}/pid ]; then kill "$(cat ${dir}/pid)" 2>/dev/null; fi; rm -rf ${dir}`, []);
 	}
 
 	/** Nothing listens on the port it had: someone ended it. */
