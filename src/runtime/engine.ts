@@ -98,6 +98,8 @@ interface VmEntry {
 	/** The copy of its disks that it is making. */
 	saving: DiskCopy | null;
 	stopped: Promise<void> | null;
+	/** The newest attempt a stop asked for, which `stopped` reports. */
+	stopAttempt: number;
 	/** The files it is writing, by id. */
 	readonly writes: Map<number, Write>;
 }
@@ -490,6 +492,7 @@ export function createEngine(deps: EngineDeps): Engine {
 					lost: [],
 					saving: null,
 					stopped: null,
+					stopAttempt: attempt,
 					writes: new Map(),
 				});
 				return;
@@ -502,7 +505,9 @@ export function createEngine(deps: EngineDeps): Engine {
 					dispatch({ type: "vm/stopped", machine, attempt, clean: true, at: now() });
 					return;
 				}
-				if (attempt < entry.attempt || entry.phase === "dropped") return;
+				if (attempt < entry.attempt) return;
+				entry.stopAttempt = Math.max(entry.stopAttempt, attempt);
+				if (entry.phase === "dropped") return;
 				if (how !== "drop" && entry.phase === "ending") return;
 				entry.phase = how === "drop" ? "dropped" : "ending";
 				endSessions(machine, STOPPED_FOR[how]?.(machine));
@@ -510,7 +515,7 @@ export function createEngine(deps: EngineDeps): Engine {
 				entry.stopped ??= stopped.then((clean) => {
 					if (vms.get(machine) === entry) vms.delete(machine);
 					if (entry.saving) deps.deleteDisks(entry.saving.n, [entry.saving.to]);
-					dispatch({ type: "vm/stopped", machine, attempt, clean, at: now() });
+					dispatch({ type: "vm/stopped", machine, attempt: entry.stopAttempt, clean, at: now() });
 				});
 				return;
 			}
