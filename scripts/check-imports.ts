@@ -32,7 +32,8 @@ export const LAYERS: Readonly<Record<Module, Rule>> = {
 
 /** Deep imports allowed across layers, each with the reason it exists. */
 const NAMED_EXCEPTIONS: ReadonlyArray<{ from: string; to: string }> = [
-	// Minting an Approval is restricted to the two surfaces that ask a person.
+	// Only interfaces that confirm a destructive command may grant its approval.
+	{ from: "src/ui/exercise/execution.ts", to: "src/commands/approval.ts" },
 	{ from: "src/ui/command-bar/", to: "src/commands/approval.ts" },
 	{ from: "src/agent/", to: "src/commands/approval.ts" },
 	{ from: "src/link/", to: "src/commands/approval.ts" },

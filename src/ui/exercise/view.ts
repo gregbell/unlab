@@ -1,8 +1,8 @@
 import { html, nothing, type PropertyValues } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
-import { UnlabElement } from "../ui/base/index.ts";
-import "../ui/markdown/markdown.css";
+import { UnlabElement } from "../base/index.ts";
+import "../markdown/markdown.css";
 import "./view.css";
 import {
 	type ExerciseBlock,

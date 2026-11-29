@@ -1,8 +1,8 @@
 import DOMPurify from "dompurify";
 import { Marked, type Token, type Tokens } from "marked";
 import { isMap, parseDocument } from "yaml";
-import { parseMachineName } from "../model/index.ts";
-import { sanitizeMarkdown } from "../ui/markdown/markdown.ts";
+import { parseMachineName } from "../../model/index.ts";
+import { sanitizeMarkdown } from "../markdown/markdown.ts";
 
 export type ExerciseCommand = { kind: "lab"; code: string } | { kind: "sh"; machine: string; code: string };
 export interface ExerciseCheck {

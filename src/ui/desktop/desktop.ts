@@ -1,7 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { isLineError, type Result, shellOpened } from "../../commands/index.ts";
-import type { ExerciseDocument } from "../../exercise/format.ts";
-import type { ExerciseActions } from "../../exercise/view.ts";
 import {
 	ACCEPTS,
 	type LabState,
@@ -12,6 +10,8 @@ import {
 	selectFocused,
 } from "../../model/index.ts";
 import { Select, UnlabElement } from "../base/index.ts";
+import type { ExerciseDocument } from "../exercise/format.ts";
+import type { ExerciseActions } from "../exercise/view.ts";
 import type { SpawnChoice } from "../spawn-form/form.ts";
 import type { DesktopActions, Launch, Ping } from "./actions.ts";
 import type { PatchRequest } from "./forms.ts";

@@ -22,7 +22,7 @@ import {
 	workspaceSaver,
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, type Engine, startTailcat, sweepDisks } from "./runtime/index.ts";
-import { type AppServices, createShareService, download, type TerminalHost } from "./ui/index.ts";
+import { type AppServices, createShareService, download, exerciseReader, type TerminalHost } from "./ui/index.ts";
 
 interface Manifest extends DistroManifest {
 	readonly distros: readonly {
@@ -164,11 +164,7 @@ async function main(): Promise<void> {
 		opening?.abort();
 		opening = new AbortController();
 		const request = AbortSignal.any([signal, opening.signal]);
-		const [{ loadExercise }, { createExerciseExecution }] = await Promise.all([
-			import("./exercise/format.ts"),
-			import("./exercise/execution.ts"),
-			import("./exercise/view.ts"),
-		]);
+		const { loadExercise, createExerciseExecution } = await exerciseReader();
 		const exercise = await loadExercise(url, request);
 		request.throwIfAborted();
 		const desktop = app.querySelector("unlab-desktop");

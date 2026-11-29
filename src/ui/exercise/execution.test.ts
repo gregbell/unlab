@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { storeLab } from "../../test/support/store-lab.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import { createExerciseExecution } from "./execution.ts";
 
 it.each([

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createExerciseExecution } from "../../src/exercise/execution.ts";
+import { createExerciseExecution } from "../../src/ui/exercise/execution.ts";
 import { storeLab } from "../support/store-lab.ts";
 import { bootLab } from "./lab.ts";
 
@@ -24,11 +24,18 @@ it("checks in a fresh shell while the reader's foreground command is waiting", a
 		});
 		const timeout = await runner.runCheck({
 			...check,
-			command: { ...check.command, code: "echo $ > /tmp/check.pid; exec sleep 30" },
+			command: { ...check.command, code: 'sleep 120 & child=$!; echo "$$ $child" > /tmp/check.pids; wait "$child"' },
 		});
 		expect(timeout).toEqual({ passed: false, detail: "Timed out after 10 seconds." });
 		await expect
-			.poll(() => machine.run("test ! -e /proc/$(cat /tmp/check.pid) && echo stopped || echo running"))
+			.poll(() =>
+				machine.run(`read parent child < /tmp/check.pids || exit 1
+case "$parent:$child" in *[!0-9:]*|:*|*:) exit 1;; esac
+for pid in "$parent" "$child"; do
+  if [ -f "/proc/$pid/stat" ] && [ "$(cut -d' ' -f3 "/proc/$pid/stat")" != Z ]; then echo running; exit; fi
+done
+echo stopped`),
+			)
 			.toBe("stopped\n");
 		machine.type("uninterrupted\r");
 		await expect.poll(() => machine.console()).toContain("received-uninterrupted");

@@ -1,4 +1,4 @@
-import { grantApproval } from "../commands/approval.ts";
+import { grantApproval } from "../../commands/approval.ts";
 import {
 	boot,
 	type CommandDeps,
@@ -24,9 +24,9 @@ import {
 	tokenize,
 	uncable,
 	unplug,
-} from "../commands/index.ts";
-import { createStore, type LabState, parseMachineName } from "../model/index.ts";
-import type { Engine } from "../runtime/index.ts";
+} from "../../commands/index.ts";
+import { createStore, type LabState, type MachineName, parseMachineName } from "../../model/index.ts";
+
 import { type ExerciseCheck, firstMissingLine } from "./format.ts";
 
 const topologyVerbs = [
@@ -152,7 +152,13 @@ function report(result: Success): string {
 	].join("\n");
 }
 
-export function createExerciseExecution(deps: CommandDeps, registry: Registry, shell: Engine["exerciseShell"]) {
+type CheckShell = (
+	machine: MachineName,
+	code: string,
+	signal: AbortSignal,
+) => Promise<{ exitCode: number | null; output: string }>;
+
+export function createExerciseExecution(deps: CommandDeps, registry: Registry, shell: CheckShell) {
 	const ask: Ask = (question) => window.confirm(question);
 	return {
 		async runBlock(kind: "setup" | "teardown", code: string, signal = new AbortController().signal): Promise<void> {
