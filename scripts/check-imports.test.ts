@@ -37,6 +37,31 @@ describe("checkImports", () => {
 		expect(checkImports([rail])).toHaveLength(1);
 	});
 
+	it("lets the CLI import only the streams, through their index", () => {
+		const streams = file("cli/src/core.ts", `import { PROTOCOL } from "../../src/streams/index.ts";`);
+		const deep = file("cli/src/core.ts", `import { PROTOCOL } from "../../src/streams/protocol.ts";`);
+		const net = file("cli/src/relay.ts", `import type { Mac } from "../../src/net/index.ts";`);
+		expect(checkImports([streams])).toEqual([]);
+		expect(checkImports([deep])).toEqual([
+			expect.objectContaining({ reason: "import streams through src/streams/index.ts" }),
+		]);
+		expect(checkImports([net])).toEqual([expect.objectContaining({ reason: "cli may not import net" })]);
+	});
+
+	it("lets the composition root import every layer, through its index", () => {
+		const ok = file("src/main.ts", `import "./ui/index.ts";`, `import { createRuntime } from "./runtime/index.ts";`);
+		const deep = file("src/main.ts", `import { startTailcat } from "./runtime/tailcat.ts";`);
+		expect(checkImports([ok])).toEqual([]);
+		expect(checkImports([deep])).toEqual([
+			expect.objectContaining({ reason: "import runtime through src/runtime/index.ts" }),
+		]);
+	});
+
+	it("covers dynamic imports as value imports", () => {
+		const v = checkImports([file("src/ui/desktop/desktop.ts", `void import("../../runtime/index.ts");`)]);
+		expect(v).toEqual([expect.objectContaining({ reason: "ui may not import runtime" })]);
+	});
+
 	it("covers re-exports as well as imports", () => {
 		const v = checkImports([file("src/net/index.ts", `export { update } from "../model/index.ts";`)]);
 		expect(v).toEqual([expect.objectContaining({ reason: "net may not import model" })]);

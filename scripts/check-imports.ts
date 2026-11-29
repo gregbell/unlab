@@ -10,7 +10,12 @@ interface Rule {
 	readonly types: readonly Layer[];
 }
 
-export const LAYERS: Readonly<Record<Layer, Rule>> = {
+const ALL: readonly Layer[] = ["streams", "net", "model", "capture", "commands", "agent", "link", "runtime", "ui"];
+
+/** The layers, and the two modules outside them that are checked as one: the CLI and the composition root. */
+type Module = Layer | "cli" | "main";
+
+export const LAYERS: Readonly<Record<Module, Rule>> = {
 	streams: { values: [], types: [] },
 	net: { values: [], types: [] },
 	model: { values: ["net"], types: [] },
@@ -20,6 +25,9 @@ export const LAYERS: Readonly<Record<Layer, Rule>> = {
 	link: { values: ["streams", "net", "model", "commands"], types: [] },
 	runtime: { values: ["streams", "net", "model", "capture"], types: ["commands"] },
 	ui: { values: ["net", "model", "commands"], types: ["capture"] },
+	// The CLI is bundled for Node.js, so of the lab it has only the protocol they speak.
+	cli: { values: ["streams"], types: [] },
+	main: { values: ALL, types: [] },
 };
 
 /** Deep imports allowed across layers, each with the reason it exists. */
@@ -43,23 +51,33 @@ export interface Violation {
 }
 
 const IMPORT = /^\s*(import|export)\s+(type\s+)?(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']/gm;
+const DYNAMIC = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
 
 function layerOf(path: string): Layer | null {
-	const match = /^src\/([^/]+)\//.exec(path);
-	const dir = match?.[1];
-	return dir !== undefined && dir in LAYERS ? (dir as Layer) : null;
+	const dir = /^src\/([^/]+)\//.exec(path)?.[1];
+	return dir !== undefined && (ALL as readonly string[]).includes(dir) ? (dir as Layer) : null;
+}
+
+function moduleOf(path: string): Module | null {
+	if (path === "src/main.ts") return "main";
+	if (path.startsWith("cli/src/")) return "cli";
+	return layerOf(path);
+}
+
+/** Each relative import of a file, and whether it takes only types. */
+function importsOf(text: string): { specifier: string; typeOnly: boolean }[] {
+	const found = [...text.matchAll(IMPORT)].map((m) => ({ specifier: m[3] ?? "", typeOnly: m[2] !== undefined }));
+	for (const m of text.matchAll(DYNAMIC)) found.push({ specifier: m[1] ?? "", typeOnly: false });
+	return found.filter(({ specifier }) => specifier.startsWith("."));
 }
 
 export function checkImports(files: readonly SourceFile[]): Violation[] {
 	const out: Violation[] = [];
 	for (const file of files) {
-		const from = layerOf(file.path);
+		const from = moduleOf(file.path);
 		if (!from) continue;
 		const isTest = file.path.endsWith(".test.ts");
-		for (const m of file.text.matchAll(IMPORT)) {
-			const typeOnly = m[2] !== undefined;
-			const specifier = m[3] ?? "";
-			if (!specifier.startsWith(".")) continue;
+		for (const { specifier, typeOnly } of importsOf(file.text)) {
 			const target = normalize(join(dirname(file.path), specifier)).replaceAll("\\", "/");
 			const to = layerOf(target);
 			if (!to || to === from) continue;
@@ -88,11 +106,15 @@ function listTs(root: string, dir: string): string[] {
 
 if (import.meta.main) {
 	const root = join(dirname(new URL(import.meta.url).pathname), "..");
-	const files = listTs(root, "src").map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
+	const files = ["src", "cli/src"]
+		.flatMap((dir) => listTs(root, dir))
+		.map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 	const violations = checkImports(files);
 	for (const v of violations) console.error(`${v.file}: "${v.specifier}" (${v.reason})`);
 	if (violations.length) {
-		console.error(`${violations.length} import boundary violation(s). See .audit/arch/synthesis.md.`);
+		console.error(
+			`${violations.length} import boundary violation(s). The rules are LAYERS in scripts/check-imports.ts.`,
+		);
 		process.exit(1);
 	}
 	console.log(`import boundaries hold across ${files.length} files (${relative(process.cwd(), root) || "."})`);

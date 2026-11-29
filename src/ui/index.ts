@@ -1,0 +1,8 @@
+// What the composition root takes of the interface. Importing it loads the
+// styles and defines the app's elements, before anything else is bound.
+import "./styles/index.css";
+import "./app/app.ts";
+
+export { download } from "./base/download.ts";
+export type { AppServices, TerminalHost } from "./services.ts";
+export { createShareService } from "./share-ssh/service.ts";
