@@ -11,6 +11,7 @@ const paths = {
 	console: "M3 5h18v14H3z M6 9l3 3-3 3m6 0h4",
 	capture: "M2 12h5l3-8 4 16 3-10 2 2h3",
 	note: "M5 3h14v15l-3 3H5z M8 8h8M8 12h8m-8 4h4",
+	manual: "M12 5c-2.4-1.6-5.6-1.8-9-1v15c3.4-.8 6.6-.6 9 1 2.4-1.6 5.6-1.8 9-1V4c-3.4-.8-6.6-.6-9 1z M12 5v15",
 	machine: "M3 4h18v13H3z M8 21h8m-4-4v4",
 	switch: "M2 7h20v10H2z M6 11v2m4-2v2m4-2v2m4-2v2",
 	patch: "M4 4v3c0 9 16-1 16 9v4 M2 3h4m12 18h4",

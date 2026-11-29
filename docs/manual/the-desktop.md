@@ -4,6 +4,10 @@ Use **Rack manager** to add machines, change their power state, and plug their
 interfaces into switches. Open **Topology** to follow the cables. Select the
 logo at the top left to reopen either window from the lab menu.
 
+Select **Manual** from the lab menu to read this reference in the desktop. The
+Manual window has a chapter list, a page outline, and the selected chapter.
+Select a chapter or an outline entry to move between sections.
+
 ## Rack manager and configuration
 
 **Rack manager** lists machines and switches. Its **Add** menu lets you

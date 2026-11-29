@@ -1,0 +1,211 @@
+@layer tokens, base, components;
+
+@layer components {
+	unlab-document-reader {
+		display: block;
+		width: 100%;
+		height: 100%;
+		min-width: 0;
+		min-height: 0;
+	}
+
+	unlab-document-reader {
+		container-type: inline-size;
+		color: var(--text);
+		font: 12px / 1.7 var(--font);
+	}
+
+	unlab-document-reader .reader-navigation {
+		display: none;
+	}
+
+	unlab-document-reader .reader-layout {
+		display: grid;
+		grid-template-columns: 195px minmax(0, 1fr) 170px;
+		height: 100%;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	unlab-document-reader .reader-chapters,
+	unlab-document-reader .reader-outline,
+	unlab-document-reader .reader-article {
+		min-width: 0;
+		min-height: 0;
+		overflow: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line-strong) transparent;
+	}
+
+	unlab-document-reader .reader-chapters {
+		display: flex;
+		flex-direction: column;
+		padding: 22px 8px 16px;
+		border-right: 1px solid var(--line);
+		font-size: 11px;
+	}
+
+	unlab-document-reader .reader-label {
+		margin: 0 8px 12px;
+		color: var(--text-3);
+		font-size: 10px;
+		font-weight: 400;
+		line-height: 1.5;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+
+	unlab-document-reader nav a,
+	unlab-document-reader .reader-index a {
+		display: block;
+		padding: 5px 8px;
+		border-radius: var(--r-control);
+		color: var(--text-2);
+		line-height: 1.6;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+
+	unlab-document-reader nav a:hover,
+	unlab-document-reader .reader-index a:hover {
+		background: color-mix(in srgb, var(--line) 60%, transparent);
+		color: var(--text);
+	}
+
+	unlab-document-reader nav a[aria-current],
+	unlab-document-reader .reader-index a[aria-current] {
+		background: color-mix(in srgb, var(--hue-1) 13%, transparent);
+		color: var(--hue-1);
+	}
+
+	unlab-document-reader .reader-subjects a {
+		padding-block: 3px;
+		padding-left: 24px;
+		font-size: 10px;
+	}
+
+	unlab-document-reader .reader-chapters > ul {
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+
+	unlab-document-reader .reader-index {
+		margin-top: auto;
+		border-top: 1px solid var(--line);
+		padding-top: 6px;
+	}
+
+	unlab-document-reader .reader-article {
+		padding: 24px 28px 56px;
+		scroll-padding-top: 24px;
+	}
+
+	unlab-document-reader .markdown-content {
+		max-width: 76ch;
+		margin-inline: auto;
+	}
+
+	unlab-document-reader .reader-outline {
+		display: flex;
+		flex-direction: column;
+		padding: 24px 14px 24px 0;
+		font-size: 10px;
+	}
+
+	unlab-document-reader .reader-outline > nav {
+		min-height: 48px;
+		overflow: auto;
+		scrollbar-width: thin;
+	}
+
+	unlab-document-reader .reader-outline a {
+		padding-block: 3px;
+	}
+
+	unlab-document-reader .reader-nested a {
+		padding-left: 18px;
+	}
+
+	unlab-document-reader .reader-edit {
+		align-self: flex-start;
+		margin: 16px 8px 0;
+	}
+
+	@container (max-width: 750px) {
+		unlab-document-reader .reader-layout {
+			grid-template-columns: 170px minmax(0, 1fr);
+			grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+		}
+
+		unlab-document-reader .reader-chapters {
+			grid-column: 1;
+			grid-row: 1;
+		}
+
+		unlab-document-reader .reader-outline {
+			grid-column: 1;
+			grid-row: 2;
+			padding: 16px 8px;
+			border-top: 1px solid var(--line);
+			border-right: 1px solid var(--line);
+		}
+
+		unlab-document-reader .reader-article {
+			grid-column: 2;
+			grid-row: 1 / 3;
+			padding-inline: 20px;
+		}
+	}
+
+	@container (max-width: 540px) {
+		unlab-document-reader .reader-layout {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: auto minmax(0, 1fr) auto;
+		}
+		unlab-document-reader .reader-chapters,
+		unlab-document-reader .reader-outline > nav {
+			display: none;
+		}
+		unlab-document-reader .reader-navigation {
+			grid-row: 1;
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 10px;
+			padding: 8px 12px;
+			border-bottom: 1px solid var(--line);
+		}
+		unlab-document-reader .reader-navigation label {
+			min-width: 0;
+			color: var(--text-2);
+			font-size: var(--fs-status);
+		}
+		unlab-document-reader .reader-navigation select {
+			display: block;
+			width: 100%;
+			margin-top: 3px;
+			padding: 5px;
+			border: 1px solid var(--line);
+			border-radius: var(--r-control);
+			background: var(--mantle);
+			color: var(--text);
+			font-size: var(--fs-ui);
+		}
+		unlab-document-reader .reader-article {
+			grid-area: 2 / 1;
+			padding: 20px 16px 40px;
+		}
+		unlab-document-reader .reader-outline {
+			grid-area: 3 / 1;
+			padding: 0;
+			border: 0;
+		}
+		unlab-document-reader .reader-edit {
+			align-self: stretch;
+			text-align: end;
+			margin: 0;
+			padding: 6px 12px;
+			border-top: 1px solid var(--line);
+		}
+	}
+}
