@@ -65,6 +65,24 @@ test("a lab of another version is told which to update, and nothing else happens
 	expect((await cli.once("status")).stdout).toContain("The lab is not linked.");
 });
 
+test("a prompt that joins the CLI later says what the lab is now", async () => {
+	const older = new TestPage(cli.url, { protocol: PROTOCOL - 1 });
+	await older.refused;
+	await session.shows("reload the lab");
+	const refused = cli.start();
+	await refused.shows("The CLI is already running, so this uses it.");
+	await refused.shows("reload the lab");
+
+	const page = new TestPage(cli.url);
+	await page.linked;
+	page.machines([{ n: 1, name: "node1", image: "alpine", state: "ready" }]);
+	await session.shows("Linked to the lab: node1 (alpine)");
+	const linked = cli.start();
+	await linked.shows("Linked to the lab: node1 (alpine)");
+	expect(linked.printed).not.toContain("reload the lab");
+	page.close();
+});
+
 test("the port is one that no outgoing connection is given", () => {
 	// Linux starts at 32768 and macOS at 49152.
 	expect(LINK_PORT).toBeGreaterThan(1024);

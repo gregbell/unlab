@@ -301,6 +301,9 @@ export class Core {
 				socket.once("close", () => this.#watching.delete(socket));
 				// The socket takes half a close, and a watcher that has gone sends no more than that.
 				socket.once("end", () => socket.destroy());
+				// What the lab is now, so that one which joins after the lab came hears it all the same.
+				if (this.#server.linked) tell(socket, { kind: "linked", machines: this.#server.machines });
+				else if (this.#server.refused !== null) tell(socket, { kind: "refused", message: this.#server.refused });
 				if (request.tools) {
 					this.#watchingTools.add(socket);
 					socket.once("close", () => this.#watchingTools.delete(socket));

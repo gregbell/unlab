@@ -128,6 +128,11 @@ export class LinkServer {
 		return this.#linked;
 	}
 
+	/** Why the last lab that came was refused, while none is linked. */
+	get refused(): string | null {
+		return this.#linked ? null : this.#told;
+	}
+
 	get machines(): readonly LinkedMachine[] {
 		return this.#machines;
 	}
