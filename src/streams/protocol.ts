@@ -130,6 +130,18 @@ export function versionRefusal(cli: number, lab: number): string | null {
 	return cli < lab ? CLI_OLDER : LAB_OLDER;
 }
 
+/** Parse a JSON protocol frame that carries a string `type` tag, or null on malformed input. */
+export function parseJsonMessage<T extends { readonly type: string }>(raw: unknown): T | null {
+	try {
+		const parsed: unknown = JSON.parse(String(raw));
+		if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) return null;
+		if (typeof parsed.type !== "string") return null;
+		return parsed as T;
+	} catch {
+		return null;
+	}
+}
+
 // ───────────────────────────── a machine's channel ─────────────────────────────
 
 /** What the CLI opens in a machine. */

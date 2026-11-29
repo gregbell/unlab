@@ -25,6 +25,7 @@ import {
 	LINK_PORT,
 	type LinkedMachine,
 	PROTOCOL,
+	parseJsonMessage,
 	type RemoteBlock,
 	type RemoteResult,
 	type ToolInfo,
@@ -293,7 +294,13 @@ export function startLink(deps: LinkDeps): Link {
 		socket = dialled;
 		dialled.onopen = () => say({ type: "hello", protocol: PROTOCOL, features: FEATURES });
 		dialled.onmessage = ({ data }) => {
-			if (socket === dialled) heard(JSON.parse(String(data)) as FromCli);
+			if (socket !== dialled) return;
+			const message = parseJsonMessage<FromCli>(data);
+			if (!message) {
+				dialled.close();
+				return;
+			}
+			heard(message);
 		};
 		dialled.onclose = () => {
 			if (socket !== dialled) return;

@@ -187,16 +187,25 @@ function followTail(el: HTMLElement, shown: () => boolean): TailFollower {
 	const track = () => {
 		pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 5;
 	};
+	let disconnected = false;
+	let frame: number | undefined;
 	const observer = new ResizeObserver(() => {
-		if (!pinned || !shown()) return;
-		requestAnimationFrame(() => {
-			el.scrollTop = el.scrollHeight;
+		if (disconnected || !pinned || !shown()) return;
+		if (frame !== undefined) cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(() => {
+			frame = undefined;
+			if (!disconnected && shown()) el.scrollTop = el.scrollHeight;
 		});
 	});
 	el.addEventListener("scroll", track, { passive: true });
 	observer.observe(el);
 	return {
 		disconnect() {
+			disconnected = true;
+			if (frame !== undefined) {
+				cancelAnimationFrame(frame);
+				frame = undefined;
+			}
 			observer.disconnect();
 			el.removeEventListener("scroll", track);
 		},
@@ -282,18 +291,18 @@ function createScreen(session: SessionId, io: ScreenIo, loadCore: () => Promise<
 	let visible = true;
 	let focused = false;
 	let replaying = false;
-	let notifying = false;
+	let notifyFrame: number | undefined;
+	let revealFrame: number | undefined;
 	let touched = false;
 
 	const invalidate = () => {
-		if (notifying || listeners.size === 0) return;
-		notifying = true;
-		requestAnimationFrame(() => {
-			notifying = false;
+		if (notifyFrame !== undefined || listeners.size === 0 || state.kind === "disposed") return;
+		notifyFrame = requestAnimationFrame(() => {
+			notifyFrame = undefined;
+			if (state.kind === "disposed") return;
 			for (const listener of [...listeners]) listener();
 		});
 	};
-
 	const resized = (cols: number, rows: number) => {
 		if (cols === size.cols && rows === size.rows) return;
 		size = { cols, rows };
@@ -334,7 +343,9 @@ function createScreen(session: SessionId, io: ScreenIo, loadCore: () => Promise<
 		live.term.setRenderingPaused(false);
 		// A hidden element loses its scroll offset, and wterm follows output only
 		// from the bottom. Its own render is already queued for this frame.
-		requestAnimationFrame(() => {
+		if (revealFrame !== undefined) cancelAnimationFrame(revealFrame);
+		revealFrame = requestAnimationFrame(() => {
+			revealFrame = undefined;
 			if (state === live && visible) live.el.scrollTop = live.el.scrollHeight;
 		});
 	};
@@ -585,6 +596,14 @@ function createScreen(session: SessionId, io: ScreenIo, loadCore: () => Promise<
 		dispose() {
 			const was = state;
 			state = { kind: "disposed" };
+			if (notifyFrame !== undefined) {
+				cancelAnimationFrame(notifyFrame);
+				notifyFrame = undefined;
+			}
+			if (revealFrame !== undefined) {
+				cancelAnimationFrame(revealFrame);
+				revealFrame = undefined;
+			}
 			for (const mark of [...marks]) drop(mark);
 			listeners.clear();
 			if (was.kind !== "live") return;
