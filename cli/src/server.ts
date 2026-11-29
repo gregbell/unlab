@@ -377,6 +377,10 @@ export class LinkServer {
 	#labSaid(message: FromLab): void {
 		switch (message.type) {
 			case "machines": {
+				if (!Array.isArray(message.machines)) {
+					this.#lab?.close();
+					return;
+				}
 				this.#machines = message.machines;
 				const first = !this.#linked;
 				this.#linked = true;
@@ -387,11 +391,10 @@ export class LinkServer {
 			}
 			case "ask": {
 				const { id } = message;
-				const no = () => false;
 				void this.#running
 					.get(id)
 					?.ask(message.asking)
-					.catch(no)
+					.catch(() => false)
 					.then((yes) => this.#say({ type: "answer", id, yes }));
 				return;
 			}
@@ -402,6 +405,10 @@ export class LinkServer {
 				this.#completing.get(message.id)?.(message);
 				return;
 			case "tools":
+				if (!Array.isArray(message.tools)) {
+					this.#lab?.close();
+					return;
+				}
 				this.#tools = message.tools;
 				this.#options.on.tools(message.tools);
 				return;

@@ -194,7 +194,7 @@ function followTail(el: HTMLElement, shown: () => boolean): TailFollower {
 		if (frame !== undefined) cancelAnimationFrame(frame);
 		frame = requestAnimationFrame(() => {
 			frame = undefined;
-			if (!disconnected && pinned && shown()) el.scrollTop = el.scrollHeight;
+			if (!disconnected && shown()) el.scrollTop = el.scrollHeight;
 		});
 	});
 	el.addEventListener("scroll", track, { passive: true });

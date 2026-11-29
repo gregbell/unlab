@@ -124,3 +124,43 @@ test("bytes that come before anyone listens are kept in order", async () => {
 	});
 	expect(seen).toEqual(["data 1", "data 2", "end"]);
 });
+
+test("malformed JSON in OPEN refuses the stream instead of throwing", () => {
+	const sent: Uint8Array[] = [];
+	const asks: Asked[] = [];
+	const mux = new Mux({
+		dialled: false,
+		send: (m) => sent.push(m),
+		asked: (a) => asks.push(a),
+	});
+	const payload = new TextEncoder().encode("{bad json");
+	const frame = new Uint8Array(5 + payload.length);
+	frame[0] = 1;
+	new DataView(frame.buffer).setUint32(1, 7, true);
+	frame.set(payload, 5);
+	mux.receive(frame);
+	expect(asks).toEqual([]);
+	expect(sent).toHaveLength(1);
+	expect(sent[0][0]).toBe(3);
+	expect(new DataView(sent[0].buffer).getUint32(1, true)).toBe(7);
+	expect(new TextDecoder().decode(sent[0].subarray(5))).toBe("Malformed stream request.");
+});
+
+test("malformed JSON in OPENED rejects the opening promise and resets the stream", async () => {
+	const sent: Uint8Array[] = [];
+	const mux = new Mux({
+		dialled: true,
+		send: (m) => sent.push(m),
+		asked: () => {},
+	});
+	const opening = mux.open({ kind: "port", port: 80 });
+	const payload = new TextEncoder().encode("{bad json");
+	const frame = new Uint8Array(5 + payload.length);
+	frame[0] = 2;
+	new DataView(frame.buffer).setUint32(1, 1, true);
+	frame.set(payload, 5);
+	mux.receive(frame);
+	await expect(opening).rejects.toThrow("Malformed stream reply.");
+	expect(sent.at(-1)?.[0]).toBe(7);
+	expect(new DataView((sent.at(-1) as Uint8Array).buffer).getUint32(1, true)).toBe(1);
+});

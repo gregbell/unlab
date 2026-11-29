@@ -261,8 +261,7 @@ export class Core {
 			asked = true;
 			const request = parseJsonMessage<Request>(text);
 			if (!request) {
-				failed(new Error("Malformed request."));
-				return "more";
+				return () => failed(new Error("Malformed request."));
 			}
 			if (request.type === "ssh") {
 				return () => this.#ssh(request.machine, socket, say, failed);
@@ -372,15 +371,17 @@ export async function request<T>(
 	signal?.addEventListener("abort", abort, { once: true });
 	return new Promise<T>((resolve, reject) => {
 		socket.on("error", reject);
+		socket.on("end", () => socket.destroy());
 		socket.on("close", () =>
 			reject(signal?.aborted ? signal.reason : new NotRunning("The CLI quit before it answered.")),
 		);
 		onLines(socket, (text) => {
 			const reply = parseJsonMessage<Reply>(text);
 			if (!reply) {
-				reject(new Error("The CLI sent a malformed reply."));
-				socket.destroy();
-				return "more";
+				return () => {
+					reject(new Error("The CLI sent a malformed reply."));
+					socket.destroy();
+				};
 			}
 			if (reply.type === "ask") {
 				void (options.ask?.(reply.asking) ?? Promise.resolve(false)).then((yes) => {
@@ -413,8 +414,7 @@ export async function watch(
 	onLines(socket, (text) => {
 		const reply = parseJsonMessage<Reply>(text);
 		if (!reply) {
-			socket.destroy();
-			return "more";
+			return () => socket.destroy();
 		}
 		if (reply.type === "notice") on(reply.notice);
 		return "more";
