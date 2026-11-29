@@ -93,8 +93,7 @@ export class UnlabCommandBar extends UnlabElement {
 	#lastUpdatedBar: BarState = RESTING;
 	/** Where focus was before the bar opened, to give it back on close. */
 	#returnTo: HTMLElement | null = null;
-	/** The app that hears `confirmInBar`; kept, because once this element leaves it `closest` finds nothing. */
-	#appElement: Element | null = null;
+	#stopConfirming: (() => void) | null = null;
 	readonly #runs = new Map<number, AbortController>();
 
 	get #input(): HTMLInputElement | null {
@@ -104,15 +103,14 @@ export class UnlabCommandBar extends UnlabElement {
 	override connectedCallback(): void {
 		super.connectedCallback();
 		window.addEventListener("keydown", this.#onShortcut, { capture: true });
-		this.#appElement = this.closest("unlab-app");
-		this.#appElement?.addEventListener("unlab-open-bar", this.#onOpenBar);
+		this.#stopConfirming = this.app.commands.onConfirmInBar((line) => this.#step({ kind: "open-confirming", line }));
 	}
 
 	override disconnectedCallback(): void {
 		super.disconnectedCallback();
 		window.removeEventListener("keydown", this.#onShortcut, { capture: true });
-		this.#appElement?.removeEventListener("unlab-open-bar", this.#onOpenBar);
-		this.#appElement = null;
+		this.#stopConfirming?.();
+		this.#stopConfirming = null;
 		document.removeEventListener("pointerdown", this.#onOutside, { capture: true });
 		for (const controller of this.#runs.values()) controller.abort();
 		this.#runs.clear();
@@ -315,12 +313,6 @@ export class UnlabCommandBar extends UnlabElement {
 		event.stopPropagation();
 		this.#step({ kind: "open" });
 		this.#input?.focus();
-	};
-
-	readonly #onOpenBar = (event: Event): void => {
-		const line = event instanceof CustomEvent ? event.detail : undefined;
-		if (typeof line !== "string") return;
-		this.#step({ kind: "open-confirming", line });
 	};
 
 	readonly #onFieldPointer = (): void => {

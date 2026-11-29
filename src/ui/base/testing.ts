@@ -5,14 +5,7 @@ import "../styles/index.css";
 import { ContextProvider } from "@lit/context";
 import { ReactiveElement } from "lit";
 import type { CaptureView } from "../../capture/index.ts";
-import {
-	completeLine,
-	createCommandService,
-	createRegistry,
-	parseLine,
-	type Registry,
-	VERBS,
-} from "../../commands/index.ts";
+import { createCommandService, createRegistry, type Registry, VERBS } from "../../commands/index.ts";
 import {
 	type AgentCall,
 	type AgentEvent,
@@ -299,20 +292,19 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 		},
 		VERBS,
 	);
-	const live = createCommandService({ registry, store, openBar: (line) => confirms.push(line) });
+	const commands = createCommandService({ registry, store });
 	const services: AppServices = {
 		store,
 		commands: {
-			registry,
-			parse: (line) => parseLine(registry, line, store.state),
-			complete: (line, caret) => completeLine(registry, line, caret, store.state),
+			...commands,
 			run: async (line, source) => {
 				runs.push({ line, source });
-				if (options.liveCommands) return live.run(line, source);
+				if (options.liveCommands) return commands.run(line, source);
 				return { kind: "visible", text: "", data: null };
 			},
 			confirmInBar: (line) => {
 				confirms.push(line);
+				commands.confirmInBar(line);
 			},
 		},
 		capture: options.capture ?? EMPTY_CAPTURE,

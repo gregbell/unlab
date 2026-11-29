@@ -177,11 +177,7 @@ async function main(): Promise<void> {
 		},
 		VERBS,
 	);
-	const commands = createCommandService({
-		registry,
-		store,
-		openBar: (line) => app.dispatchEvent(new CustomEvent("unlab-open-bar", { detail: line })),
-	});
+	const commands = createCommandService({ registry, store });
 
 	const agent = startAgent({
 		store,
