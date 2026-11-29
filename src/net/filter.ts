@@ -304,7 +304,9 @@ function notATerm(word: string, token: string, name: string, known: NameBook): s
 
 /** `known` is who is who now, so that a word that names no machine or switch is not taken for one. */
 export function compileFilter(source: string, known: NameBook): FilterResult {
-	const groups: Term[][] = [[]];
+	const first: Term[] = [];
+	const groups = [first];
+	let group = first;
 	let lastOr: { token: string; start: number } | null = null;
 	const fail = (token: string, start: number, message: string): FilterResult => ({
 		ok: false,
@@ -314,17 +316,16 @@ export function compileFilter(source: string, known: NameBook): FilterResult {
 		fail(token, start, `Capture needs a term on each side of ${OR}, such as arp or icmp.`);
 
 	const tokens = [...source.matchAll(/\S+/g)];
-	for (let i = 0; i < tokens.length; i++) {
-		const token = tokens[i][0];
-		const start = tokens[i].index;
+	for (let match = tokens.shift(); match; match = tokens.shift()) {
+		const token = match[0];
+		const start = match.index;
 		const word = token.toLowerCase();
-		const group = groups[groups.length - 1];
-		const after = tokens[i + 1];
+		const after = tokens[0];
 		// A machine or switch called vlan was named before the word was, so vlan alone is still its name.
 		if (word === VLAN_WORD && (VLAN_ID.test(after?.[0] ?? "") || !isNamed(word, known))) {
 			if (!after) return fail(token, start, `Capture needs a VLAN ID after ${VLAN_WORD}, such as vlan 10.`);
-			i++;
-			const [id] = after;
+			tokens.shift();
+			const id = after[0];
 			const vlan = VLAN_ID.test(id) ? Number(id) : 0;
 			if (vlan < 1 || vlan > MAX_VLAN) {
 				return fail(id, after.index, `${id} is no VLAN, so use one from 1 to ${MAX_VLAN}, such as vlan 10.`);
@@ -334,7 +335,8 @@ export function compileFilter(source: string, known: NameBook): FilterResult {
 		}
 		if (word === OR) {
 			if (group.length === 0) return orError(token, start);
-			groups.push([]);
+			group = [];
+			groups.push(group);
 			lastOr = { token, start };
 			continue;
 		}
@@ -342,9 +344,9 @@ export function compileFilter(source: string, known: NameBook): FilterResult {
 		if (typeof term === "string") return fail(token, start, term);
 		group.push(term);
 	}
-	if (lastOr && groups[groups.length - 1].length === 0) return orError(lastOr.token, lastOr.start);
+	if (lastOr && group.length === 0) return orError(lastOr.token, lastOr.start);
 
-	const alternatives = groups[0].length === 0 ? [] : groups;
+	const alternatives = first.length === 0 ? [] : groups;
 	return { ok: true, filter: filterOf(source, alternatives) };
 }
 
@@ -375,8 +377,9 @@ function filterOf(source: string, groups: readonly (readonly Term[])[]): Capture
 
 function scopeOf(terms: readonly Term[]): FilterScope {
 	const places = terms.flatMap(({ place }) => place ?? []);
-	if (places.length === 0) return { kind: "everywhere" };
-	return terms.length === 1 ? { kind: "place", ...places[0] } : { kind: "places", places };
+	const [only] = places;
+	if (only === undefined) return { kind: "everywhere" };
+	return terms.length === 1 ? { kind: "place", ...only } : { kind: "places", places };
 }
 
 /** The empty filter. */

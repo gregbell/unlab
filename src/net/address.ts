@@ -40,7 +40,7 @@ function broadcastOf({ ip, prefix }: Address): number {
 
 /** `10.1.0.1/24`, checked once so that nothing after has to. */
 export function parseAddress(text: string): Address | AddressFault {
-	const [quad, bits, ...rest] = text.split("/");
+	const [quad = "", bits, ...rest] = text.split("/");
 	const ip = parseIp4(quad);
 	if (ip === null || rest.length > 0) return { kind: "unreadable" };
 	if (bits === undefined || !/^([1-9]|[12]\d|3[0-2])$/.test(bits)) return { kind: "prefix", ip };

@@ -43,9 +43,19 @@ export function parseMac(s: string): Uint8Array {
 	);
 }
 
+/**
+ * The byte at `off`, or 0 past the end of the frame: what a shift or a mask
+ * of the missing byte gave. Readers check a frame's length before they read.
+ */
+export const byte = (f: Uint8Array, off: number): number => f[off] ?? 0;
+
 export function macStr(b: Uint8Array, off = 0): string {
 	let s = "";
-	for (let i = 0; i < 6; i++) s += (i ? ":" : "") + b[off + i].toString(16).padStart(2, "0");
+	for (let i = 0; i < 6; i++) {
+		const octet = b[off + i];
+		if (octet === undefined) throw new RangeError(`No MAC at ${off} of ${b.length} bytes.`);
+		s += (i ? ":" : "") + octet.toString(16).padStart(2, "0");
+	}
 	return s;
 }
 
@@ -56,7 +66,7 @@ export const BROADCAST_MAC = "ff:ff:ff:ff:ff:ff";
 export const EVERYONE = "everyone";
 
 export function ethertype(f: Uint8Array): number {
-	return f.length < ETH_HDR ? -1 : (f[12] << 8) | f[13];
+	return f.length < ETH_HDR ? -1 : (byte(f, 12) << 8) | byte(f, 13);
 }
 
 /** The 802.1Q tag: its type where the frame's own type would be, then the VLAN ID in the low 12 bits of the next two bytes. */
@@ -70,7 +80,7 @@ export const RESERVED_VLAN = 4095;
 /** The VLAN ID in the frame's 802.1Q tag, or null for a frame that has none. */
 export function vlanTag(f: Uint8Array): number | null {
 	if (f.length < ETH_HDR + TAG_BYTES || f[12] !== ETH_VLAN >> 8 || f[13] !== (ETH_VLAN & 255)) return null;
-	return ((f[14] & 15) << 8) | f[15];
+	return ((byte(f, 14) & 15) << 8) | byte(f, 15);
 }
 
 /** The frame with an 802.1Q tag for the VLAN after its addresses. */
@@ -103,15 +113,15 @@ export function withoutTag(f: Uint8Array): Uint8Array {
 
 /** Broadcast, or any multicast (low bit of the first octet). */
 export function isGroupMac(f: Uint8Array): boolean {
-	return (f[0] & 1) === 1;
+	return (byte(f, 0) & 1) === 1;
 }
 
 /** Why a switch flooded a frame: a broadcast or multicast address, or a unicast address it has not learned. */
 export type Flood = "group" | "unknown";
 
-export const u16 = (f: Uint8Array, off: number): number => (f[off] << 8) | f[off + 1];
+export const u16 = (f: Uint8Array, off: number): number => (byte(f, off) << 8) | byte(f, off + 1);
 export const u32 = (f: Uint8Array, off: number): number =>
-	((f[off] << 24) | (f[off + 1] << 16) | (f[off + 2] << 8) | f[off + 3]) >>> 0;
+	((byte(f, off) << 24) | (byte(f, off + 1) << 16) | (byte(f, off + 2) << 8) | byte(f, off + 3)) >>> 0;
 
 /** Whether the six bytes at `off` are `mac`. */
 export function macEquals(f: Uint8Array, off: number, mac: Uint8Array): boolean {
@@ -134,13 +144,13 @@ export const isArp = (f: Uint8Array): boolean => ethertype(f) === ETH_ARP && f.l
 
 /** An IPv4 frame with all of its fixed header. */
 export const isIpv4 = (f: Uint8Array): boolean =>
-	ethertype(f) === ETH_IPV4 && f.length >= ETH_HDR + 20 && f[ETH_HDR] >> 4 === 4;
+	ethertype(f) === ETH_IPV4 && f.length >= ETH_HDR + 20 && byte(f, ETH_HDR) >> 4 === 4;
 
 /** The protocol an IPv4 frame carries, or -1 for any other frame. */
-export const ipProto = (f: Uint8Array): number => (isIpv4(f) ? f[ETH_HDR + 9] : -1);
+export const ipProto = (f: Uint8Array): number => (isIpv4(f) ? byte(f, ETH_HDR + 9) : -1);
 
 /** The bytes in an IPv4 frame's header, its options included. */
-export const ipHeaderLength = (f: Uint8Array): number => (f[ETH_HDR] & 15) * 4;
+export const ipHeaderLength = (f: Uint8Array): number => (byte(f, ETH_HDR) & 15) * 4;
 
 /** ARP sender/target protocol addresses, or null if this is not an ARP frame. */
 export function arpAddrs(f: Uint8Array): { op: number; spa: number; tpa: number } | null {
@@ -152,11 +162,11 @@ export function arpAddrs(f: Uint8Array): { op: number; spa: number; tpa: number 
 export function ipAddrs(f: Uint8Array): { proto: number; src: number; dst: number; ihl: number; ttl: number } | null {
 	if (!isIpv4(f)) return null;
 	return {
-		proto: f[ETH_HDR + 9],
+		proto: byte(f, ETH_HDR + 9),
 		src: u32(f, IPV4_SRC),
 		dst: u32(f, IPV4_DST),
 		ihl: ipHeaderLength(f),
-		ttl: f[ETH_HDR + 8],
+		ttl: byte(f, ETH_HDR + 8),
 	};
 }
 
@@ -189,13 +199,13 @@ export type Transport =
 export function transport(f: Uint8Array, ip: { proto: number; ihl: number }): Transport | null {
 	const o = ETH_HDR + ip.ihl;
 	if (ip.proto === IP_ICMP && f.length >= o + 8) {
-		return { proto: IP_ICMP, type: f[o], code: f[o + 1], id: u16(f, o + 4), seq: u16(f, o + 6) };
+		return { proto: IP_ICMP, type: byte(f, o), code: byte(f, o + 1), id: u16(f, o + 4), seq: u16(f, o + 6) };
 	}
 	if (ip.proto === IP_UDP && f.length >= o + 8) {
 		return { proto: IP_UDP, sport: u16(f, o), dport: u16(f, o + 2), length: u16(f, o + 4) };
 	}
 	if (ip.proto === IP_TCP && f.length >= o + 14) {
-		return { proto: IP_TCP, sport: u16(f, o), dport: u16(f, o + 2), flags: f[o + 13], seq: u32(f, o + 4) };
+		return { proto: IP_TCP, sport: u16(f, o), dport: u16(f, o + 2), flags: byte(f, o + 13), seq: u32(f, o + 4) };
 	}
 	return null;
 }

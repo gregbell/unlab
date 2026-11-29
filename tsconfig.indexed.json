@@ -1,0 +1,10 @@
+{
+	// The layers that read an index only where it is known to be there. The rest of src/ follows, a layer at a time.
+	"extends": "./tsconfig.browser.json",
+	"compilerOptions": {
+		"noUncheckedIndexedAccess": true
+	},
+	"include": ["src/env.d.ts", "src/net", "src/model"],
+	// Its tests, and the labs it makes for them, follow with the tests.
+	"exclude": ["src/**/*.test.ts", "src/model/lab-arbitrary.ts"]
+}
