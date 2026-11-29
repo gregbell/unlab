@@ -69,11 +69,11 @@ function soUse(lab: LabState): string {
 	return lab.rail.length === 0 ? "and the lab has none yet, so spawn one first" : `so use ${list(lab.rail, "or")}`;
 }
 
-export function noMachine(lab: LabState, text: string): string {
+function noMachine(lab: LabState, text: string): string {
 	return `No machine is called ${text}, ${soUse(lab)}.`;
 }
 
-export function noMatch(lab: LabState, glob: string): string {
+function noMatch(lab: LabState, glob: string): string {
 	return `No machine matches ${glob}, ${soUse(lab)}.`;
 }
 
@@ -118,7 +118,7 @@ export function readMachine(text: string, ctx: ReadContext): Machine | Miss {
 	return allowed(m, ctx) ? m : wrongState(ctx, [{ name: m.name, reason: PHASE_REASON[m.life.phase] }]);
 }
 
-export function noImage(lab: LabState, text: string): string {
+function noImage(lab: LabState, text: string): string {
 	const names = lab.images.map((i) => i.name);
 	const why = `No image is called ${text}`;
 	return names.length === 0 ? `${why}, and the lab has none.` : `${why}, so use ${list(names, "or")}.`;

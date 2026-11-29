@@ -1,7 +1,7 @@
 import type { Completion, Suggestion } from "../types.ts";
+import { endsLine, type Grammar, type ReadContext, type Value } from "./core.ts";
 import { signature } from "./format.ts";
 import { flagTable, positionalsOf } from "./parse.ts";
-import { endsLine, type Grammar, type ReadContext, type Value } from "./slots.ts";
 import { tokenize } from "./tokenize.ts";
 
 /**

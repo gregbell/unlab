@@ -16,9 +16,6 @@ import type {
 import type { CapturedFrame } from "../net/index.ts";
 import type { Approval } from "./approval.ts";
 import { complete } from "./grammar/complete.ts";
-import { format as formatLine, type Shown, shown, signature as signatureOf } from "./grammar/format.ts";
-import { isPlain, type Parsed, parse } from "./grammar/parse.ts";
-import { lineFromInput, toolSchema } from "./grammar/schema.ts";
 import {
 	type ArgsOf,
 	endsLine,
@@ -27,7 +24,10 @@ import {
 	Miss,
 	type PlanArgsOf,
 	type ReadContext,
-} from "./grammar/slots.ts";
+} from "./grammar/core.ts";
+import { format as formatLine, type Shown, shown, signature as signatureOf } from "./grammar/format.ts";
+import { isPlain, type Parsed, parse } from "./grammar/parse.ts";
+import { lineFromInput, toolSchema } from "./grammar/schema.ts";
 import { type Example, type ExampleOf, type Manual, manualOf } from "./manual.ts";
 import {
 	type Completion,
