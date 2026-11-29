@@ -18,6 +18,7 @@ import {
 	MACHINE_PATH,
 	Mux,
 	PROTOCOL,
+	parseJsonMessage,
 	type RemoteResult,
 	type RemoteSuggestion,
 	type SshKeys,
@@ -320,8 +321,8 @@ export class LinkServer {
 			this.#changed();
 		};
 		ws.once("message", (data) => {
-			const hello = JSON.parse(String(data)) as FromLab;
-			if (hello.type !== "hello") {
+			const hello = parseJsonMessage<FromLab>(data);
+			if (hello?.type !== "hello") {
 				ws.close();
 				return;
 			}
@@ -339,7 +340,14 @@ export class LinkServer {
 			this.#labFeatures = hello.features ?? [];
 			this.#token = randomBytes(16).toString("hex");
 			this.#say({ type: "hello", protocol: PROTOCOL, token: this.#token, features: FEATURES });
-			ws.on("message", (more) => this.#labSaid(JSON.parse(String(more)) as FromLab));
+			ws.on("message", (more) => {
+				const message = parseJsonMessage<FromLab>(more);
+				if (!message) {
+					ws.close();
+					return;
+				}
+				this.#labSaid(message);
+			});
 		});
 	}
 

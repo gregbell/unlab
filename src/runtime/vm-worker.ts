@@ -56,6 +56,10 @@ let disks: readonly LiveDisk[] = [];
 let copying: LiveCopy | undefined;
 /** Once the kernel has ended and its disks are saved. Whether they were. */
 let saved: Promise<boolean> | undefined;
+/** Settled once createKernel() has finished (or failed), so release() does not race disk open. */
+let kernelOpened: Promise<void> | undefined;
+/** release() was asked while booting or running. */
+let releasing = false;
 /** The kernel has ended. */
 let over = false;
 let nics: MachineNics | undefined;
@@ -98,7 +102,9 @@ self.addEventListener("message", (ev: MessageEvent<ToVm>) => {
 });
 
 async function release(how: Extract<ToVm, { type: "release" }>["how"]): Promise<void> {
+	releasing = true;
 	stopSharing?.();
+	await kernelOpened;
 	let clean = true;
 	if (vm) {
 		if (how !== "save") clean = await shutDown(vm, how, SHUTDOWN_MS);
@@ -271,6 +277,8 @@ async function boot(c: VmConfig): Promise<void> {
 	const [root, ...extra] = disksOf(c);
 	const unsaved = (device: Device) => (error: unknown) => fail(storageFailure(c.name, device, error), true);
 
+	const opened = Promise.withResolvers<void>();
+	kernelOpened = opened.promise;
 	try {
 		post({ type: "stage", stage: "download" });
 		const extras = await Promise.all(
@@ -306,10 +314,12 @@ async function boot(c: VmConfig): Promise<void> {
 		keepSaved(extras);
 	} catch (e) {
 		const reason = e instanceof Error ? e.message : String(e);
-		fail(e instanceof BootError && e.stage === "memory" ? memoryShortage(c.name, c.memoryMiB) : reason, true);
+		const message = e instanceof BootError && e.stage === "memory" ? memoryShortage(c.name, c.memoryMiB) : reason;
+		link.fail(message);
+		opened.resolve();
+		fail(message, true);
 		return;
 	}
-
 	const kept = vm.kernel.block.disks.filter((disk) => disk instanceof CowDisk);
 	disks = watchable(kept);
 	saved = vm.exited.then((exit) => {
@@ -322,6 +332,11 @@ async function boot(c: VmConfig): Promise<void> {
 		void copying?.giveUp(new Error("It stopped."));
 		return saveDisks(kept);
 	});
+	opened.resolve();
+	if (releasing) {
+		link.fail("The machine stopped while booting.");
+		return;
+	}
 
 	post({ type: "booted", ms: Math.round(performance.now() - t0) });
 
@@ -355,20 +370,32 @@ async function boot(c: VmConfig): Promise<void> {
 		});
 		const r = await execAsRoot(vm, c.gateway ? `${alpinePackageSetup}\n${setup}` : setup);
 		if (r.exitCode !== 0) {
-			fail(`setup: ${String(r.stderr).trim() || `exit ${r.exitCode}`}`, true);
+			const message = `setup: ${String(r.stderr).trim() || `exit ${r.exitCode}`}`;
+			link.fail(message);
+			fail(message, true);
 			return;
 		}
 	} catch (e) {
 		// A guest that shuts down while it is set up ends the session it is set up through.
-		const late = new Promise((resolve) => setTimeout(resolve, GOING_DOWN_MS));
-		await Promise.race([vm.exited, late]);
-		if (!over) fail(`setup: ${e instanceof Error ? e.message : String(e)}`, true);
+		const late = Promise.withResolvers<void>();
+		setTimeout(late.resolve, GOING_DOWN_MS);
+		await Promise.race([vm.exited, late.promise]);
+		const message = `setup: ${e instanceof Error ? e.message : String(e)}`;
+		link.fail(message);
+		if (!over) fail(message, true);
 		return;
 	}
 
 	// Ready is the first prompt that carries setup's marks: from here the page
 	// can tell a busy shell from an idle one, and input reaches a shell that reads it.
-	await firstPrompt;
+	const outcome = await Promise.race([
+		firstPrompt.then(() => "prompt" as const),
+		vm.exited.then(() => "exited" as const),
+	]);
+	if (outcome !== "prompt" || releasing) {
+		link.fail("The machine exited before it was ready.");
+		return;
+	}
 
 	booting = false;
 	link.ready(vm);

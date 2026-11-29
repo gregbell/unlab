@@ -385,3 +385,12 @@ test("an agent's call is withdrawn when the CLI goes, so a yes given later runs 
 	expect(tools.calls[0].signal.aborted).toBe(true);
 	expect(tools.calls[0].signal.reason).toEqual(new Error("The CLI left."));
 });
+
+test("a malformed JSON frame from the CLI closes the socket without throwing", async () => {
+	const { link, linked, cli } = rig();
+	link.set(true);
+	const socket = await linked(["tools"]);
+	expect(() => socket.onmessage?.({ data: "{not valid json" })).not.toThrow();
+	expect(socket.closed).toBe(true);
+	expect(cli().kind).toBe("waiting");
+});

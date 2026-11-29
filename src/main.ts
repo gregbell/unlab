@@ -65,13 +65,35 @@ function frameScheduler(): (fn: () => void) => void {
 }
 
 /** What acts on a guest or its disks. The lab must come back from a reload knowing that it had been asked. */
-const RECORDED: ReadonlySet<Effect["type"]> = new Set<Effect["type"]>([
-	"vm/boot",
-	"vm/stop",
-	"checkpoint/save",
-	"checkpoint/restore",
-	"disks/delete",
-]);
+const RECORDED: Readonly<Record<Effect["type"], boolean>> = {
+	"vm/boot": true,
+	"vm/stop": true,
+	"disks/delete": true,
+	"checkpoint/save": true,
+	"checkpoint/restore": true,
+	"port/attach": false,
+	"port/detach": false,
+	"switch/remove": false,
+	"link/set": false,
+	"capture/dead-cable": false,
+	"cable/attach": false,
+	"cable/detach": false,
+	"cable/link": false,
+	"port/vlan": false,
+	"port/conditions": false,
+	"switch/stp": false,
+	"switch/priority": false,
+	"port/cost": false,
+	"pty/open": false,
+	"pty/close": false,
+	"screen/create": false,
+	"screen/dispose": false,
+	"screen/note": false,
+	"hosts/publish": false,
+	"capture/clear": false,
+	announce: false,
+	clock: false,
+};
 
 async function loadManifest(): Promise<Manifest> {
 	const res = await fetch("distros/distros.json");
@@ -115,7 +137,7 @@ async function main(): Promise<void> {
 		restored.state,
 		(effect: Effect) => {
 			// Before anything is done that a reload could cut short.
-			if (RECORDED.has(effect.type)) save();
+			if (RECORDED[effect.type]) save();
 			runtime?.run(effect);
 		},
 		schedule,

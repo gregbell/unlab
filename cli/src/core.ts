@@ -4,7 +4,13 @@
 
 import { rmSync } from "node:fs";
 import { connect, createServer, type Server, type Socket } from "node:net";
-import type { Asking, LinkedMachine, Stream, ToolInfo } from "../../src/streams/index.ts";
+import {
+	type Asking,
+	type LinkedMachine,
+	parseJsonMessage,
+	type Stream,
+	type ToolInfo,
+} from "../../src/streams/index.ts";
 import { Forwards } from "./forwards.ts";
 import { type SshFiles, socketPath, sshFiles } from "./keys.ts";
 import { type Connection, joinSocket, Relay } from "./relay.ts";
@@ -253,7 +259,11 @@ export class Core {
 				return "more";
 			}
 			asked = true;
-			const request = JSON.parse(text) as Request;
+			const request = parseJsonMessage<Request>(text);
+			if (!request) {
+				failed(new Error("Malformed request."));
+				return "more";
+			}
 			if (request.type === "ssh") {
 				return () => this.#ssh(request.machine, socket, say, failed);
 			}
@@ -366,11 +376,16 @@ export async function request<T>(
 			reject(signal?.aborted ? signal.reason : new NotRunning("The CLI quit before it answered.")),
 		);
 		onLines(socket, (text) => {
-			const reply = JSON.parse(text) as Reply;
+			const reply = parseJsonMessage<Reply>(text);
+			if (!reply) {
+				reject(new Error("The CLI sent a malformed reply."));
+				socket.destroy();
+				return "more";
+			}
 			if (reply.type === "ask") {
-				void (options.ask?.(reply.asking) ?? Promise.resolve(false)).then((yes) =>
-					socket.write(yes ? "yes\n" : "no\n"),
-				);
+				void (options.ask?.(reply.asking) ?? Promise.resolve(false)).then((yes) => {
+					if (!socket.destroyed && socket.writable) socket.write(yes ? "yes\n" : "no\n");
+				});
 				return "more";
 			}
 			if (reply.type === "ok") resolve(reply.value as T);
@@ -396,7 +411,11 @@ export async function watch(
 	});
 	socket.on("end", () => socket.destroy());
 	onLines(socket, (text) => {
-		const reply = JSON.parse(text) as Reply;
+		const reply = parseJsonMessage<Reply>(text);
+		if (!reply) {
+			socket.destroy();
+			return "more";
+		}
 		if (reply.type === "notice") on(reply.notice);
 		return "more";
 	});
@@ -414,7 +433,13 @@ export async function proxy(host: string, path?: string): Promise<void> {
 	await new Promise<void>((resolve, reject) => {
 		socket.on("error", reject);
 		onLines(socket, (text) => {
-			const reply = JSON.parse(text) as Reply;
+			const reply = parseJsonMessage<Reply>(text);
+			if (!reply) {
+				return () => {
+					socket.destroy();
+					reject(new Error("The CLI sent a malformed reply."));
+				};
+			}
 			if (reply.type === "error") {
 				return () => reject(new Error(reply.message));
 			}

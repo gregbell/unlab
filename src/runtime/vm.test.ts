@@ -34,7 +34,7 @@ function boot(
 	kernel: KernelLoader = async (smp) => (smp ? SMP_KERNEL : KERNEL),
 ) {
 	const posted: { message: ToVm; transfer: Transferable[] }[] = [];
-	const timers: { ms: number; fn: () => void }[] = [];
+	const timers: { ms: number; fn: () => void; cancelled: boolean }[] = [];
 	const calls: Call[] = [];
 	let terminated = 0;
 	let clock = 0;
@@ -85,7 +85,13 @@ function boot(
 				};
 			},
 			kernel,
-			after: (ms, fn) => timers.push({ ms, fn }),
+			after: (ms, fn) => {
+				const timer = { ms, fn, cancelled: false };
+				timers.push(timer);
+				return () => {
+					timer.cancelled = true;
+				};
+			},
 			now: () => clock,
 		},
 	);
@@ -443,6 +449,18 @@ describe("stop", () => {
 
 		expect(t.calls).toEqual([]);
 		expect(t.messages()).toEqual([{ type: "stop" }]);
+	});
+
+	test("cancels pending shutdown timers when released arrives cleanly", async () => {
+		const t = boot();
+		const stopping = t.vm.stop("off");
+		expect(t.timers).toHaveLength(1);
+		expect(t.timers[0].cancelled).toBe(false);
+
+		t.from({ type: "released", clean: true });
+		expect(await stopping).toBe(true);
+		expect(t.timers[0].cancelled).toBe(true);
+		expect(t.terminated()).toBe(1);
 	});
 });
 
