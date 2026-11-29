@@ -50,6 +50,21 @@ const listed = async (page: Page) => ((await call(page, "machines_list", {})) as
 const consoleText = async (page: Page, name: string) =>
 	((await call(page, "shell_read", { machine: `${name}:console`, lines: 500 })) as { text: string }).text;
 
+test("an exited shell retires its terminal and saved frame", async ({ page }) => {
+	await openLab(page);
+	await typed(page, "spawn 1 alpine");
+	await status(page, "1 of 1 ready");
+	await typed(page, "sh node1");
+	await expect(terminal(page, "node1", "sh1")).toBeVisible();
+	await screen(page, "node1", "sh1").click();
+	await page.keyboard.type("exit\n");
+	await expect(terminal(page, "node1", "sh1")).toHaveCount(0);
+	await expect.poll(() => page.evaluate(() => localStorage.getItem("unlab.desktop.layout.v1"))).not.toContain("node1:sh1");
+	await page.reload();
+	await status(page, "1 of 1 ready");
+	await expect(terminal(page, "node1", "sh1")).toHaveCount(0);
+});
+
 for (const image of ["alpine", "debian"]) {
 	test(`reboot brings ${image} back as it was, with its files and without what only its memory held`, async ({
 		page,
