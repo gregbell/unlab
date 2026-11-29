@@ -13,9 +13,10 @@ import type {
 import { address } from "../../src/model/testkit.ts";
 import { addressStr, defaultAddress, ip4str, macStr, NICS, type NicNo, nodeMac } from "../../src/net/index.ts";
 import { nodeClock } from "../../src/runtime/clock.ts";
-import { Fabric, type MacEntry, type StormReading, type TapEvent } from "../../src/runtime/fabric.ts";
+import { Fabric, type MacEntry, type TapEvent } from "../../src/runtime/fabric.ts";
 import type { LinkTarget } from "../../src/runtime/machine-link.ts";
 import { createPump } from "../../src/runtime/pump.ts";
+import type { StormReading } from "../../src/runtime/storm.ts";
 import { conditions, seededStreams } from "../support/conditions.ts";
 import { imagePath } from "../support/images.ts";
 import type { ExecDone, FromMachine, MachineData, ToMachine } from "./vm-worker.ts";

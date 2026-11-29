@@ -61,7 +61,9 @@ import {
 	type DropReason,
 	ETH_MTU,
 	hasConditions,
+	MAX_SWITCHES,
 	type PathCost,
+	PORTS,
 	type PortNo,
 	type PortVlan,
 	type Tree,
@@ -78,7 +80,9 @@ import {
 	withoutTag,
 	withTag,
 } from "../net/index.ts";
+import { CableQueue } from "./cable-queue.ts";
 import { Bridge } from "./rstp.ts";
+import { STORM_QUIET_MS, Storm, type StormReading } from "./storm.ts";
 
 export interface PortCounters {
 	rxFrames: number;
@@ -141,17 +145,6 @@ export interface MacEntry {
 	readonly flushed: boolean;
 }
 
-/** A switch that looped frames come into: one on a loop of cables, or one that such a loop reaches. */
-export interface StormReading {
-	readonly since: number;
-	/** Looped frames a second, as they came in over the last second. */
-	readonly rate: number;
-	/** Looped frames that came in since it began. */
-	readonly looped: number;
-	/** Frames it did not put on a cable since it began, because as many as the lab lets wait there were waiting. */
-	readonly dropped: number;
-}
-
 export interface FabricEvents {
 	/** After the switch has handed the frame on. */
 	tap?(slot: number, e: TapEvent): void;
@@ -184,9 +177,6 @@ export interface SlotPort {
 	readonly port: PortNo;
 }
 
-/** As many switches as a frame's mark has bits for. The lab has no more. */
-export const SLOTS = 8;
-const PORTS = 8;
 /** Frames that wait on one direction of a cable, of those that go at once. More are dropped. */
 export const QUEUE_LIMIT = 256;
 /** Frames that wait their turn on one direction. More are dropped, which is what keeps a storm from growing. */
@@ -197,12 +187,6 @@ export const HELD_LIMIT = 8192;
 export const RATE_QUEUE_BYTES = 64 * 1024;
 /** One frame that waits its turn a millisecond in each direction: 1,000 a second. */
 export const PACE_MS = 1;
-/** A storm is over when no looped frame has come in for this long. */
-export const STORM_QUIET_MS = 100;
-const RATE_BUCKETS = 10;
-const RATE_BUCKET_MS = 1000 / RATE_BUCKETS;
-/** The tenths of the second before the one that `now` is in, and that one. */
-const RATE_SLOTS = RATE_BUCKETS + 1;
 /** A storm moves every address with every frame, so a table is aged no more often than this. */
 const AGE_EVERY_MS = 1000;
 
@@ -315,12 +299,13 @@ interface Way {
 	readonly between: boolean;
 	readonly tally: Tally;
 	readonly random: () => () => number;
+	/** Where it is in the fabric's list of queues, which is the order they were made. */
+	readonly made: number;
 }
 
 /** One way along a cable: between two switches, or to or from a machine whose cable has conditions. */
 class Direction {
-	q: Waiting[] = [];
-	head = 0;
+	readonly q = new CableQueue<Waiting>();
 	/** In the round of those with a frame that is due. */
 	ready = false;
 	/** Its cable is out. */
@@ -343,7 +328,9 @@ class Direction {
 	readonly lost: () => number;
 	/** A number for each frame: under the cable's reordering, the frame skips the delay. */
 	readonly skips: () => number;
-	constructor({ fromSlot, toSlot, toPort, machine, between, tally, random }: Way) {
+	readonly made: number;
+	constructor({ fromSlot, toSlot, toPort, machine, between, tally, random, made }: Way) {
+		this.made = made;
 		this.fromSlot = fromSlot;
 		this.toSlot = toSlot;
 		this.toPort = toPort;
@@ -354,13 +341,12 @@ class Direction {
 		this.skips = random();
 	}
 	get waiting(): number {
-		return this.q.length - this.head;
+		return this.q.size;
 	}
 	/** Loses what waits in it, and says how many frames that was. */
 	empty(): number {
 		const lost = this.waiting;
-		this.q = [];
-		this.head = 0;
+		this.q.clear();
 		this.waitingPaced = 0;
 		this.paced = 0;
 		this.free = 0;
@@ -368,10 +354,13 @@ class Direction {
 	}
 	/** What waits for a delay or a rate is due at once, in the order it was to come. What waits its turn in a storm keeps it. */
 	release(): void {
-		const waiting = this.q.slice(this.head);
-		for (const item of waiting) if (!item.paced) item.due = 0;
-		this.q = [...waiting.filter((item) => !item.paced), ...waiting.filter((item) => item.paced)];
-		this.head = 0;
+		const waiting = this.q.take();
+		for (const item of waiting) {
+			if (item.paced) continue;
+			item.due = 0;
+			this.q.push(item);
+		}
+		for (const item of waiting) if (item.paced) this.q.push(item);
 		this.free = 0;
 	}
 }
@@ -413,23 +402,15 @@ interface Port {
 	readonly tally: Tally;
 }
 
-interface Storm {
-	readonly since: number;
-	/** Those that looped frames came in. */
-	readonly vlans: Set<number>;
-	looped: number;
-	dropped: number;
-	/** Looped frames in the tenth of a second that the newest are in, and in each of the ten before it. */
-	readonly recent: Uint32Array;
-	tenth: number;
-}
+/** Indexed by port number, so the first is never used. */
+const PORT_SLOTS = PORTS.length + 1;
 
 class Switch {
-	readonly ports: (Port | undefined)[] = new Array<Port | undefined>(PORTS + 1).fill(undefined);
+	readonly ports: (Port | undefined)[] = new Array<Port | undefined>(PORT_SLOTS).fill(undefined);
 	/** What each port carries, whether or not something is in it. */
-	readonly modes: Mode[] = new Array<Mode>(PORTS + 1).fill(ACCESS_1);
+	readonly modes: Mode[] = new Array<Mode>(PORT_SLOTS).fill(ACCESS_1);
 	/** The conditions of the cable in each port, or null for none. Kept while nothing is in it, as a mode is. */
-	readonly wear: (Wear | null)[] = new Array<Wear | null>(PORTS + 1).fill(null);
+	readonly wear: (Wear | null)[] = new Array<Wear | null>(PORT_SLOTS).fill(null);
 	/** A table for each VLAN that has had a frame. */
 	readonly tables = new Map<number, Map<number, Learned>>();
 	readonly totals = { in: 0, delivered: 0, flooded: 0, dropped: 0 };
@@ -442,7 +423,7 @@ class Switch {
 	/** Its priority in the spanning tree, kept while it takes no part, as each port's cost is. */
 	priority: BridgePriority = DEFAULT_PRIORITY;
 	/** What each port adds to the way to the root through it. */
-	readonly costs: PathCost[] = new Array<PathCost>(PORTS + 1).fill(DEFAULT_COST);
+	readonly costs: PathCost[] = new Array<PathCost>(PORT_SLOTS).fill(DEFAULT_COST);
 	/** The reading of its tree that its owner was last told, by its version. */
 	treeTold = 0;
 }
@@ -465,39 +446,18 @@ function newCounters(): PortCounters {
 	return { rxFrames: 0, rxBytes: 0, txFrames: 0, txBytes: 0, dropped: 0, flooded: 0 };
 }
 
-/** Leaves only the tenth of a second that `now` is in, and the whole tenths of the second before it. */
-function roll(storm: Storm, now: number): void {
-	const tenth = Math.floor(now / RATE_BUCKET_MS);
-	const passed = Math.min(RATE_SLOTS, tenth - storm.tenth);
-	for (let i = 1; i <= passed; i++) storm.recent[(storm.tenth + i) % RATE_SLOTS] = 0;
-	if (passed > 0) storm.tenth = tenth;
-}
-
-/**
- * The rate is of the whole tenths of the last second that the storm has had. A
- * tenth holds the frames that were due in it, wherever the page got to carry
- * them, so a paced stream reads as its pace and no more. A storm younger than
- * a whole tenth has its frames so far, over a tenth.
- */
-function readingOf(storm: Storm, now: number): StormReading {
-	roll(storm, now);
-	const tenths = Math.min(RATE_BUCKETS, storm.tenth - Math.floor(storm.since / RATE_BUCKET_MS));
-	const newest = storm.recent[storm.tenth % RATE_SLOTS];
-	let counted = newest;
-	if (tenths > 0) {
-		counted = -newest;
-		for (const frames of storm.recent) counted += frames;
-	}
-	const rate = Math.round((counted * 1000) / (Math.max(1, tenths) * RATE_BUCKET_MS));
-	return { since: storm.since, rate, looped: storm.looped, dropped: storm.dropped };
-}
-
 export class Fabric {
 	readonly #events: FabricEvents;
 	readonly #macAgeMs: number;
 	readonly #random: () => () => number;
-	readonly #switches: (Switch | undefined)[] = new Array<Switch | undefined>(SLOTS).fill(undefined);
+	readonly #switches: (Switch | undefined)[] = new Array<Switch | undefined>(MAX_SWITCHES).fill(undefined);
+	/**
+	 * The directions that are queues now, in the order they were made, which is the order they are served in when
+	 * frames come due in them at once. One between switches is a queue until its cable is out. A NIC's is one while
+	 * its cable has conditions or a frame waits in it, and comes back to its place when its cable has them again.
+	 */
 	#dirs: Direction[] = [];
+	#made = 0;
 	/** The directions with a frame that is due, in the order they are served. */
 	#ready: Direction[] = [];
 	#readyHead = 0;
@@ -523,7 +483,7 @@ export class Fabric {
 	 */
 	addSwitch(): number {
 		const slot = this.#switches.indexOf(undefined);
-		if (slot < 0) throw new Error(`the fabric holds ${SLOTS} switches`);
+		if (slot < 0) throw new Error(`the fabric holds ${MAX_SWITCHES} switches`);
 		this.#switches[slot] = new Switch();
 		return slot;
 	}
@@ -532,12 +492,12 @@ export class Fabric {
 	removeSwitch(slot: number, now: number): void {
 		const sw = this.#switches[slot];
 		if (!sw) return;
-		for (let port = 1; port <= PORTS; port++) this.detach(slot, port as PortNo);
+		for (const port of PORTS) this.detach(slot, port);
 		this.#switches[slot] = undefined;
 		if (sw.tree) this.#trees--;
 		if (!sw.storm) return;
 		this.#storming--;
-		this.#events.storm?.(slot, readingOf(sw.storm, now), true);
+		this.#events.storm?.(slot, sw.storm.reading(now), true);
 	}
 
 	/** Plug a machine into a port, link up. */
@@ -547,17 +507,44 @@ export class Fabric {
 		this.#switches[slot]?.tree?.enable(port, true);
 	}
 
-	/** A NIC's cable that has conditions is a queue in each direction, from then on. */
+	/**
+	 * A NIC's cable that has conditions is a queue in each direction. The two are made the first time, and keep
+	 * what they draw their losses and reorderings from for as long as the machine is plugged in.
+	 */
 	#fit(slot: number, port: number): void {
 		const sw = this.#switches[slot];
 		const held = sw?.ports[port];
-		if (!sw || !held?.sink || held.out || sw.wear[port] === null) return;
-		const way = { fromSlot: slot, toSlot: slot, toPort: port, between: false, tally: held.tally, random: this.#random };
-		held.in = new Direction({ ...way, machine: null });
-		held.out = new Direction({ ...way, machine: held });
-		held.in.up = held.up;
-		held.out.up = held.up;
-		this.#dirs.push(held.in, held.out);
+		if (!sw || !held?.sink || sw.wear[port] === null) return;
+		if (!held.in || !held.out) {
+			const way = {
+				fromSlot: slot,
+				toSlot: slot,
+				toPort: port,
+				between: false,
+				tally: held.tally,
+				random: this.#random,
+			};
+			held.in = new Direction({ ...way, machine: null, made: this.#made++ });
+			held.out = new Direction({ ...way, machine: held, made: this.#made++ });
+			held.in.up = held.up;
+			held.out.up = held.up;
+		}
+		this.#list(held.in);
+		this.#list(held.out);
+	}
+
+	#list(dir: Direction): void {
+		if (this.#dirs.includes(dir)) return;
+		const at = this.#dirs.findIndex((other) => other.made > dir.made);
+		if (at < 0) this.#dirs.push(dir);
+		else this.#dirs.splice(at, 0, dir);
+	}
+
+	/** A NIC's direction is a call again once its cable has no conditions and nothing waits in it. */
+	#rest(dir: Direction | null): void {
+		if (!dir || dir.between || dir.waiting > 0 || this.#switches[dir.toSlot]?.wear[dir.toPort] !== null) return;
+		const at = this.#dirs.indexOf(dir);
+		if (at >= 0) this.#dirs.splice(at, 1);
 	}
 
 	/** Put a cable between two ports, link up. Both can be of one switch. */
@@ -566,8 +553,8 @@ export class Fabric {
 		const portsA = this.#free(a.slot, a.port);
 		const portsB = this.#free(b.slot, b.port);
 		const way = { machine: null, between: true, tally: newTally(), random: this.#random };
-		const ab = new Direction({ ...way, fromSlot: a.slot, toSlot: b.slot, toPort: b.port });
-		const ba = new Direction({ ...way, fromSlot: b.slot, toSlot: a.slot, toPort: a.port });
+		const ab = new Direction({ ...way, fromSlot: a.slot, toSlot: b.slot, toPort: b.port, made: this.#made++ });
+		const ba = new Direction({ ...way, fromSlot: b.slot, toSlot: a.slot, toPort: a.port, made: this.#made++ });
 		const end = { up: true, sink: null, in: null, tally: way.tally };
 		portsA[a.port] = { ...end, out: ab, counters: newCounters() };
 		portsB[b.port] = { ...end, out: ba, counters: newCounters() };
@@ -638,10 +625,10 @@ export class Fabric {
 		sw.tree = tree;
 		sw.treeTold = 0;
 		sw.tables.clear();
-		for (let p = 1; p <= PORTS; p++) {
-			tree.setCost(p as PortNo, sw.costs[p]);
+		for (const p of PORTS) {
+			tree.setCost(p, sw.costs[p]);
 			const port = sw.ports[p];
-			if (port?.up) tree.enable(p as PortNo, port.sink !== null);
+			if (port?.up) tree.enable(p, port.sink !== null);
 		}
 	}
 
@@ -686,8 +673,10 @@ export class Fabric {
 		const held = sw.ports[port];
 		if (!held) return;
 		this.#fit(slot, port);
-		held.out?.release();
-		held.in?.release();
+		for (const dir of [held.out, held.in]) {
+			dir?.release();
+			this.#rest(dir);
+		}
 	}
 
 	/**
@@ -715,7 +704,9 @@ export class Fabric {
 		for (const dir of [held.out, held.in]) {
 			if (!dir) continue;
 			dir.up = up;
-			if (!up) this.#lose(dir);
+			if (up) continue;
+			this.#lose(dir);
+			this.#rest(dir);
 		}
 		if (up) return;
 		for (const table of sw.tables.values()) for (const e of table.values()) if (e.port === port) e.flushed = true;
@@ -766,7 +757,12 @@ export class Fabric {
 	/** Null for a switch that no looped frame comes into. */
 	storm(slot: number, now: number): StormReading | null {
 		const storm = this.#switches[slot]?.storm;
-		return storm ? readingOf(storm, now) : null;
+		return storm ? storm.reading(now) : null;
+	}
+
+	/** Ways along cables that are queues now: each way between two switches, and each way of a NIC's while it is one. */
+	get queues(): number {
+		return this.#dirs.length;
 	}
 
 	/** Frames that wait in cables. */
@@ -954,7 +950,7 @@ export class Fabric {
 		if (flood) {
 			src.counters.flooded++;
 			sw.totals.flooded++;
-			for (let p = 1; p <= PORTS; p++) {
+			for (const p of PORTS) {
 				const port = sw.ports[p];
 				if (p !== from && port && out(p, port)) to |= 1 << (p - 1);
 			}
@@ -1080,27 +1076,15 @@ export class Fabric {
 			dir.paced = Math.max(now, dir.paced) + PACE_MS;
 			due = Math.max(due, dir.paced);
 		}
-		const item: Waiting = { due, frame, trail: sent.trail, looped: sent.looped, paced, reached: sent.reached };
 		this.#waiting++;
-		if (dir.waiting === 0 || q[q.length - 1].due <= due) {
-			q.push(item);
-		} else {
-			// After the last that is due no later, so a frame that skips the delay is ahead of those that take it.
-			let lo = dir.head;
-			let hi = q.length;
-			while (lo < hi) {
-				const mid = (lo + hi) >>> 1;
-				if (q[mid].due <= due) lo = mid + 1;
-				else hi = mid;
-			}
-			q.splice(lo, 0, item);
-		}
+		q.push({ due, frame, trail: sent.trail, looped: sent.looped, paced, reached: sent.reached });
 		this.#arm(dir, now);
 		return "sent";
 	}
 
 	#arm(dir: Direction, now: number): void {
-		if (dir.ready || dir.head === dir.q.length || dir.q[dir.head].due > now) return;
+		const head = dir.q.peek();
+		if (dir.ready || !head || head.due > now) return;
 		dir.ready = true;
 		this.#ready.push(dir);
 	}
@@ -1115,7 +1099,7 @@ export class Fabric {
 	drain(now: number, most: number): number {
 		this.#settle(now);
 		if (this.#trees > 0) {
-			for (let slot = 0; slot < SLOTS; slot++) {
+			for (let slot = 0; slot < MAX_SWITCHES; slot++) {
 				const sw = this.#switches[slot];
 				if (sw?.tree && (sw.tree.pending || sw.tree.due <= now)) this.#runTree(sw, slot, now);
 			}
@@ -1132,17 +1116,9 @@ export class Fabric {
 				this.#readyHead = 0;
 			}
 			dir.ready = false;
-			if (dir.gone || dir.head === dir.q.length) continue;
-			const item = dir.q[dir.head];
-			if (item.due > now) continue;
-			dir.head++;
-			if (dir.head === dir.q.length) {
-				dir.q.length = 0;
-				dir.head = 0;
-			} else if (dir.head > 256) {
-				dir.q.splice(0, dir.head);
-				dir.head = 0;
-			}
+			const item = dir.q.peek();
+			if (dir.gone || !item || item.due > now) continue;
+			dir.q.shift();
 			if (item.paced) {
 				dir.waitingPaced--;
 				this.#pacedWaiting--;
@@ -1151,6 +1127,7 @@ export class Fabric {
 			this.#arm(dir, now);
 			if (dir.machine) this.#hand(dir.machine, item.frame);
 			else this.#forward(dir.toSlot, dir.toPort, item.frame, now, dir.between ? item : null);
+			this.#rest(dir);
 		}
 		return turns;
 	}
@@ -1160,22 +1137,10 @@ export class Fabric {
 		sw.loopedAt = now;
 		if (!sw.storm) {
 			this.#storming++;
-			sw.storm = {
-				since: due,
-				vlans: new Set(),
-				looped: 0,
-				dropped: 0,
-				recent: new Uint32Array(RATE_SLOTS),
-				tenth: Math.floor(now / RATE_BUCKET_MS),
-			};
-			this.#events.storm?.(slot, readingOf(sw.storm, now), false);
+			sw.storm = new Storm(due, now);
+			this.#events.storm?.(slot, sw.storm.reading(now), false);
 		}
-		const { storm } = sw;
-		storm.vlans.add(vlan);
-		roll(storm, now);
-		const tenth = Math.floor(due / RATE_BUCKET_MS);
-		if (due >= storm.since && storm.tenth - tenth < RATE_SLOTS) storm.recent[tenth % RATE_SLOTS]++;
-		storm.looped++;
+		sw.storm.count(vlan, now, due);
 	}
 
 	/** Whether a frame that has looped, or may yet, waits on a cable that still leads to the switch, by whatever way. */
@@ -1208,14 +1173,14 @@ export class Fabric {
 	 */
 	#settle(now: number): void {
 		if (this.#storming === 0) return;
-		for (let slot = 0; slot < SLOTS; slot++) {
+		for (let slot = 0; slot < MAX_SWITCHES; slot++) {
 			const sw = this.#switches[slot];
 			const storm = sw?.storm;
 			if (!sw || !storm || now - sw.loopedAt < STORM_QUIET_MS || this.#stillComing(slot)) continue;
 			sw.storm = null;
 			this.#storming--;
 			for (const vlan of storm.vlans) sw.tables.delete(vlan);
-			this.#events.storm?.(slot, readingOf(storm, now), true);
+			this.#events.storm?.(slot, storm.reading(now), true);
 		}
 	}
 
@@ -1224,9 +1189,8 @@ export class Fabric {
 		if (this.#readyHead < this.#ready.length || this.#treePending()) return 0;
 		let at = -1;
 		for (const dir of this.#dirs) {
-			if (dir.head === dir.q.length) continue;
-			const { due } = dir.q[dir.head];
-			if (at < 0 || due < at) at = due;
+			const head = dir.q.peek();
+			if (head && (at < 0 || head.due < at)) at = head.due;
 		}
 		if (this.#storming === 0) return at;
 		// While a frame waits its turn, carrying it is what there is to do next, however long a storm has been quiet.

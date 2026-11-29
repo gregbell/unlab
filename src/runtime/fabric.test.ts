@@ -21,11 +21,10 @@ import {
 	PACED_LIMIT,
 	QUEUE_LIMIT,
 	RATE_QUEUE_BYTES,
-	STORM_QUIET_MS,
-	type StormReading,
 	type TapEvent,
 } from "./fabric.ts";
 import { EDGE_DELAY_MS, HELLO_MS } from "./rstp.ts";
+import { STORM_QUIET_MS, type StormReading } from "./storm.ts";
 
 const bit = (p: number) => 1 << (p - 1);
 
@@ -1308,6 +1307,50 @@ describe("a NIC's cable", () => {
 		fabric.receive(slot, 1, arpRequest(1, 2), 2);
 		fabric.receive(slot, 2, arpReply(2, 1), 2);
 		expect([got[2], got[1], fabric.waiting]).toEqual([3, 1, 0]);
+	});
+
+	test("is a queue each way while it has conditions or a frame waits in it, and no queue after", () => {
+		const { fabric, slot, impair } = three();
+		expect(fabric.queues).toBe(0);
+		impair(1, { delay: 100 });
+		impair(2, { loss: 10 });
+		expect(fabric.queues).toBe(4);
+		impair(2, {});
+		expect(fabric.queues).toBe(2);
+		fabric.receive(slot, 1, arpRequest(1, 2), 0);
+		impair(1, {});
+		expect([fabric.queues, fabric.waiting]).toEqual([1, 1]);
+		fabric.drain(0, 64);
+		expect([fabric.queues, fabric.waiting]).toEqual([0, 0]);
+		impair(1, { delay: 100 });
+		fabric.receive(slot, 1, arpRequest(1, 2), 0);
+		fabric.setLink(slot, 1, false);
+		impair(1, {});
+		expect([fabric.queues, fabric.waiting]).toEqual([0, 0]);
+	});
+
+	test("draws its losses and reorderings from the same streams however often its conditions are cleared and set again", () => {
+		let streams = 0;
+		const fabric = new Fabric(
+			{},
+			{
+				random: () => {
+					streams++;
+					return () => 1;
+				},
+			},
+		);
+		const slot = fabric.addSwitch();
+		fabric.attach(slot, 1, { deliver: () => {} });
+		fabric.attach(slot, 2, { deliver: () => {} });
+		for (let i = 0; i < 3; i++) {
+			fabric.setConditions(slot, 1, conditions({ loss: 50 }));
+			fabric.receive(slot, 1, arpRequest(1, 2), i);
+			fabric.setConditions(slot, 1, conditions({}));
+			fabric.drain(i, 64);
+		}
+		// One for losses and one for reorderings, each way.
+		expect(streams).toBe(4);
 	});
 
 	test("says in the tap that it dropped a frame from its machine: the port, no port that it went to, and the reason", () => {
