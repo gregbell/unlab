@@ -13,29 +13,22 @@
 import type { CaptureLog } from "../capture/index.ts";
 import type { ExecOutcome, ExecPort, FileOutcome, FilePort } from "../commands/index.ts";
 import {
-	type CableCounters,
 	type DiskCopy,
 	type Effect,
 	type HostEntry,
 	type MachineName,
-	type NicNo,
-	type NicRef,
-	type PortNo,
-	type PortRef,
 	parseSessionId,
 	type RuntimeEvent,
 	type SessionId,
 	type StopHow,
-	type SwitchName,
 } from "../model/index.ts";
-import { switchAddress } from "../net/index.ts";
 import type { Clock } from "./clock.ts";
-import type { Fabric, FabricEvents, MacEntry, PortCounters, SwitchCounters } from "./fabric.ts";
+import type { Fabric, FabricEvents } from "./fabric.ts";
 import type { LinkTarget } from "./machine-link.ts";
 import type { CopyJob, CopyReport } from "./protocol.ts";
-import { createPump } from "./pump.ts";
-import type { LineMark, Screen, Screens } from "./screens.ts";
+import type { Screen, Screens } from "./screens.ts";
 import type { ShellEvent } from "./shell-tracker.ts";
+import { createSwitchboard, type RuntimeReads } from "./switchboard.ts";
 import { DEFAULT_TTY_SIZE, type StartVm, type Tty, type Vm, type VmRef, type VmSink } from "./vm.ts";
 
 export type { ExecOutcome, ExecPort };
@@ -48,16 +41,6 @@ export interface RuntimeStore {
 /** A line the engine would not type, as a sentence for the result block. */
 export class ExecRefused extends Error {
 	override readonly name = "ExecRefused";
-}
-
-/** Switch facts the model does not hold. Read them on a tick while they are on screen. */
-export interface RuntimeReads {
-	macTable(of: SwitchName): readonly MacEntry[];
-	counters(port: PortRef): PortCounters | undefined;
-	/** What the cable in the port has carried and dropped, both ways. */
-	carried(port: PortRef): CableCounters | undefined;
-	/** The whole switch's. */
-	totals(of: SwitchName): SwitchCounters;
 }
 
 export interface Engine {
@@ -125,21 +108,6 @@ interface Write {
 	settle(outcome: FileOutcome): void;
 }
 
-/** One port of a switch that there is. */
-interface Socket {
-	readonly slot: number;
-	readonly port: PortNo;
-}
-
-interface SwitchEntry {
-	/** Where it is in the fabric. */
-	readonly slot: number;
-	/** Whose cable is in each port that a NIC's is in. */
-	readonly cables: Map<PortNo, NicRef>;
-}
-
-const NOTHING_CARRIED: SwitchCounters = { in: 0, delivered: 0, flooded: 0, dropped: 0 };
-
 /** A copy of disks that no guest has open, or that waits until none has. */
 interface Job {
 	drop(): void;
@@ -200,81 +168,20 @@ export function createEngine(deps: EngineDeps): Engine {
 	const vms = new Map<MachineName, VmEntry>();
 	const sessions = new Map<SessionId, SessionEntry>();
 	const jobs = new Map<MachineName, Job>();
-	const switches = new Map<SwitchName, SwitchEntry>();
-	/** Where each plugged NIC's frames go in. The same cables as the switches', found by NIC. */
-	const plugged = new Map<MachineName, Map<NicNo, Socket>>();
 	let published: readonly HostEntry[] | null = null;
 	let writes = 0;
 	let clock: { readonly hz: 1 | 10; readonly stop: () => void } | null = null;
 
-	/** The name of the switch in each slot of the fabric. */
-	const slots: (SwitchName | undefined)[] = [];
-	const fabric = deps.newFabric({
-		tap(slot, e) {
-			const name = slots[slot];
-			if (name) capture.appendFrame({ switch: name, ...e });
-		},
-		storm(slot, { since, rate, looped, dropped }, over) {
-			const name = slots[slot];
-			if (!name) return;
-			capture.appendStorm({ switch: name, over, looped, dropped, ms: now() - since });
-			dispatch({ type: "switch/storm", switch: name, storm: over ? null : { since, rate, dropped } });
-		},
-		tree(slot, tree) {
-			const name = slots[slot];
-			if (name) dispatch({ type: "switch/tree", switch: name, tree });
+	const switchboard = createSwitchboard({
+		clock: deps.clock,
+		newFabric: deps.newFabric,
+		capture,
+		dispatch,
+		deliver(machine, nic, frame) {
+			const entry = vms.get(machine);
+			if (entry && entry.phase !== "dropped") entry.vm.deliver(nic, frame);
 		},
 	});
-	const pump = createPump(fabric, deps.clock);
-
-	/** Made the first time a port of it is named. */
-	const switchOf = (name: SwitchName): SwitchEntry => {
-		const known = switches.get(name);
-		if (known) return known;
-		const entry: SwitchEntry = { slot: fabric.addSwitch(), cables: new Map() };
-		slots[entry.slot] = name;
-		switches.set(name, entry);
-		return entry;
-	};
-
-	/** Whatever is in the port comes out. A cable to another switch comes out of that one too. */
-	const unplug = ({ switch: on, port }: PortRef): void => {
-		const entry = switches.get(on);
-		if (!entry) return;
-		fabric.detach(entry.slot, port);
-		const held = entry.cables.get(port);
-		if (!held) return;
-		entry.cables.delete(port);
-		const nics = plugged.get(held.machine);
-		const at = nics?.get(held.nic);
-		if (at?.slot === entry.slot && at.port === port) nics?.delete(held.nic);
-	};
-
-	const dropSwitch = (name: SwitchName): void => {
-		const entry = switches.get(name);
-		if (!entry) return;
-		for (const port of entry.cables.keys()) unplug({ switch: name, port });
-		fabric.removeSwitch(entry.slot, now());
-		slots[entry.slot] = undefined;
-		switches.delete(name);
-	};
-
-	/** Whether the cable that goes from the first port to the second is in. */
-	const cabled = ([a, b]: readonly [PortRef, PortRef]): boolean => {
-		const from = switches.get(a.switch);
-		const far = from && fabric.farEnd(from.slot, a.port);
-		return far !== null && far !== undefined && far.slot === switches.get(b.switch)?.slot && far.port === b.port;
-	};
-
-	/** While a switch storms, the model has its numbers once a tick. */
-	const readStorms = () => {
-		for (const [name, { slot }] of switches) {
-			const reading = fabric.storm(slot, now());
-			if (!reading) continue;
-			const { since, rate, dropped } = reading;
-			dispatch({ type: "switch/storm", switch: name, storm: { since, rate, dropped } });
-		}
-	};
 
 	/** The vm a report came from, if it is still the one being listened to. */
 	const listening = (ref: VmRef): VmEntry | undefined => {
@@ -412,9 +319,7 @@ export function createEngine(deps: EngineDeps): Engine {
 			if (listening(ref)) dispatch({ type: "vm/nic-lost", ...ref, nic, reason });
 		},
 		frame(ref, nic, frame) {
-			if (!heard(ref)) return;
-			const at = plugged.get(ref.machine)?.get(nic);
-			if (at) pump.receive(at.slot, at.port, frame);
+			if (heard(ref)) switchboard.receive(ref.machine, nic, frame);
 		},
 		consoleBytes(ref, bytes) {
 			if (heard(ref)) output(`${ref.machine}:console`, bytes);
@@ -544,14 +449,13 @@ export function createEngine(deps: EngineDeps): Engine {
 		const at = now();
 		capture.sweep(at);
 		settleQuiet(at);
-		readStorms();
+		switchboard.readStorms();
 		dispatch({ type: "tick", now: at });
 	};
 
 	function run(effect: Effect): void {
 		perform(effect);
-		// A switch that takes part in the spanning tree works out what a changed cable or link means when it is next drained.
-		if (fabric.busy) pump.wake();
+		switchboard.wake();
 	}
 
 	function perform(effect: Effect): void {
@@ -632,81 +536,25 @@ export function createEngine(deps: EngineDeps): Engine {
 			case "checkpoint/restore":
 				startJob({ copy: effect.copy, why: "restore" }, vms.get(effect.copy.machine)?.stopped ?? undefined);
 				return;
-			case "port/attach": {
-				const { machine, nic } = effect;
-				const { port } = effect.port;
-				const { slot, cables } = switchOf(effect.port.switch);
-				const held = cables.get(port);
-				if (held?.machine === machine && held.nic === nic) return;
-				unplug(effect.port);
-				cables.set(port, { machine, nic });
-				const nics = plugged.get(machine) ?? new Map<NicNo, Socket>();
-				plugged.set(machine, nics.set(nic, { slot, port }));
-				fabric.attach(slot, port, {
-					deliver(frame) {
-						const entry = vms.get(machine);
-						if (entry && entry.phase !== "dropped") entry.vm.deliver(nic, frame);
-					},
-				});
-				// Reserved, not live: the model raises the link when the machine is ready.
-				fabric.setLink(slot, port, false);
-				return;
-			}
-			case "cable/attach": {
-				if (cabled(effect.ends)) return;
-				const [a, b] = effect.ends;
-				unplug(a);
-				unplug(b);
-				const from = { slot: switchOf(a.switch).slot, port: a.port };
-				fabric.cable(from, { slot: switchOf(b.switch).slot, port: b.port });
-				// As a NIC's: the link is the model's to raise.
-				fabric.setLink(from.slot, from.port, false);
-				return;
-			}
-			case "cable/detach":
-				if (cabled(effect.ends)) unplug(effect.ends[0]);
-				return;
-			case "cable/link": {
-				const { ends, up, cause, plug, cut } = effect;
-				if (cabled(ends) && !cut) fabric.setLink(switchOf(ends[0].switch).slot, ends[0].port, up);
-				capture.appendCable({ ends, up, cause, plug, cut });
-				return;
-			}
+			case "port/attach":
 			case "port/detach":
-				unplug(effect.port);
-				return;
+			case "cable/attach":
+			case "cable/detach":
+			case "cable/link":
+			case "link/set":
 			case "switch/remove":
-				// One that comes back under its name is another switch.
-				dropSwitch(effect.switch);
+			case "port/vlan":
+			case "port/conditions":
+			case "switch/stp":
+			case "switch/priority":
+			case "port/cost":
+				switchboard.perform(effect);
 				return;
-			case "link/set": {
-				const { port, machine, nic, up, cause, plug } = effect;
-				fabric.setLink(switchOf(port.switch).slot, port.port, up);
-				capture.appendLink({ port, machine, nic, up, cause, plug });
-				return;
-			}
 			case "capture/dead-cable": {
 				const { port, machine, nic, cause, dead } = effect;
 				capture.appendLink({ port, machine, nic, up: false, cause, dead });
 				return;
 			}
-			case "port/vlan":
-				fabric.setVlan(switchOf(effect.port.switch).slot, effect.port.port, effect.vlan);
-				return;
-			case "port/conditions":
-				fabric.setConditions(switchOf(effect.port.switch).slot, effect.port.port, effect.conditions);
-				return;
-			case "switch/stp": {
-				const bridge = effect.on ? { address: switchAddress(effect.switch) } : null;
-				fabric.setTree(switchOf(effect.switch).slot, bridge);
-				return;
-			}
-			case "switch/priority":
-				fabric.setPriority(switchOf(effect.switch).slot, effect.priority);
-				return;
-			case "port/cost":
-				fabric.setCost(switchOf(effect.port.switch).slot, effect.port.port, effect.cost);
-				return;
 			case "pty/open": {
 				const s = sessions.get(effect.session);
 				if (!s || s.tty === "console" || s.state !== "closed") return;
@@ -771,7 +619,8 @@ export function createEngine(deps: EngineDeps): Engine {
 			return new Promise<ExecOutcome>((resolve, reject) => {
 				const s = sessions.get(session);
 				const refused = refusal(s, session);
-				if (!s || refused) {
+				const vm = s && readyVm(s.machine);
+				if (!s || !vm || refused) {
 					reject(refused);
 					return;
 				}
@@ -781,20 +630,15 @@ export function createEngine(deps: EngineDeps): Engine {
 				}
 
 				const startedAt = now();
-				/** Set when the line is typed. */
-				let mark: LineMark | null = null;
-
 				const over = () => {
 					signal.removeEventListener("abort", aborted);
-					mark?.end();
+					mark.end();
 					if (s.injection === injection) s.injection = null;
 				};
 				const injection: Injection = {
 					finish(exitCode) {
-						const typed = mark;
-						if (!typed) return;
 						over();
-						const { text: output, truncated } = typed.output();
+						const { text: output, truncated } = mark.output();
 						const ms = Math.round(now() - startedAt);
 						resolve({ exitCode, output, truncated, lastLine: lastLineOf(output), ms });
 					},
@@ -803,28 +647,17 @@ export function createEngine(deps: EngineDeps): Engine {
 						reject(reason);
 					},
 				};
-				function aborted() {
-					const vm = s && readyVm(s.machine);
+				const aborted = () => {
+					const ready = readyVm(s.machine);
 					// Ctrl-C in the person's terminal is Ctrl-C in the machine's. An agent that gives up leaves what it started.
-					if (s && vm && mark && source === "cli") send(s, vm, "\x03");
+					if (ready && source === "cli") send(s, ready, "\x03");
 					injection.fail(signal.reason);
-				}
-				const type = () => {
-					s.injection = null;
-					const vm = readyVm(s.machine);
-					const changed = refusal(s, session);
-					if (!vm || changed) {
-						injection.fail(changed);
-						return;
-					}
-					s.injection = injection;
-					mark = s.screen.beginMark(source === "agent" ? "agent" : "bar", line);
-					send(s, vm, `${line}\r`);
 				};
 
 				signal.addEventListener("abort", aborted, { once: true });
 				s.injection = injection;
-				type();
+				const mark = s.screen.beginMark(source === "agent" ? "agent" : "bar", line);
+				send(s, vm, `${line}\r`);
 			});
 		},
 	};
@@ -870,24 +703,7 @@ export function createEngine(deps: EngineDeps): Engine {
 		files,
 		screens,
 		capture,
-		reads: {
-			macTable(of) {
-				const entry = switches.get(of);
-				return entry ? fabric.macTable(entry.slot, now()) : [];
-			},
-			counters({ switch: of, port }) {
-				const entry = switches.get(of);
-				return entry && fabric.counters(entry.slot, port);
-			},
-			carried({ switch: of, port }) {
-				const entry = switches.get(of);
-				return entry && fabric.carried(entry.slot, port);
-			},
-			totals(of) {
-				const entry = switches.get(of);
-				return entry ? fabric.totals(entry.slot) : NOTHING_CARRIED;
-			},
-		},
+		reads: switchboard.reads,
 		shareSsh(machine, port) {
 			const vm = readyVm(machine);
 			if (!vm) return false;
@@ -901,8 +717,7 @@ export function createEngine(deps: EngineDeps): Engine {
 		dispose() {
 			clock?.stop();
 			clock = null;
-			pump.stop();
-			for (const name of switches.keys()) dropSwitch(name);
+			switchboard.dispose();
 			for (const job of jobs.values()) job.drop();
 			for (const [machine, entry] of vms) {
 				endWrites(entry, `${machine} stopped`);

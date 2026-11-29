@@ -10,7 +10,7 @@
 //     A machine without one has the boot lease in its place until it is set up.
 
 import type { Kernel, NetDevice } from "unkernel";
-import { arpAddrs, ipAddrs, isDhcpRequest, isGroupMac, macStr, parseMac } from "../net/index.ts";
+import { arpAddrs, ETH_DST, ipAddrs, isDhcpRequest, isGroupMac, macEquals, parseMac } from "../net/index.ts";
 
 /** As much of a gateway as tells which frames are its own. */
 export interface Gateway extends NetDevice {
@@ -33,7 +33,7 @@ export interface LabNicOptions {
  * subnet through another machine by sending to that machine's MAC.
  */
 export function isForGateway(f: Uint8Array, gateway: Gateway): boolean {
-	if (!isGroupMac(f)) return macStr(f) === macStr(gateway.gwMac);
+	if (!isGroupMac(f)) return macEquals(f, ETH_DST, gateway.gwMac);
 	const asked = arpAddrs(f)?.tpa ?? ipAddrs(f)?.dst;
 	return isDhcpRequest(f) || (asked !== undefined && (asked & gateway.mask) >>> 0 === gateway.net);
 }

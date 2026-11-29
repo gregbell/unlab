@@ -2,9 +2,10 @@ import { describe, expect, test, vi } from "vitest";
 import { testClock } from "../../test/support/clock.ts";
 import { arpRequest } from "../../test/support/frames.ts";
 import type { PortNo } from "../model/index.ts";
-import { Fabric, STORM_QUIET_MS, type TapEvent } from "./fabric.ts";
+import { Fabric, type TapEvent } from "./fabric.ts";
 import { createPump } from "./pump.ts";
 import { HELLO_MS } from "./rstp.ts";
+import { STORM_QUIET_MS } from "./storm.ts";
 
 /** Three switches in a loop, a to b to c to a, each with a machine on port 1, and the loop's last cable cut or not. */
 function looped(tick = 0, closed = true) {
