@@ -1,0 +1,17 @@
+# The cluster of three-node-cluster.md, one command-bar line at a time.
+# An exec line waits until every machine is ready, as an agent waits on ls.
+spawn 1 lab --name server --mem 1536 --cpus 2 --extra-disk 4 --nics 2 --addr none,10.88.0.11/24
+spawn 1 lab --name agent1 --mem 384 --cpus 2 --extra-disk 4 --nics 2 --addr none,10.88.0.12/24
+spawn 1 lab --name agent2 --mem 384 --cpus 2 --extra-disk 4 --nics 2 --addr none,10.88.0.13/24
+exec all -- sudo mkfs.ext4 -q /dev/wdc && sudo mkdir -p /var/lib/rancher && sudo mount /dev/wdc /var/lib/rancher
+exec all -- sudo curl -sSfL -o /usr/local/bin/k3s https://github.com/k3s-io/k3s/releases/download/v1.37.2%2Bk3s1/k3s-arm64 && sudo chmod +x /usr/local/bin/k3s
+exec server -- sudo env IPTABLES_MODE=nft nohup k3s server --node-ip 10.88.0.11 --flannel-iface eth1 --token three-nodes --disable-network-policy --disable=traefik,servicelb,metrics-server,local-storage,gateway-api-crd > k3s.log 2>&1 &
+exec server -- timeout 900 sh -c 'until sudo k3s kubectl wait --for=condition=Ready node/server --timeout=30s; do sleep 5; done'
+exec agent1 -- sudo env IPTABLES_MODE=nft nohup k3s agent --server https://10.88.0.11:6443 --token three-nodes --node-ip 10.88.0.12 --flannel-iface eth1 > k3s.log 2>&1 &
+exec agent2 -- sudo env IPTABLES_MODE=nft nohup k3s agent --server https://10.88.0.11:6443 --token three-nodes --node-ip 10.88.0.13 --flannel-iface eth1 > k3s.log 2>&1 &
+exec server -- timeout 900 sh -c 'until sudo k3s kubectl wait --for=condition=Ready node/server node/agent1 node/agent2 --timeout=30s && sudo k3s kubectl get serviceaccount default; do sleep 5; done'
+exec server -- sudo k3s kubectl run web1 --image=busybox:1.37 --labels=app=web --overrides='{"spec":{"nodeName":"agent1"}}' --command -- httpd -f -p 8080 -h /etc
+exec server -- sudo k3s kubectl run web2 --image=busybox:1.37 --labels=app=web --overrides='{"spec":{"nodeName":"agent2"}}' --command -- httpd -f -p 8080 -h /etc
+exec server -- sudo k3s kubectl create service clusterip web --tcp=80:8080
+exec server -- sudo k3s kubectl run client --image=busybox:1.37 --overrides='{"spec":{"nodeName":"server"}}' --command -- sleep 86400
+exec server -- sudo k3s kubectl wait --for=condition=Ready pod/web1 pod/web2 pod/client --timeout=600s
