@@ -119,6 +119,7 @@ export class WindowManager implements ReactiveController {
 	/** Gives the lab's keyboard to the session, as a press in its terminal does. */
 	readonly #focus: (session: SessionId) => void;
 	readonly #layout = loadLayout(LAYOUT, firstDesktop);
+	readonly #restoring = new WeakSet<Win>();
 	#utilities: Utility[] = [];
 	/** The window that has focus. */
 	active = "";
@@ -142,6 +143,13 @@ export class WindowManager implements ReactiveController {
 	hostConnected(): void {
 		if (this.#clean.signal.aborted) this.#clean = new AbortController();
 		alignWithLab(this.#layout, this.#lab);
+		this.#layout.items = this.#layout.items.filter((w) => {
+			const ref = w.kind === "console" ? parseSessionId(w.session) : null;
+			if (!ref?.shell || this.#lab.sessions[ref.session]) return true;
+			if (w.state === "closed") return false;
+			this.#restoring.add(w);
+			return true;
+		});
 		if (!this.#layout.items.some((w) => w.kind === "topology")) {
 			this.#layout.items.push(item({ kind: "topology" }, startupBoxes().topology, 1));
 		}
@@ -185,6 +193,16 @@ export class WindowManager implements ReactiveController {
 	/** The lab's own windows, which a reload keeps. */
 	get items(): readonly Item[] {
 		return this.#layout.items;
+	}
+
+	restoring(w: Win): boolean {
+		return this.#restoring.has(w);
+	}
+
+	bindSession(w: Extract<Item, { kind: "console" }>, session: SessionId): void {
+		w.session = session;
+		this.#restoring.delete(w);
+		this.changed();
 	}
 
 	get #front() {
@@ -260,7 +278,7 @@ export class WindowManager implements ReactiveController {
 		if (this.#front?.id !== w.id) w.z = 1 + Math.max(0, ...this.windows.map((i) => i.z));
 		this.active = w.id;
 		this.typing = terminal && w.kind === "console" ? w.id : null;
-		const ref = terminal && w.kind === "console" ? parseSessionId(w.session) : null;
+		const ref = terminal && w.kind === "console" && !this.restoring(w) ? parseSessionId(w.session) : null;
 		const lab = this.#lab;
 		if (
 			ref &&
@@ -351,7 +369,7 @@ export class WindowManager implements ReactiveController {
 			w.kind === "exercise"
 		)
 			this.dismiss(w.kind);
-		else if (w.kind === "console" || w.kind === "rack" || w.kind === "topology") {
+		else if ((w.kind === "console" && !this.restoring(w)) || w.kind === "rack" || w.kind === "topology") {
 			w.state = "closed";
 			w.resumeMax = false;
 		} else this.#layout.items = this.#layout.items.filter((i) => i.id !== w.id);
@@ -400,7 +418,7 @@ export class WindowManager implements ReactiveController {
 	}
 
 	showSession(session: SessionId, keyboard = true, box?: Box): Win {
-		let w = this.#layout.items.find((w) => w.kind === "console" && w.session === session);
+		let w = this.#layout.items.find((w) => w.kind === "console" && !this.restoring(w) && w.session === session);
 		if (!w) {
 			w = item({ kind: "console", session }, box ?? this.#nextBox(600, 328), 0);
 			this.#layout.items.push(w);

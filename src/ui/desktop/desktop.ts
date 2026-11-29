@@ -211,7 +211,7 @@ class Desktop extends UnlabElement {
 		const windows = this.#windows.items.filter(
 			(w) =>
 				w.kind === "console" &&
-				w.state !== "closed" &&
+				this.#windows.restoring(w) &&
 				parseSessionId(w.session)?.machine === machine &&
 				parseSessionId(w.session)?.shell,
 		);
@@ -229,8 +229,7 @@ class Desktop extends UnlabElement {
 				if (w.kind !== "console" || !this.#windows.items.includes(w) || w.state === "closed") continue;
 				const session = shellOpened(await this.#run(`sh ${machine}`));
 				if (!session) return;
-				w.session = session;
-				this.#windows.changed();
+				this.#windows.bindSession(w, session);
 			}
 		} catch (error) {
 			if (!signal.aborted) this.#tell(error instanceof Error ? error.message : String(error));
@@ -398,7 +397,7 @@ class Desktop extends UnlabElement {
 					ref = parseSessionId(w.session),
 					m = ref && lab.machines[ref.machine];
 				const shown = visible(w);
-				return ref && lab.sessions[ref.session]
+				return ref && !this.#windows.restoring(w) && lab.sessions[ref.session]
 					? html`<unlab-terminal .session=${ref.session} .visible=${shown || this.#windows.flies(w)} .focused=${m?.life.phase === "ready" && shown && this.#windows.typing === w.id && lab.keyboard.kind !== "bar"}></unlab-terminal>`
 					: html`<p class="dt-pending">${m?.life.phase ?? "Opening terminal"}</p>`;
 			}
