@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, test, vi } from "vitest";
-import { port0 } from "../../test/support/ports.ts";
-import { labEvent, labIntents } from "./lab-arbitrary.ts";
-import { addressText } from "./selectors.ts";
 import {
 	address,
 	emptyLab,
@@ -19,7 +16,10 @@ import {
 	switchNamed,
 	WIDE,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { labEvent, labIntents } from "./lab-arbitrary.ts";
+import { addressText } from "./selectors.ts";
 import { DEFAULT_SWITCH, MAX_CPUS, MAX_MEM_MIB } from "./types.ts";
 import { initialState } from "./update.ts";
 import { restoreWorkspace, saveWorkspace, workspaceSaver } from "./workspace.ts";

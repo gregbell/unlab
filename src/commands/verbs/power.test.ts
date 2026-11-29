@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { port0 } from "../../../test/support/ports.ts";
-import { storeLab } from "../testing/store.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 

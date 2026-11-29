@@ -1,8 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { port0 } from "../../test/support/ports.ts";
-import { planRestore } from "./checkpoints.ts";
-import { planBoot } from "./machines.ts";
-import { planSwitch, portLabel } from "./switches.ts";
 import {
 	bootEvent,
 	checkpoint,
@@ -24,7 +20,11 @@ import {
 	switchNamed,
 	WIDE,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { planRestore } from "./checkpoints.ts";
+import { planBoot } from "./machines.ts";
+import { planSwitch, portLabel } from "./switches.ts";
 import { portsOf } from "./topology.ts";
 import type {
 	CommandEvent,

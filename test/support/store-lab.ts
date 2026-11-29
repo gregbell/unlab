@@ -1,4 +1,17 @@
 import {
+	type CommandDeps,
+	createRegistry,
+	type ExecOutcome,
+	type ExecPort,
+	type FilePort,
+	isLineError,
+	type LineError,
+	type ParsedLine,
+	parseLine,
+	VERBS,
+} from "../../src/commands/index.ts";
+import { IMAGES, NO_EXEC, NO_FILES } from "../../src/commands/testing/lab.ts";
+import {
 	type CableCounters,
 	type CommandEvent,
 	createStore,
@@ -11,22 +24,19 @@ import {
 	type SessionId,
 	type SwitchName,
 	type SwitchTotals,
-} from "../../model/index.ts";
-import type { CapturedFrame } from "../../net/index.ts";
-import type { CommandDeps, ExecOutcome, ExecPort, FilePort, ParsedLine } from "../define.ts";
-import { createRegistry, parseLine } from "../index.ts";
-import { isLineError, type LineError } from "../types.ts";
-import { VERBS } from "../verbs/index.ts";
-import { IMAGES, NO_EXEC, NO_FILES } from "./lab.ts";
+} from "../../src/model/index.ts";
+import type { CapturedFrame } from "../../src/net/index.ts";
 
 /**
- * The real store with every verb registered. The runtime is a recording
- * stand-in that answers `vm/stop` with `vm/stopped`, so removals finish.
+ * The real store with every verb registered, for the tests of the commands,
+ * the agent and the CLI link. The runtime is a recording stand-in that
+ * answers `vm/stop` with `vm/stopped`, so removals finish, until it is held.
  */
 export function storeLab(exec: ExecPort = NO_EXEC, files: FilePort = NO_FILES) {
 	const effects: Effect[] = [];
 	const events: CommandEvent[] = [];
 	let clock = 0;
+	let held = false;
 	/** What each cable has carried, by a port that it is in: `counted.set("switch0:3", …)`. */
 	const counted = new Map<string, CableCounters>();
 	/** What each switch has learned, and its counters, by its name. */
@@ -37,7 +47,7 @@ export function storeLab(exec: ExecPort = NO_EXEC, files: FilePort = NO_FILES) {
 	const downloads: { readonly name: string; readonly type: string; readonly bytes: Uint8Array }[] = [];
 	const store = createStore(initialState(IMAGES, { width: 1300, height: 500 }), (effect) => {
 		effects.push(effect);
-		if (effect.type === "vm/stop") {
+		if (effect.type === "vm/stop" && !held) {
 			const { machine, attempt } = effect;
 			store.dispatchRuntime({ type: "vm/stopped", machine, attempt, clean: true, at: clock });
 		}
@@ -87,6 +97,10 @@ export function storeLab(exec: ExecPort = NO_EXEC, files: FilePort = NO_FILES) {
 		captured,
 		downloads,
 		signal,
+		/** From now on, a worker that is told to stop has not. */
+		hold() {
+			held = true;
+		},
 		advance(ms: number) {
 			clock += ms;
 		},

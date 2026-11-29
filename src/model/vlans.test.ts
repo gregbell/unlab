@@ -1,6 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { port0 } from "../../test/support/ports.ts";
-import { isCablePlanError, planCable } from "./cables.ts";
 import {
 	effectsOf,
 	hasFailed,
@@ -14,7 +12,9 @@ import {
 	switchNamed,
 	WIDE,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { isCablePlanError, planCable } from "./cables.ts";
 import {
 	type CommandEvent,
 	DEFAULT_PORT_VLAN,

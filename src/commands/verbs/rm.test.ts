@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import type { ParsedLine } from "../index.ts";
-import { storeLab } from "../testing/store.ts";
 import { yesTo } from "../testing/verbs.ts";
 
 function danger(line: ParsedLine) {

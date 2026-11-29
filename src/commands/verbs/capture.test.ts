@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import { completeLine } from "../index.ts";
-import { storeLab } from "../testing/store.ts";
 
 /** node2 on switch0 and lan, and node1's cable, which is cut, in lan. */
 async function several() {

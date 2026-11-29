@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { agentCall, emptyLab, isReady, labWith, remove, spawnEvent } from "../../test/support/model.ts";
 import { createStore, type Store } from "./store.ts";
-import { agentCall, emptyLab, isReady, labWith, remove, spawnEvent } from "./testkit.ts";
 import type { Effect, LabState } from "./types.ts";
 
 const noEffects = (): void => {};

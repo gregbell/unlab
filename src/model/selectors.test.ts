@@ -1,15 +1,5 @@
 import { describe, expect, test } from "vitest";
 import {
-	machineLink,
-	selectAgentIndicator,
-	selectBarHistory,
-	selectCliSegment,
-	selectNames,
-	selectPorts,
-	selectRecent,
-	selectSubnets,
-} from "./selectors.ts";
-import {
 	agentCall,
 	emptyLab,
 	hasFailed,
@@ -25,7 +15,17 @@ import {
 	spawnEvent,
 	switchNamed,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import {
+	machineLink,
+	selectAgentIndicator,
+	selectBarHistory,
+	selectCliSegment,
+	selectNames,
+	selectPorts,
+	selectRecent,
+	selectSubnets,
+} from "./selectors.ts";
 import { AGENT_IDLE_MS, type LabEvent, type LabState, type MachineName, type SwitchName } from "./types.ts";
 
 const tick = (now: number): LabEvent => ({ type: "tick", now });

@@ -1,25 +1,40 @@
 // Machines on switches, each in its own thread, for tests on real kernels in Node.
 
-import { Worker } from "node:worker_threads";
-import type {
-	BridgePriority,
-	CableCounters,
-	ConditionValues,
-	PathCost,
-	PortNo,
-	PortVlan,
-	Tree,
+import { randomBytes } from "node:crypto";
+import {
+	type BootConfig,
+	type BridgePriority,
+	type CableCounters,
+	type ConditionValues,
+	DEFAULT_SWITCH,
+	type HostEntry,
+	type MachineName,
+	nicMac,
+	type PathCost,
+	type PortNo,
+	type PortVlan,
+	type Tree,
 } from "../../src/model/index.ts";
-import { address } from "../../src/model/testkit.ts";
-import { addressStr, defaultAddress, ip4str, macStr, NICS, type NicNo, nodeMac } from "../../src/net/index.ts";
+import {
+	addressStr,
+	defaultAddress,
+	defaultName,
+	ip4str,
+	macStr,
+	NICS,
+	type NicNo,
+	nodeMac,
+} from "../../src/net/index.ts";
 import { nodeClock } from "../../src/runtime/clock.ts";
 import { Fabric, type MacEntry, type TapEvent } from "../../src/runtime/fabric.ts";
 import type { LinkTarget } from "../../src/runtime/machine-link.ts";
 import { createPump } from "../../src/runtime/pump.ts";
 import type { StormReading } from "../../src/runtime/storm.ts";
+import { DEFAULT_TTY_SIZE } from "../../src/runtime/vm.ts";
 import { conditions, seededStreams } from "../support/conditions.ts";
-import { imagePath } from "../support/images.ts";
-import type { ExecDone, FromMachine, MachineData, ToMachine } from "./vm-worker.ts";
+import { address, gib, named } from "../support/model.ts";
+import { imageBytes, type NodeVms, nodeVms } from "./node-vms.ts";
+import type { ExecDone } from "./vm-worker.ts";
 
 export interface MachineSetup {
 	readonly n: number;
@@ -174,38 +189,20 @@ export async function bootLab(setups: readonly MachineSetup[], wiring: Wiring = 
 		fabric.cable({ slot: a, port: portA }, { slot: b, port: portB });
 		if (cut) fabric.setLink(a, portA, false);
 	}
-	const workers: Worker[] = [];
+	const vms = nodeVms((machine) => setups.some((setup) => nameOf(setup) === machine && setup.gateway === true));
 	const stop = async () => {
 		pump.stop();
 		clock.stop();
-		await Promise.all(workers.map((worker) => worker.terminate()));
+		await vms.stop();
 	};
-	const addressesOf = ({ n, ports, addr }: MachineSetup) =>
-		(addr ?? ports.map((_, nic) => (nic === 0 ? addressStr(defaultAddress(n)) : null))).map((text) =>
-			text === null ? null : address(text),
-		);
-	const nameOf = ({ n, name = `node${n}` }: MachineSetup) => name;
 	const hosts = setups.flatMap((setup) => {
 		const first = addressesOf(setup).find((a) => a !== null);
 		return first ? [{ ip: ip4str(first.ip), name: nameOf(setup) }] : [];
 	});
 
 	const boot = (setup: MachineSetup): Promise<TestMachine> => {
-		const data: MachineData = {
-			n: setup.n,
-			name: nameOf(setup),
-			namedPrompt: setup.name !== undefined,
-			addresses: addressesOf(setup),
-			macs: NICS.slice(0, setup.ports.length).map((nic) => macStr(nodeMac(setup.n, nic))),
-			distro: imagePath(setup.distro ?? "alpine"),
-			hosts,
-			gateway: setup.gateway ?? false,
-			memoryMiB: setup.memoryMiB,
-			cpus: setup.cpus,
-			diskGiB: setup.diskGiB,
-		};
 		const slot = setup.on ?? 0;
-		const machine = startMachine(data, workers, (nic, frame) => {
+		const machine = startMachine(vms, bootOf(setup, hosts), (nic, frame) => {
 			const port = setup.ports[nic];
 			if (port) pump.receive(slot, port, frame);
 		});
@@ -225,76 +222,89 @@ export async function bootLab(setups: readonly MachineSetup[], wiring: Wiring = 
 	}
 }
 
-/** A machine's kernel in its own thread, which no switch has yet: what it sends goes to `frames`. Its worker joins `workers`. */
-export function startMachine(
-	data: MachineData,
-	workers: Worker[],
+const addressesOf = ({ n, ports, addr }: MachineSetup) =>
+	(addr ?? ports.map((_, nic) => (nic === 0 ? addressStr(defaultAddress(n)) : null))).map((text) =>
+		text === null ? null : address(text),
+	);
+
+const nameOf = ({ n, name }: MachineSetup): MachineName => (name === undefined ? defaultName(n) : named(name));
+
+/** What the model would boot the machine with. */
+function bootOf(setup: MachineSetup, hosts: readonly HostEntry[]): BootConfig {
+	const n = setup.n;
+	return {
+		identity: { n, name: nameOf(setup), mac: macStr(nodeMac(n)) },
+		spec: {
+			image: setup.distro ?? "alpine",
+			memMiB: setup.memoryMiB ?? 256,
+			cpus: setup.cpus,
+			disks: { root: "4", extra: setup.diskGiB ? [gib(setup.diskGiB)] : [] },
+			gateway: setup.gateway !== undefined && setup.gateway !== false,
+			nics: addressesOf(setup).map((address) => ({ net: DEFAULT_SWITCH, address })),
+		},
+		set: 0,
+		hosts,
+	};
+}
+
+/** A machine started as the page starts one, which no switch has yet: what it sends goes to `frames`. */
+function startMachine(
+	vms: NodeVms,
+	config: BootConfig,
 	frames: (nic: NicNo, frame: Uint8Array) => void,
 ): { readonly deliver: TestMachine["deliver"]; readonly ready: Promise<TestMachine> } {
-	const worker = new Worker(new URL("./vm-worker.ts", import.meta.url), { workerData: data });
-	workers.push(worker);
-	const post = (message: ToMachine, transfer: ArrayBuffer[] = []) => worker.postMessage(message, transfer);
-	const deliver = (nic: NicNo, frame: Uint8Array) => {
-		// The switch shares a flooded frame with every port.
-		const copy = new Uint8Array(frame);
-		post({ type: "frame", nic, frame: copy }, [copy.buffer]);
-	};
-	const startedAt = performance.now();
-	const pending = new Map<number, (result: ExecDone) => void>();
+	const { name } = config.identity;
 	const lost: string[] = [];
+	const decoder = new TextDecoder();
 	let printed = "";
-	const booted = new Promise<void>((resolve, reject) => {
-		worker.on("error", reject);
-		worker.on("message", (m: FromMachine) => {
-			switch (m.type) {
-				case "ready":
-					resolve();
-					return;
-				case "failed":
-					reject(new Error(`${data.name}: ${m.reason}`));
-					return;
-				case "lost":
-					lost.push(m.reason);
-					return;
-				case "console":
-					printed += m.text;
-					return;
-				case "ran":
-					pending.get(m.id)?.(m.result);
-					pending.delete(m.id);
-					return;
-				case "frame":
-					frames(m.nic, m.frame);
-					return;
-			}
-		});
-	});
-	const ready = booted.then((): TestMachine => {
-		const bootMs = performance.now() - startedAt;
-		let calls = 0;
-		const exec = (cmd: string) =>
-			new Promise<ExecDone>((resolve) => {
-				const id = ++calls;
-				pending.set(id, resolve);
-				post({ type: "exec", id, cmd });
-			});
+	const booted = Promise.withResolvers<number>();
+	const vm = vms.startVm(
+		{
+			machine: name,
+			attempt: 1,
+			config,
+			...DEFAULT_TTY_SIZE,
+			image: imageBytes(config.spec.image),
+			released: Promise.resolve(),
+			promptToken: randomBytes(8).toString("hex"),
+		},
+		{
+			stage() {},
+			ready: (_, bootMs) => booted.resolve(bootMs),
+			failed: (_, reason) => booted.reject(new Error(`${name}: ${reason}`)),
+			halted() {},
+			nicLost: (_, __, reason) => lost.push(reason),
+			copied() {},
+			wrote() {},
+			frame: (_, nic, frame) => frames(nic, frame),
+			consoleBytes(_, bytes) {
+				printed += decoder.decode(bytes, { stream: true });
+			},
+			ptyOpened() {},
+			ptyBytes() {},
+			ptyExited() {},
+		},
+	);
+	const deliver = (nic: NicNo, frame: Uint8Array) => vm.deliver(nic, frame);
+	const ready = booted.promise.then((bootMs): TestMachine => {
+		const exec = (cmd: string) => vms.exec(name, cmd);
 		return {
-			name: data.name,
+			name,
 			bootMs,
-			macs: data.macs,
+			macs: config.spec.nics.map((_, nic) => nicMac(config.identity.n, nic as NicNo)),
 			exec,
 			async run(cmd) {
 				const done = await exec(cmd);
 				if (done.exitCode !== 0) {
-					throw new Error(`${data.name}: ${cmd}: exit ${done.exitCode}\n${done.stdout}${done.stderr}`);
+					throw new Error(`${name}: ${cmd}: exit ${done.exitCode}\n${done.stdout}${done.stderr}`);
 				}
 				return done.stdout;
 			},
-			type: (data) => post({ type: "input", data }),
+			type: (data) => vm.write("console", data),
 			// biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences start with one.
 			console: () => printed.replace(/\x1b(?:\][^\x07]*\x07|\[[\d;?]*[a-zA-Z])/g, ""),
 			lost,
-			link: (target) => post({ type: "link", target }),
+			link: (target) => vm.link(target),
 			deliver,
 		};
 	});
