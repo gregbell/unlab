@@ -409,6 +409,7 @@ class Desktop extends UnlabElement {
 		return html`<header class="dt-panel"><div class="dt-launcher"><button class="dt-logo" aria-label="Lab menu" aria-haspopup="menu" aria-expanded=${menus.launcherOpen} @click=${() => menus.openLauncher(menus.launcherOpen ? null : "main")} title="unLAB menu">${launcherMark}</button>${menus.launcherView()}</div><unlab-command-bar idle-placeholder="Command palette"></unlab-command-bar><unlab-status-bar></unlab-status-bar></header>
 		<main class="dt-work" tabindex="-1" @contextmenu=${menus.openContext} aria-label="Lab desktop" data-docked=${windows.minimized.length > 0} data-animating=${windows.animating}>${windows.frames((w) => this.#content(w))}</main>
 		${windows.dock()}${menus.contextView()}
+		${windows.unsaved ? html`<div class="dt-unsaved" role="alert"><span>Notes and window changes are not saved. Keep this tab open. Copy or shorten large notes, then retry.</span><button class="button" @click=${() => windows.save()}>Retry save</button></div>` : nothing}
 		${this.#notice ? html`<div class="dt-toast" role="status">${this.#notice}</div>` : nothing}`;
 	}
 }

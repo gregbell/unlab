@@ -849,6 +849,25 @@
 		margin: 14px;
 		color: var(--text-2);
 	}
+	.dt-unsaved {
+		position: absolute;
+		z-index: 5;
+		bottom: calc(var(--dt-bottom) + var(--panel-gap));
+		left: 50%;
+		transform: translateX(-50%);
+		width: min(680px, calc(100% - 24px));
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 12px;
+		border: 1px solid var(--text-2);
+		border-radius: var(--dt-radius);
+		background: var(--base);
+		box-shadow: var(--dt-raised-shadow);
+	}
+	.dt-unsaved .button {
+		flex: none;
+	}
 	.dt-toast {
 		position: absolute;
 		z-index: 3;

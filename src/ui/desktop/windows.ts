@@ -25,6 +25,10 @@ import {
 	startupBoxes,
 } from "./layout.ts";
 
+function storageUnavailable(error: unknown): boolean {
+	return error instanceof DOMException && (error.name === "QuotaExceededError" || error.name === "SecurityError");
+}
+
 const LAYOUT = "unlab.desktop.layout.v1";
 const utilityTitles = {
 	welcome: "Welcome to unLAB",
@@ -121,6 +125,7 @@ export class WindowManager implements ReactiveController {
 	readonly #layout = loadLayout(LAYOUT, firstDesktop);
 	readonly #restoring = new WeakSet<Win>();
 	#utilities: Utility[] = [];
+	#unsaved = false;
 	/** The window that has focus. */
 	active = "";
 	/** The terminal window that takes typing. */
@@ -168,6 +173,7 @@ export class WindowManager implements ReactiveController {
 		);
 		window.addEventListener("resize", () => this.#host.requestUpdate(), opts);
 		window.addEventListener("pagehide", () => this.save(), opts);
+		if (this.#unsaved) window.addEventListener("beforeunload", this.#beforeUnload, opts);
 	}
 
 	hostDisconnected(): void {
@@ -216,7 +222,12 @@ export class WindowManager implements ReactiveController {
 
 	/** Whether the lab has a desktop of its own saved. */
 	get saved(): boolean {
-		return localStorage.getItem(LAYOUT) !== null;
+		try {
+			return localStorage.getItem(LAYOUT) !== null;
+		} catch (error) {
+			if (!storageUnavailable(error)) throw error;
+			return false;
+		}
 	}
 
 	/** Some window is flying to or from the dock. */
@@ -251,8 +262,31 @@ export class WindowManager implements ReactiveController {
 		this.changed();
 	}
 
+	get unsaved(): boolean {
+		return this.#unsaved;
+	}
+
+	readonly #beforeUnload = (event: BeforeUnloadEvent): void => {
+		if (!this.#unsaved) return;
+		event.preventDefault();
+		event.returnValue = "";
+	};
+
 	save(): void {
-		localStorage.setItem(LAYOUT, JSON.stringify(this.#layout));
+		const snapshot = JSON.stringify(this.#layout);
+		let unsaved = false;
+		try {
+			localStorage.setItem(LAYOUT, snapshot);
+		} catch (error) {
+			if (!storageUnavailable(error)) throw error;
+			unsaved = true;
+		}
+		if (unsaved !== this.#unsaved) {
+			this.#unsaved = unsaved;
+			if (unsaved) window.addEventListener("beforeunload", this.#beforeUnload, { signal: this.#clean.signal });
+			else window.removeEventListener("beforeunload", this.#beforeUnload);
+			this.#host.requestUpdate();
+		}
 	}
 
 	changed(): void {
