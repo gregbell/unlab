@@ -265,14 +265,17 @@ removed cables.
 
 ## Cable conditions
 
-A cable can delay frames, lose some of them, or limit their size or speed. A
-frame is the unit of data a switch receives on a port. Conditions act in both
-directions on the selected cable. They survive cutting, moving the cable, or
-rebooting its machine. Other cables keep their own settings.
+Cable conditions make a cable behave badly: delay or drop frames, reorder them,
+limit the rate, or shrink the MTU to see what breaks when a packet will not fit.
+A frame is the unit of data a switch receives on a port.
 
-To check a cable, open its switch in **Rack manager**. When a cable has a
-condition, **Switch details** shows a **Conditions** column with the settings
-and traffic counts. Set or clear conditions with the command below.
+Conditions act in both directions on that cable alone, and they survive cutting
+the cable, moving it, or rebooting its machine. Other cables keep their own
+settings.
+
+To inspect active conditions and drop counts, open the switch in **Rack
+manager**. **Switch details** adds a **Conditions** column when any of its
+cables has them. Set or clear conditions with the command below.
 
 ### `link`: Cut, reconnect, or change cables
 
@@ -363,18 +366,19 @@ The counts change as you add switches and cables.
 
 ## Loops and storms
 
-A loop gives frames a path back to a switch they have already crossed. A
-broadcast frame can keep going around the loop, creating a storm. A switch
-receiving looped frames shows `storming` in **Rack manager**. Select that switch
-and read **Storm** for the rate of returning frames and the number dropped. The
-[wiring report](#topology-list-the-wiring) gives the same figures. The capture
-records when the storm starts and ends.
+Join two switches with two cables and you have a loop. A broadcast frame can
+then pass from switch to switch indefinitely, causing a broadcast storm.
 
-The lab limits looped traffic in each direction of a cable to 1,000 frames a
-second, with room for 64 waiting frames. To end a storm, cut enough cables to
-break every active loop, or enable
+When that happens, affected switches show `storming` in **Rack manager**. Select
+one to read **Storm** for the rate of looped frames and the number dropped, or
+run [`topology`](#topology-list-the-wiring) for the same numbers. Packet capture
+also records when the storm starts and ends.
+
+To keep a storm from growing without bound, the lab limits looped traffic to
+1,000 frames per second in each direction of a cable, with room for 64 waiting
+frames. To stop a storm, either cut cables until no loop remains, or enable
 [spanning tree](#stp-enable-or-disable-spanning-tree) on the switches in the
-loop.
+loop so they block the redundant path themselves.
 
 ## VLANs and spanning tree
 

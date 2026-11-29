@@ -1,8 +1,8 @@
 # Storage and checkpoints
 
 Files you save on a machine's disk stay in the browser. Add a blank disk when
-you need a separate filesystem. Save a checkpoint before changing files you
-might want back.
+you need a separate filesystem, or save a checkpoint to roll a machine's disks
+back later.
 
 ## Disk sizes
 
@@ -94,14 +94,17 @@ every checkpoint of that machine.
 
 ## Checkpoints
 
-A checkpoint saves all writable disks of one machine under a name. It contains
-the files on those disks, including files on additional disks. Running programs,
-RAM, and the lab's switch and cable settings are outside the checkpoint.
+Save a checkpoint before a risky change, such as a config edit or an upgrade, or
+before an experiment you want to run twice from the same starting point.
 
-In the command bar, [`ls`](machines.md#ls-list-machines) lists the checkpoints
-under each machine with their sizes in MiB. The size measures the saved disk
-blocks. It can be much smaller than the capacity of the disks. Each checkpoint
-needs space for its own copy.
+A checkpoint saves all writable disks on one machine (`/dev/wdb` and any
+additional disks) under a name you choose. Running programs, RAM, and the lab's
+switch and cable settings stay outside it.
+
+Run [`ls`](machines.md#ls-list-machines) in the command bar to see a machine's
+checkpoints and their sizes in MiB. A checkpoint takes space for its saved disk
+blocks, not the disk's full capacity, so it can be much smaller than the disks
+themselves. Each checkpoint needs space for its own copy.
 
 ### `checkpoint`: Save disks
 

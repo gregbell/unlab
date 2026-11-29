@@ -1,26 +1,26 @@
 # Introduction
 
-On <https://unlab.run> you can boot Linux machines in a browser tab and build a
-network with virtual switches and cables.
+<https://unlab.run> puts a rack of Linux machines and Ethernet switches in one
+browser tab. You can cut a cable while a ping is running and watch what happens
+to the traffic.
 
 ## The lab
 
-Open **Rack manager** to [create machines](machines.md#machine-creation),
+Everything lives in one lab. In **Rack manager**, you can
+[create Alpine or Debian machines](machines.md#machine-creation),
 [change their power state](machines.md#power-states), and
-[plug them into switches](networks.md#patching-a-machine-interface). Open
-**Topology** from the lab menu to see which machines share a switch.
+[plug them into switches](networks.md#patching-a-machine-interface).
+**Topology** is the wiring diagram. Open it from the lab menu to see every cable
+and where it goes. Open a machine's terminal to work inside Linux. With a
+[package gateway](networks.md#package-gateway), the machine can download
+packages from its configured repositories through the browser.
 
-You can run Alpine or Debian on a machine. Open its terminal to work on files or
-install software. With a [package gateway](networks.md#package-gateway), a
-machine can download packages from its configured repositories through the
-browser.
+A new lab offers to boot two machines on one switch. When both are ready, each
+has an address and can ping the other. For a bigger network, add switches, cable
+them together, and watch traffic cross from one port to the next.
 
-With the default settings, two machines get addresses on the same switch. You
-can ping one from the other. To carry traffic between two switches, join them
-with a cable.
-
-When you reopen the lab in the same browser profile, you get back your desktop
-layout, your network, and the files you saved on each machine's disk.
+Close the tab and come back later in the same browser profile. Your desktop
+layout, wiring, and saved files are still there.
 
 ## Connections from your computer
 
