@@ -23,7 +23,13 @@ type Content =
 	| { kind: "config"; name: MachineName; machineNumber: number }
 	| { kind: "rack" | "topology" };
 export type Item = Box &
-	Content & { id: string; z: number; resumeMax?: boolean; state: "open" | "mini" | "max" | "closed" };
+	Content & {
+		id: string;
+		z: number;
+		resumeMax?: boolean;
+		side?: "left" | "right";
+		state: "open" | "mini" | "max" | "closed";
+	};
 export interface Layout {
 	items: Item[];
 }
@@ -48,6 +54,7 @@ function validItem(v: unknown): v is Item {
 		typeof v.h !== "number" ||
 		!Number.isFinite(v.h) ||
 		v.h <= 0 ||
+		(v.side !== undefined && v.side !== "left" && v.side !== "right") ||
 		!["open", "mini", "max", "closed"].includes(String(v.state))
 	)
 		return false;

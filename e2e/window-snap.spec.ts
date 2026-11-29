@@ -45,10 +45,13 @@ for (const side of ["left", "right"] as const) {
 		await snap(page, side);
 		await page.setViewportSize({ width: 1050, height: 760 });
 		await expectHalf(page, side);
-		await page.getByRole("button", { name: "Minimize Topology", exact: true }).click();
+		await page.getByRole("button", { name: "Lab menu" }).click();
+		await page.getByRole("menuitem", { name: "New note", exact: true }).click();
+		await page.getByRole("button", { name: "Minimize Note", exact: true }).click();
 		await expectHalf(page, side);
-		await page.getByRole("button", { name: "Restore Topology from dock", exact: true }).click();
+		await page.getByRole("button", { name: "Restore Note from dock", exact: true }).click();
 		await expectHalf(page, side);
+		await page.getByRole("button", { name: "Close Note", exact: true }).click();
 		await rack(page).getByRole("button", { name: "Minimize Rack manager", exact: true }).click();
 		await page.setViewportSize({ width: 390, height: 844 });
 		await page.reload();
@@ -82,7 +85,7 @@ test("dragging and resizing release a side snap without changing free window bou
 	expect(await rack(page).boundingBox()).toEqual(resized);
 	await page.reload();
 	await expect.poll(() => rack(page).boundingBox()).toEqual(resized);
-	await move(page, rack(page).locator('[data-edge="se"]'), -1200, -700);
+	await move(page, rack(page).locator('[data-edge="se"]'), -1200, -1000);
 	await expect
 		.poll(async () => {
 			const box = await rack(page).boundingBox();

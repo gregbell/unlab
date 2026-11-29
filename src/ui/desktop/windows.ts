@@ -63,6 +63,7 @@ type Utility = Box & {
 	z: number;
 	state: Item["state"];
 	resumeMax?: boolean;
+	side?: Item["side"];
 };
 export type Win = Item | Utility;
 
@@ -317,7 +318,12 @@ export class WindowManager implements ReactiveController {
 	}
 
 	#box(w: Win) {
-		return w.state === "max" || (w.resumeMax && this.#flights.has(w.id)) ? { x: 0, y: 0, ...this.area } : this.#fit(w);
+		if (w.state === "max" || (w.resumeMax && this.#flights.has(w.id))) return { x: 0, y: 0, ...this.area };
+		if (w.side) {
+			const a = this.area;
+			return { x: w.side === "left" ? 0 : a.w / 2, y: 0, w: a.w / 2, h: a.h };
+		}
+		return this.#fit(w);
 	}
 
 	raise(w: Win, terminal = false): void {
@@ -539,10 +545,12 @@ export class WindowManager implements ReactiveController {
 		if (d.w.state === "max") {
 			if (Math.abs(dx) + Math.abs(dy) < 5) return;
 			d.w.state = "open";
+			delete d.w.side;
 			d.before = this.#fit({ ...d.w, x: e.clientX - (d.start.x / this.area.w) * d.w.w, y: 0 });
 			d.start = { x: e.clientX, y: e.clientY };
 			dx = dy = 0;
 		}
+		if (dx || dy) delete d.w.side;
 		if (d.dir) Object.assign(d.w, this.#fit(resized(d.before, d.dir, dx, dy)));
 		else {
 			Object.assign(d.w, this.#fit({ ...d.before, x: d.before.x + dx, y: d.before.y + dy }));
@@ -564,7 +572,7 @@ export class WindowManager implements ReactiveController {
 			const w = this.#drag.w,
 				a = this.area;
 			if (this.#snap === "full") w.state = "max";
-			else Object.assign(w, { x: this.#snap === "left" ? 0 : a.w / 2, y: 0, w: a.w / 2, h: a.h });
+			else Object.assign(w, { side: this.#snap, x: this.#snap === "left" ? 0 : a.w / 2, y: 0, w: a.w / 2, h: a.h });
 		}
 		this.#snap = null;
 		this.#drag = null;
