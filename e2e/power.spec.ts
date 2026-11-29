@@ -135,6 +135,8 @@ for (const image of ["alpine", "debian"]) {
 		await page.keyboard.type("echo kept > ~/kept; reboot\n");
 		await expect(terminal(page, "node1", "sh1").locator("unlab-terminal")).toHaveCount(0);
 		await expect.poll(() => consoleText(page, "node1")).toContain("node1 is rebooting. sh1 closed with it.");
+		// The console has the note as the machine starts booting, and the desktop shows that on its next frame.
+		await expect(rail(page, "node1")).toContainText("booting");
 		await status(page, "1 of 1 ready");
 		expect(await heard(page)).toContain("node1 rebooting. sh1 closed with it.");
 		expect(await listed(page)).toEqual(before);
