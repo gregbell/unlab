@@ -487,7 +487,7 @@ function eventFor(column: Column, s: LabState, name: MachineName, attempt: numbe
 		case "cmd/capture":
 			return { type: "cmd/capture", filter: "arp" };
 		case "cmd/logged":
-			return { type: "cmd/logged", line: "ls", source: "bar", at: s.now, outcome: "ok" };
+			return { type: "cmd/logged", line: "ls", source: "bar", at: s.now, outcome: "ok", window: null };
 	}
 }
 

@@ -875,10 +875,11 @@ describe("the command log", () => {
 			source: "agent",
 			at: 200,
 			outcome: "failed",
+			window: null,
 		});
 		expect(s.log).toEqual([
-			{ id: 1, line: "spawn 2 alpine", source: "bar", at: 100, outcome: "ok" },
-			{ id: 2, line: "rm node2", source: "agent", at: 200, outcome: "failed" },
+			{ id: 1, line: "spawn 2 alpine", source: "bar", at: 100, outcome: "ok", window: null },
+			{ id: 2, line: "rm node2", source: "agent", at: 200, outcome: "failed", window: null },
 		]);
 		expect(s.nextLogId).toBe(3);
 	});

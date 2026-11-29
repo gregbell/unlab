@@ -244,7 +244,15 @@ function reduce(state: LabState, event: LabEvent): Step {
 		case "cmd/capture":
 			return step(patch(capture(state, { filter: event.filter }), { view: "lab" }));
 		case "cmd/logged":
-			return step(logged(state, { line: event.line, source: event.source, at: event.at, outcome: event.outcome }));
+			return step(
+				logged(state, {
+					line: event.line,
+					source: event.source,
+					at: event.at,
+					outcome: event.outcome,
+					window: event.window,
+				}),
+			);
 
 		case "ui/view":
 			return step(patch(state, { view: event.view }));

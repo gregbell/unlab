@@ -1,6 +1,6 @@
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { isLineError } from "../../commands/index.ts";
+import { isLineError, type Result, shellOpened } from "../../commands/index.ts";
 import {
 	ACCEPTS,
 	addressText,
@@ -227,22 +227,16 @@ class Desktop extends UnlabElement {
 				}
 			}
 			const command = next.log.at(-1);
-			if (
-				before.log !== next.log &&
-				command &&
-				command.source !== "button" &&
-				command.outcome === "ok" &&
-				/^(focus|sh) /.test(command.line)
-			) {
+			const asked = before.log !== next.log && command?.outcome === "ok" ? command.window : null;
+			if (asked?.kind === "inspector") this.utility("inspector");
+			if (asked?.kind === "terminal" && command?.source !== "button") {
 				const n = selectFocused(next),
 					session = n && next.machines[n]?.activeSession;
 				if (session) {
 					const w = this.showSession(session);
-					if (command.line.split(" ").includes("--max")) this.maximise(w);
+					if (asked.max) this.maximise(w);
 				}
 			}
-			if (before.log !== next.log && command?.outcome === "ok" && /^capture(?: |$)/.test(command.line))
-				this.utility("inspector");
 			if (next.view !== before.view) {
 				if (next.view === "spawn") {
 					this.dismissUtility("welcome");
@@ -347,8 +341,8 @@ class Desktop extends UnlabElement {
 				const m = this.lab.machines[machine];
 				if (!m || m.n !== number || m.life.phase !== "ready" || signal.aborted) return;
 				if (w.kind !== "console" || !this.layout.items.includes(w) || w.state === "closed") continue;
-				const session = `${machine}:sh${m.nextShell}`;
-				if (!(await this.run(`sh ${machine}`))) return;
+				const session = shellOpened(await this.run(`sh ${machine}`));
+				if (!session) return;
 				w.session = session;
 				this.changed();
 			}
@@ -387,13 +381,14 @@ class Desktop extends UnlabElement {
 		}, 4500);
 		this.requestUpdate();
 	}
-	private async run(line: string) {
+	/** Runs the line as a button. A failure says why in a toast and comes back as null. */
+	private async run(line: string): Promise<Result | null> {
 		const r = await this.app.commands.run(line, "button");
 		if (isLineError(r) || r.kind === "failed") {
 			this.tell(isLineError(r) ? r.message : r.error.message);
-			return false;
+			return null;
 		}
-		return true;
+		return r;
 	}
 	private fit(b: Box): Box {
 		const a = this.area,
@@ -550,9 +545,8 @@ class Desktop extends UnlabElement {
 			(id) => !same.some((w) => w.kind === "console" && w.session === id),
 		);
 		if (!session) {
-			const id = `${m.name}:sh${m.nextShell}`;
-			if (!(await this.run(`sh ${name}`))) return;
-			session = this.lab.machines[m.name]?.sessions.find((s) => s === id);
+			const opened = shellOpened(await this.run(`sh ${name}`));
+			session = this.lab.machines[m.name]?.sessions.find((s) => s === opened);
 		}
 		if (session) this.showSession(session);
 	}

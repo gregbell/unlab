@@ -12,6 +12,7 @@ import type {
 	SwitchName,
 	SwitchTotals,
 	ToolName,
+	WindowAsk,
 } from "../model/index.ts";
 import type { CapturedFrame } from "../net/index.ts";
 import type { Approval } from "./approval.ts";
@@ -248,6 +249,8 @@ interface VerbBase<N extends string, G extends Grammar, P> {
 	/** Dispatches the plan, waits until its effect is visible, and reports. */
 	execute(plan: P, ctx: RunContext, deps: CommandDeps): Promise<Result>;
 	readonly tool?: ToolSpec;
+	/** The window the desktop brings to the front once the plan has run. Left out, none. */
+	window?(plan: P): WindowAsk;
 }
 
 export interface SafeVerbDefinition<N extends string, G extends Grammar, P> extends VerbBase<N, G, P> {
@@ -365,10 +368,18 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 	const bind = (deps: CommandDeps): Command<Args, boolean> => {
 		const run = async (args: Args, ctx: RunContext & { readonly approval?: Approval }): Promise<Result> => {
 			const line = format(args);
-			const log = (outcome: "ok" | "failed") =>
-				deps.dispatch({ type: "cmd/logged", line: brief(line).line, source: ctx.source, at: deps.now(), outcome });
-			let result: Result;
 			const p = approved(args, line, ctx.approval, deps.state());
+			const window = (p.ok && def.window?.(p.plan)) || null;
+			const log = (outcome: "ok" | "failed") =>
+				deps.dispatch({
+					type: "cmd/logged",
+					line: brief(line).line,
+					source: ctx.source,
+					at: deps.now(),
+					outcome,
+					window,
+				});
+			let result: Result;
 			if (p.ok) {
 				try {
 					result = await def.execute(p.plan, ctx, deps);

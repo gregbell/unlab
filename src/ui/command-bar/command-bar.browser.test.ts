@@ -33,6 +33,7 @@ const logged = (line: string, source: Source, at: number): LabEvent => ({
 	source,
 	at,
 	outcome: "ok",
+	window: null,
 });
 
 const threeReady = (...more: LabEvent[]): LabState =>

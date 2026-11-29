@@ -91,7 +91,14 @@ describe("run", () => {
 				changes: [{ machine: "node1", nic: 0, up: false, port: port0(1), newPort: false }],
 				cause: "agent",
 			},
-			{ type: "cmd/logged", line: "link down node1", source: "agent", at: expect.any(Number), outcome: "ok" },
+			{
+				type: "cmd/logged",
+				line: "link down node1",
+				source: "agent",
+				at: expect.any(Number),
+				outcome: "ok",
+				window: null,
+			},
 		]);
 	});
 
@@ -118,7 +125,14 @@ describe("run", () => {
 			error: { message: "link wants a ready machine here, and node1 is being removed. Nothing was changed." },
 		});
 		expect(events).toEqual([
-			{ type: "cmd/logged", line: "link down node1", source: "bar", at: expect.any(Number), outcome: "failed" },
+			{
+				type: "cmd/logged",
+				line: "link down node1",
+				source: "bar",
+				at: expect.any(Number),
+				outcome: "failed",
+				window: null,
+			},
 		]);
 	});
 
