@@ -2,7 +2,8 @@
 
 import fc from "fast-check";
 import { isCablePlanError, planCable } from "./cables.ts";
-import { heldPorts, isPlanError, planBoot, planLink, planPlug, planRestore, planSpawn } from "./machines.ts";
+import { planRestore } from "./checkpoints.ts";
+import { planBoot, planSpawn } from "./machines.ts";
 import { planSwitch } from "./switches.ts";
 import {
 	checkpoint,
@@ -17,6 +18,7 @@ import {
 	spawnRequest,
 	switchNamed,
 } from "./testkit.ts";
+import { heldPorts, isPlanError } from "./topology.ts";
 import {
 	type BridgePriority,
 	type Conditions,
@@ -29,6 +31,7 @@ import {
 	type PortVlan,
 	type VlanId,
 } from "./types.ts";
+import { planLink, planPlug } from "./wiring.ts";
 
 const KINDS = [
 	"spawn",

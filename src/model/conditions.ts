@@ -4,8 +4,8 @@
 // tells them after every change, so no path that moves, unplugs or removes a
 // cable has to.
 
-import { heldPorts, machineList, plugsOf, samePort, type Wiring } from "./machines.ts";
 import { step } from "./step.ts";
+import { heldPorts, machineList, plugsOf, samePort, type Wiring } from "./topology.ts";
 import {
 	type CableCounters,
 	type ConditionPart,

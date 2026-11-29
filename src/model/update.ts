@@ -1,30 +1,24 @@
 import { cable, linkCables, storm, uncable } from "./cables.ts";
+import {
+	checkpointProgress,
+	checkpointSaved,
+	checkpointUnsaved,
+	forget,
+	restore,
+	restored,
+	saveCheckpoint,
+} from "./checkpoints.ts";
 import { setConditions, settleConditions } from "./conditions.ts";
 import { parseSessionId } from "./identity.ts";
 import {
 	bootStopped,
-	checkpointProgress,
-	checkpointSaved,
-	checkpointUnsaved,
 	expireBoots,
 	fail,
-	forget,
 	halted,
-	link,
-	machineList,
 	nicLost,
-	openShell,
-	plug,
 	power,
 	ready,
 	remove,
-	restore,
-	restored,
-	saveCheckpoint,
-	selectTab,
-	sessionEnded,
-	sessionOpened,
-	sessionShell,
 	spawn,
 	stage,
 	stopped,
@@ -41,9 +35,11 @@ import {
 	toggleMaximise,
 	visiblePanes,
 } from "./panes.ts";
+import { openShell, selectTab, sessionEnded, sessionOpened, sessionShell } from "./sessions.ts";
 import { later, patch, step } from "./step.ts";
 import { setCost, setPriority, setStp, settleStp, tree } from "./stp.ts";
 import { addSwitch, removeSwitch } from "./switches.ts";
+import { machineList } from "./topology.ts";
 import {
 	type AgentCall,
 	type AgentState,
@@ -65,6 +61,7 @@ import {
 	type WebMcp,
 } from "./types.ts";
 import { settleVlans, setVlan } from "./vlans.ts";
+import { link, plug } from "./wiring.ts";
 
 /**
  * Every tool runs at once except spawn, which takes the browser's memory and

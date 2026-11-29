@@ -10,7 +10,6 @@ import {
 	withConditions,
 	writtenConditions,
 } from "./conditions.ts";
-import { plugsOf } from "./machines.ts";
 import {
 	bootEvent,
 	effectsOf,
@@ -27,6 +26,7 @@ import {
 	WIDE,
 	withSwitches,
 } from "./testkit.ts";
+import { plugsOf } from "./topology.ts";
 import {
 	type CommandEvent,
 	type ConditionPart,

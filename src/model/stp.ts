@@ -7,9 +7,9 @@
 // out, with real messages between the switches, and `trees` has what it last
 // said.
 
-import { heldPorts, samePort, type Wiring } from "./machines.ts";
 import { without } from "./record.ts";
 import { step } from "./step.ts";
+import { heldPorts, samePort, type Wiring } from "./topology.ts";
 import {
 	type BridgePriority,
 	type BridgeRef,

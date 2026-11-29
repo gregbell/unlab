@@ -1,4 +1,4 @@
-import type { Effect, LabState, Step } from "./types.ts";
+import type { Effect, LabState, Machine, Step } from "./types.ts";
 
 const NO_EFFECTS: readonly Effect[] = [];
 
@@ -20,4 +20,9 @@ export const later = (now: number, at: number): number => (Number.isNaN(at) ? no
 export function patch<T extends object>(target: T, fields: Partial<T>): T {
 	const same = Object.entries(fields).every(([key, value]) => Object.is(Reflect.get(target, key), value));
 	return same ? target : { ...target, ...fields };
+}
+
+/** The lab with the machine as given. */
+export function put(state: LabState, machine: Machine): LabState {
+	return { ...state, machines: { ...state.machines, [machine.name]: machine } };
 }

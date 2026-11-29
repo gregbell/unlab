@@ -2,8 +2,8 @@
 // otherwise, and is again once nothing is in it, so whatever is plugged in
 // next starts there too. `settleVlans` keeps that after every change.
 
-import { heldPorts, samePort, type Wiring } from "./machines.ts";
 import { step } from "./step.ts";
+import { heldPorts, samePort, type Wiring } from "./topology.ts";
 import {
 	DEFAULT_PORT_VLAN,
 	DEFAULT_VLAN,

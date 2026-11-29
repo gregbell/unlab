@@ -2,9 +2,9 @@
 // as a NIC's cable is named by its NIC, so nothing here gives a cable a name
 // or a number of its own.
 
-import { heldPorts, holderOf, lowestFreePorts, samePort } from "./machines.ts";
 import { without } from "./record.ts";
 import { andThen, step } from "./step.ts";
+import { heldPorts, holderOf, lowestFreePorts, samePort } from "./topology.ts";
 import {
 	type CableChange,
 	type CablePlan,

@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { port0 } from "../../test/support/ports.ts";
 import { identity } from "./identity.ts";
-import { isPlanError, lowestFreePorts, planBoot, planLink, planPlug, takenPorts } from "./machines.ts";
+import { planBoot } from "./machines.ts";
 import { capacity, keyboardHolder, reconcilePanes, visiblePanes } from "./panes.ts";
 import { planSwitch } from "./switches.ts";
 import {
@@ -27,6 +27,7 @@ import {
 	WIDE,
 	withSwitches,
 } from "./testkit.ts";
+import { isPlanError, lowestFreePorts, takenPorts } from "./topology.ts";
 import {
 	type Effect,
 	HUES,
@@ -47,6 +48,7 @@ import {
 	type SwitchName,
 } from "./types.ts";
 import { clockHz, initialState, update } from "./update.ts";
+import { planLink, planPlug } from "./wiring.ts";
 
 const alpineAt = (text: string): MachineSpec => ({
 	image: "alpine",

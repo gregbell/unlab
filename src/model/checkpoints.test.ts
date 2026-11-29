@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { port0 } from "../../test/support/ports.ts";
 import { disksOf } from "./disks.ts";
-import { savingOf, takenPorts } from "./machines.ts";
 import {
 	bootEvent,
 	checkpoint,
@@ -24,6 +23,7 @@ import {
 	spawnEvent,
 	WIDE,
 } from "./testkit.ts";
+import { savingOf, takenPorts } from "./topology.ts";
 import type { LabState, RuntimeEvent } from "./types.ts";
 import { initialState, update } from "./update.ts";
 import { restoreWorkspace, saveWorkspace } from "./workspace.ts";

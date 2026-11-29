@@ -12,9 +12,10 @@ import { cableEffects } from "./cables.ts";
 import { CONDITION_PARTS, conditionEffects, conditionsOf, hasConditions, isConditionsFault } from "./conditions.ts";
 import { FIRST_SETS, MAX_EXTRA_DISKS, parseGiB } from "./disks.ts";
 import { identity, isNameFault, parseCheckpointName, parseMachineName, parseSwitchName } from "./identity.ts";
-import { type BootNode, bootMachines, machineList, plugsOf, samePort } from "./machines.ts";
+import { type BootNode, bootMachines } from "./machines.ts";
 import { addPanes, focusPane, keyboardHolder, parkPane, toggleMaximise } from "./panes.ts";
 import { heldCosts, parseCost, parsePriority, stpEffects } from "./stp.ts";
+import { machineList, plugsOf, samePort } from "./topology.ts";
 import {
 	type Checkpoint,
 	type ConditionPart,

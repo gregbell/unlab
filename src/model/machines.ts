@@ -1,93 +1,60 @@
-import {
-	defaultAddress,
-	defaultName,
-	GATEWAY_SUBNETS,
-	ip4str,
-	MAX_NODE,
-	type NameBook,
-	NICS,
-	type NicNo,
-	type NodeNic,
-	subnetsOverlap,
-} from "../net/index.ts";
+// A machine's life in the lab: planning a spawn or a boot, booting, its first prompt, stopping, failing and removal.
+
+import { defaultAddress, defaultName, GATEWAY_SUBNETS, MAX_NODE, type NicNo, subnetsOverlap } from "../net/index.ts";
 import { FIRST_SETS } from "./disks.ts";
-import { identity, nicLabel, sessionLabel } from "./identity.ts";
+import { identity } from "./identity.ts";
 import { without } from "./record.ts";
-import { andThen, later, patch, step } from "./step.ts";
+import { closedWithIt, shellsClosed } from "./sessions.ts";
+import { andThen, later, put, step } from "./step.ts";
 import {
-	type Address,
+	ACCEPTS,
+	addressed,
+	claimPorts,
+	hostsFor,
+	isPlanError,
+	machineList,
+	nameHolder,
+	nicPortsOf,
+	onAttempt,
+	plugsOf,
+	portsOf,
+	savingOf,
+} from "./topology.ts";
+import {
 	BOOT_TIMEOUT_MS,
 	type BootPlan,
 	type Cause,
 	type Checkpoint,
 	type CheckpointName,
-	type Conditions,
-	DEFAULT_SWITCH,
-	type DeadCable,
 	type DiskCopy,
 	type DiskSets,
 	type Effect,
-	type HostEntry,
 	HUES,
 	type HueNo,
 	type LabState,
-	type Lifecycle,
-	type LinkChange,
 	MAX_MACHINES,
 	type Machine,
 	type MachineName,
 	type MachineSpec,
 	type Next,
-	type NicPorts,
 	type NicRef,
-	type NicSpec,
-	NO_CONDITIONS,
 	type Phase,
-	type Place,
 	type PlanError,
 	type Plug,
-	type PlugPlan,
-	type PlugPlanError,
-	PORTS,
-	type PortNo,
-	type PortRef,
 	type RestorePlan,
-	type Saving,
-	type Session,
 	type SessionId,
 	SHUTDOWN_MS,
 	type SpawnPlan,
 	type SpawnRequest,
 	type Step,
 	type StopHow,
-	type SwitchCable,
-	type SwitchName,
 } from "./types.ts";
-
-/** What a machine in each phase takes. `commands` is everything that needs its guest. */
-export interface Accepts {
-	readonly commands: boolean;
-	readonly boot: boolean;
-	readonly cables: boolean;
-	readonly remove: boolean;
-	readonly restore: boolean;
-}
-
-export const ACCEPTS: Readonly<Record<Phase, Accepts>> = {
-	booting: { commands: false, boot: false, cables: false, remove: true, restore: false },
-	ready: { commands: true, boot: false, cables: true, remove: true, restore: true },
-	stopping: { commands: false, boot: false, cables: false, remove: true, restore: false },
-	off: { commands: false, boot: true, cables: true, remove: true, restore: true },
-	restoring: { commands: false, boot: false, cables: false, remove: true, restore: false },
-	failed: { commands: false, boot: true, cables: false, remove: true, restore: true },
-	removing: { commands: false, boot: false, cables: false, remove: false, restore: false },
-};
+import { attachEffects, linksDown, pluggedNics, plugInto } from "./wiring.ts";
 
 const FAILS: readonly Phase[] = ["booting", "ready", "stopping", "restoring"];
 const BOOT_TIMEOUT_REASON = `No prompt after ${BOOT_TIMEOUT_MS / 1000} s.`;
 /** What a stop that the guest did not finish leaves to say. */
 export const FORCED_STOP = `It did not shut down in ${SHUTDOWN_MS / 1000} s, so it was stopped, and what it had not written to disk may be lost.`;
-const UNPLUGGED: Plug = { kind: "none" };
 
 /** The phases in which a machine has a worker, which is what holds its memory. */
 const RUNS: readonly Phase[] = ["booting", "ready", "stopping"];
@@ -95,107 +62,6 @@ const RUNS: readonly Phase[] = ["booting", "ready", "stopping"];
 /** The memory that the machines hold now, in MiB: what each was given, for those that run. */
 export function memoryGiven(machines: readonly Machine[]): number {
 	return machines.reduce((sum, { life, spec }) => sum + (RUNS.includes(life.phase) ? spec.memMiB : 0), 0);
-}
-
-/** The machines in rail order, which is spawn order. */
-export function machineList(state: Pick<LabState, "machines" | "rail">): readonly Machine[] {
-	return state.rail.flatMap((name) => state.machines[name] ?? []);
-}
-
-/** One for each NIC, eth0 first. None while it is failed or being removed. */
-export function plugsOf(life: Lifecycle): readonly Plug[] {
-	return life.phase === "failed" || life.phase === "removing" ? [] : life.plugs;
-}
-
-/** The port each NIC holds. Cut cables, and machines that are off or being removed, still hold theirs. A failed machine has none. */
-export function nicPortsOf(life: Lifecycle): NicPorts {
-	if (life.phase === "removing") return life.ports;
-	return plugsOf(life).map((plug) => (plug.kind === "port" ? plug.port : null));
-}
-
-export function portsOf(life: Lifecycle): readonly PortRef[] {
-	return nicPortsOf(life).flatMap((port) => port ?? []);
-}
-
-/** The checkpoint that is being saved. Its disks are not to stop or start under it. */
-export function savingOf(life: Lifecycle): Saving | null {
-	return life.phase === "ready" || life.phase === "off" ? (life.saving ?? null) : null;
-}
-
-export function samePort(a: PortRef, b: PortRef): boolean {
-	return a.switch === b.switch && a.port === b.port;
-}
-
-export function takenPorts(state: LabState, on: SwitchName): ReadonlySet<PortNo> {
-	return new Set(heldPorts(state, on).map(({ port }) => port));
-}
-
-/** What goes by the name now. A machine that is being removed still does. */
-export function nameHolder(state: LabState, name: MachineName | SwitchName): "machine" | "switch" | null {
-	if (state.switches.some((other) => other === name)) return "switch";
-	return state.rail.some((other) => other === name) ? "machine" : null;
-}
-
-/** A port and the NIC whose cable is in it, or was when its machine began to go. */
-export interface NicPort {
-	readonly port: PortNo;
-	readonly machine: Machine;
-	readonly nic: NicNo;
-	/** The cable's. */
-	readonly conditions: Conditions;
-}
-
-/** A port and where the cable in it goes: another port of a switch. */
-export interface CablePort {
-	readonly port: PortNo;
-	readonly far: PortRef;
-	readonly link: SwitchCable["link"];
-	readonly conditions: Conditions;
-}
-
-export type HeldPort = NicPort | CablePort;
-
-export function holdsNic(held: HeldPort): held is NicPort {
-	return "machine" in held;
-}
-
-/** What says which ports are taken. */
-export type Wiring = Pick<LabState, "machines" | "rail" | "switchCables">;
-
-/** The ports of the switch that are taken, lowest first. */
-export function heldPorts(state: Wiring, on: SwitchName): readonly HeldPort[] {
-	const nics = machineList(state).flatMap((machine) => {
-		const ports = nicPortsOf(machine.life);
-		const plugs = plugsOf(machine.life);
-		return NICS.flatMap((nic): NicPort[] => {
-			const ref = ports[nic];
-			const plug = plugs[nic];
-			const conditions = (plug?.kind === "port" && plug.conditions) || NO_CONDITIONS;
-			return ref?.switch === on ? [{ port: ref.port, machine, nic, conditions }] : [];
-		});
-	});
-	const cables = state.switchCables.flatMap(({ ends: [a, b], link, conditions = NO_CONDITIONS }): CablePort[] => [
-		...(a.switch === on ? [{ port: a.port, far: b, link, conditions }] : []),
-		...(b.switch === on ? [{ port: b.port, far: a, link, conditions }] : []),
-	]);
-	return [...nics, ...cables].sort((a, b) => a.port - b.port);
-}
-
-/** Those of them that NICs are in. */
-export function nicPorts(state: Wiring, on: SwitchName): readonly NicPort[] {
-	return heldPorts(state, on).filter(holdsNic);
-}
-
-/** Whose cable is in the port: a NIC's, or that from another port of a switch. */
-export function holderOf(held: HeldPort): NicRef | PortRef {
-	return holdsNic(held) ? { machine: held.machine.name, nic: held.nic } : held.far;
-}
-
-/** Up to `count` of the switch's free ports, lowest first. A switch that is not there has none. */
-export function lowestFreePorts(state: LabState, on: SwitchName, count: number): readonly PortNo[] {
-	if (!state.switches.includes(on)) return [];
-	const taken = takenPorts(state, on);
-	return PORTS.filter((port) => !taken.has(port)).slice(0, Math.max(0, count));
 }
 
 /**
@@ -211,52 +77,6 @@ export function nextHues(state: LabState, count: number): readonly HueNo[] {
 		held.set(hue, holders(hue) + 1);
 		return hue;
 	});
-}
-
-/** The address a machine goes by: the first one the lab set on it, or null when it set none. */
-export function addressOf({ spec }: Pick<Machine, "spec">): Address | null {
-	return addressed(spec)[0]?.address ?? null;
-}
-
-/** Every machine in the lab that has an address, for each guest's /etc/hosts. */
-export function hostsFor(state: LabState): readonly HostEntry[] {
-	return machineList(state).flatMap((machine) => {
-		const address = addressOf(machine);
-		return address ? [{ ip: ip4str(address.ip), name: machine.name }] : [];
-	});
-}
-
-/** A machine's NICs that have an address, eth0 first. */
-function addressed(spec: MachineSpec): readonly { readonly nic: NicNo; readonly address: Address }[] {
-	return NICS.flatMap((nic) => {
-		const address = spec.nics[nic]?.address;
-		return address ? [{ nic, address }] : [];
-	});
-}
-
-type Named = Pick<LabState, "machines" | "rail" | "departed" | "switches" | "departedSwitches">;
-
-/** Who is who in the lab now. What is gone keeps its name until something else takes it. */
-export function nameBook(state: Named): NameBook {
-	const holders = new Map<MachineName, number>();
-	for (const name of Object.keys(state.departed) as MachineName[]) {
-		const gone = state.departed[name];
-		if (gone) holders.set(name, gone.n);
-	}
-	const addresses = new Map<number, NodeNic>();
-	for (const { n, name, spec } of machineList(state)) {
-		holders.set(name, n);
-		for (const { nic, address } of addressed(spec)) addresses.set(address.ip, { n, nic });
-	}
-	return {
-		addresses,
-		names: new Map([...holders].map(([name, n]) => [n, name])),
-		switches: new Set([...state.switches, ...state.departedSwitches]),
-	};
-}
-
-export function isPlanError(plan: object | null): plan is PlanError | PlugPlanError {
-	return plan !== null && "kind" in plan;
 }
 
 /**
@@ -319,7 +139,7 @@ function specFor({ name: _, ...hardware }: SpawnRequest, n: number): MachineSpec
 }
 
 /** Why the machine cannot have the addresses it asks for, or null when it can. */
-function addressClash(spec: MachineSpec, held: ReadonlyMap<number, NicRef>): PlanError | null {
+export function addressClash(spec: MachineSpec, held: ReadonlyMap<number, NicRef>): PlanError | null {
 	const own = addressed(spec);
 	for (const [i, { nic, address }] of own.entries()) {
 		const by = held.get(address.ip);
@@ -330,88 +150,6 @@ function addressClash(spec: MachineSpec, held: ReadonlyMap<number, NicRef>): Pla
 		if (other) return { kind: "address-overlap", nics: [nic, other.nic] };
 	}
 	return null;
-}
-
-/** Each NIC's lowest free port on its switch, in order. Null for one on none. */
-function claimPorts(state: LabState, nets: readonly NicSpec["net"][]): NicPorts | PlanError {
-	const ports: (PortRef | null)[] = nets.map(() => null);
-	for (const on of new Set(nets)) {
-		if (on === "none") continue;
-		const nics = nets.flatMap((net, nic) => (net === on ? [nic] : []));
-		const free = lowestFreePorts(state, on, nics.length);
-		if (free.length < nics.length) return { kind: "no-ports", switch: on, free: free.length, wanted: nics.length };
-		for (const [i, nic] of nics.entries()) ports[nic] = { switch: on, port: free[i] };
-	}
-	return ports;
-}
-
-function plugInto(ports: NicPorts): readonly Plug[] {
-	return ports.map((port) => (port === null ? UNPLUGGED : { kind: "port", port, link: "up" }));
-}
-
-/** Whether the machine's name alone does not say which NIC. False for a machine that is gone. */
-export function severalNics(state: Pick<LabState, "machines">, name: MachineName): boolean {
-	return (state.machines[name]?.spec.nics.length ?? 1) > 1;
-}
-
-/** Every NIC the machine was spawned with, eth0 first. */
-export function nicsOf(state: Pick<LabState, "machines">, name: MachineName): readonly NicRef[] {
-	const count = state.machines[name]?.spec.nics.length ?? 0;
-	return NICS.slice(0, count).map((nic) => ({ machine: name, nic }));
-}
-
-/**
- * The cables that would change. A machine's name alone is all its NICs. NICs
- * of machines that take no cable now, are not there, or are already as asked are left out.
- * `link up` on an unplugged NIC takes the default switch's lowest free port.
- */
-export function planLink(
-	state: LabState,
-	targets: readonly (MachineName | NicRef)[],
-	up: boolean,
-): readonly LinkChange[] | PlanError {
-	const asked = new Map<string, NicRef>();
-	for (const target of targets) {
-		for (const ref of typeof target === "string" ? nicsOf(state, target) : [target]) {
-			asked.set(`${ref.machine}:${ref.nic}`, ref);
-		}
-	}
-	const plugs = [...asked.values()].flatMap(({ machine, nic }) => {
-		const life = state.machines[machine]?.life;
-		const plug = life && ACCEPTS[life.phase].cables ? plugsOf(life)[nic] : undefined;
-		return plug ? [{ machine, nic, plug }] : [];
-	});
-	const ports = claimPorts(
-		state,
-		plugs.flatMap(({ plug }) => (up && plug.kind === "none" ? [DEFAULT_SWITCH] : [])),
-	);
-	if (isPlanError(ports)) return ports;
-	let claimed = 0;
-	return plugs.flatMap(({ machine, nic, plug }): LinkChange[] => {
-		if (plug.kind === "none") {
-			const port = up ? ports[claimed++] : null;
-			return port ? [{ machine, nic, up, port, newPort: true }] : [];
-		}
-		return (plug.link === "up") === up ? [] : [{ machine, nic, up, port: plug.port, newPort: false }];
-	});
-}
-
-/** Where the NIC's cable would go: the port that it is in, when that is in the place already. */
-export function planPlug(
-	state: LabState,
-	{ machine, nic }: NicRef,
-	{ switch: on, port }: Place,
-): (PlugPlan & { readonly to: PortRef }) | PlugPlanError {
-	const noPorts: PlugPlanError = { kind: "no-ports", switch: on, free: 0, wanted: 1 };
-	if (!state.switches.includes(on)) return noPorts;
-	const held = heldPorts(state, on);
-	const own = held.find((other) => holdsNic(other) && other.machine.name === machine && other.nic === nic);
-	const to = port ?? own?.port ?? lowestFreePorts(state, on, 1)[0];
-	if (to === undefined) return noPorts;
-	const by = held.find((other) => other.port === to);
-	return by && by !== own
-		? { kind: "port-taken", port: { switch: on, port: to }, by: holderOf(by) }
-		: { machine, nic, to: { switch: on, port: to } };
 }
 
 /** Those of the machines that are off or failed. */
@@ -435,122 +173,12 @@ export function planBoot(state: LabState, names: readonly MachineName[]): readon
 	});
 }
 
-/** What going back to the checkpoint of that number would take, or null when the machine cannot now. */
-export function planRestore(state: LabState, name: MachineName, set: number): RestorePlan | PlanError | null {
-	const machine = state.machines[name];
-	if (!machine?.sets.checkpoints.some((checkpoint) => checkpoint.set === set)) return null;
-	const { life, spec } = machine;
-	if (!ACCEPTS[life.phase].restore || savingOf(life)) return null;
-	if (life.phase !== "failed") return { machine: name, set, ports: nicPortsOf(life) };
-	const ports = claimPorts(
-		state,
-		spec.nics.map(({ net }) => net),
-	);
-	return isPlanError(ports) ? ports : { machine: name, set, ports };
-}
-
 /** Both are plain data that one planner laid out. */
-function samePlan(a: SpawnPlan["machines"] | readonly BootPlan[] | RestorePlan, b: typeof a): boolean {
+export function samePlan(a: SpawnPlan["machines"] | readonly BootPlan[] | RestorePlan, b: typeof a): boolean {
 	return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** `node1`, `node1 and node2`, `node1, node2 and node3`. */
-export function andList(words: readonly (string | number)[]): string {
-	if (words.length < 2) return words.join("");
-	return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
-}
-
-function put(state: LabState, machine: Machine): LabState {
-	return { ...state, machines: { ...state.machines, [machine.name]: machine } };
-}
-
-/** The machine, if this event is about its current boot attempt. */
-function onAttempt(state: LabState, name: MachineName, attempt: number): Machine | null {
-	const machine = state.machines[name];
-	return machine && machine.life.attempt === attempt ? machine : null;
-}
-
-/** The machine's plugged NICs, eth0 first, each with the port its cable is in. */
-function cablesOf(life: Lifecycle): readonly { nic: NicNo; port: PortRef; link: "up" | "cut" }[] {
-	const plugs = plugsOf(life);
-	return NICS.flatMap((nic) => {
-		const plug = plugs[nic];
-		return plug?.kind === "port" ? [{ nic, port: plug.port, link: plug.link }] : [];
-	});
-}
-
-/** What its machine is doing, when that keeps the links of its cables down. They come up at the first prompt, and stay until the guest has stopped. */
-function unlinkedBy(life: Lifecycle): DeadCable["machine"] {
-	switch (life.phase) {
-		case "booting":
-		case "off":
-		case "restoring":
-			return life.phase;
-		case "stopping":
-			return life.linked ? null : life.phase;
-		default:
-			return null;
-	}
-}
-
-/** Takes down every link that is up on the switch. */
-function linksDown({ name, life }: Machine, cause: Cause): Effect[] {
-	if (unlinkedBy(life) !== null) return [];
-	return cablesOf(life)
-		.filter(({ link }) => link === "up")
-		.map(({ port, nic }) => ({ type: "link/set", port, machine: name, nic, up: false, cause }));
-}
-
-/** A cable is put in the port or taken out of it, with the link it has. */
-function replug(
-	{ name, life }: Machine,
-	{ nic, port, link }: ReturnType<typeof cablesOf>[number],
-	way: "in" | "out",
-	cause: Cause,
-): Effect {
-	const by = unlinkedBy(life);
-	const cut = link === "cut";
-	return cut || by !== null
-		? { type: "capture/dead-cable", port, machine: name, nic, cause, dead: { way, cut, machine: by } }
-		: { type: "link/set", port, machine: name, nic, up: way === "in", cause, plug: true };
-}
-
-const onSwitch = (on: SwitchName) => (port: PortRef | null) => port?.switch === on;
-
-function unplugged(life: Lifecycle, on: SwitchName): Lifecycle {
-	const gone = onSwitch(on);
-	if (life.phase === "failed") return life;
-	if (life.phase === "removing") return { ...life, ports: life.ports.map((port) => (gone(port) ? null : port)) };
-	return { ...life, plugs: life.plugs.map((plug) => (plug.kind === "port" && gone(plug.port) ? UNPLUGGED : plug)) };
-}
-
-/** Every NIC off the switch, and none to be plugged into it at a later boot. What the machines run goes on. */
-export function unplugAll(state: LabState, on: SwitchName, cause: Cause): Step {
-	const effects: Effect[] = [];
-	const machines = { ...state.machines };
-	for (const machine of machineList(state)) {
-		const { name, life, spec } = machine;
-		const held = portsOf(life).filter(onSwitch(on));
-		const asked = spec.nics.some(({ net }) => net === on);
-		if (held.length === 0 && !asked) continue;
-		effects.push(
-			...cablesOf(life)
-				.filter(({ port }) => port.switch === on)
-				.map((cable) => replug(machine, cable, "out", cause)),
-		);
-		for (const port of held) effects.push({ type: "port/detach", port });
-		const nics = spec.nics.map((nic): NicSpec => (nic.net === on ? { ...nic, net: "none" } : nic));
-		machines[name] = { ...machine, life: unplugged(life, on), spec: { ...spec, nics } };
-	}
-	return step({ ...state, machines }, effects);
-}
-
-/** The ports go on the switch before the kernel boots, so its first frame has somewhere to go. */
-function attachEffects({ name, life }: Machine): Effect[] {
-	return cablesOf(life).map(({ port, nic }) => ({ type: "port/attach", port, machine: name, nic }));
-}
-
-function bootEffect({ n, name, mac, spec, life, sets }: Machine, state: LabState): Effect {
+export function bootEffect({ n, name, mac, spec, life, sets }: Machine, state: LabState): Effect {
 	return {
 		type: "vm/boot",
 		machine: name,
@@ -559,12 +187,17 @@ function bootEffect({ n, name, mac, spec, life, sets }: Machine, state: LabState
 	};
 }
 
-function diskCopy({ n, name, spec, life }: Machine, checkpoint: CheckpointName, from: number, to: number): DiskCopy {
+export function diskCopy(
+	{ n, name, spec, life }: Machine,
+	checkpoint: CheckpointName,
+	from: number,
+	to: number,
+): DiskCopy {
 	return { machine: name, attempt: life.attempt, n, extras: spec.disks.extra.length, checkpoint, from, to };
 }
 
 /** The machine on its way back to a checkpoint. A new attempt, so nothing its last guest says is about this. */
-function restoring(
+export function restoring(
 	machine: Machine,
 	from: Checkpoint,
 	attempt: number,
@@ -580,7 +213,7 @@ function restoring(
 	};
 }
 
-function restoreEffects(machine: Machine): Effect[] {
+export function restoreEffects(machine: Machine): Effect[] {
 	if (machine.life.phase !== "restoring") return [];
 	const { from, set } = machine.life;
 	return [{ type: "checkpoint/restore", copy: diskCopy(machine, from.name, from.set, set) }];
@@ -673,25 +306,11 @@ export function ready(state: LabState, name: MachineName, attempt: number, bootM
 	const next = put(state, { ...machine, life: { phase: "ready", attempt, bootMs, plugs } });
 	const effects: Effect[] = [{ type: "announce", text: `${name} ready` }];
 	const cause = machine.lastStop === null ? "runtime" : "power";
-	for (const { nic, port, link } of cablesOf(machine.life)) {
+	for (const { nic, port, link } of pluggedNics(machine.life)) {
 		if (link === "up") effects.push({ type: "link/set", port, machine: name, nic, up: true, cause });
 	}
 	effects.push({ type: "hosts/publish", hosts: hostsFor(next) });
 	return step(next, effects);
-}
-
-/** The machine with its console alone, and nothing known of what it runs. The shells end with the guest. */
-function shellsClosed(state: LabState, machine: Machine): { state: LabState; machine: Machine; effects: Effect[] } {
-	const [tab, ...shells] = machine.sessions;
-	let sessions = state.sessions;
-	for (const session of shells) sessions = without(sessions, session);
-	const consoleSession = sessions[tab];
-	if (consoleSession) sessions = { ...sessions, [tab]: patch(consoleSession, { shell: "unknown" }) };
-	return {
-		state: { ...state, sessions },
-		machine: { ...machine, sessions: [tab], activeSession: tab },
-		effects: shells.map((session) => ({ type: "screen/dispose", session })),
-	};
 }
 
 /**
@@ -715,11 +334,6 @@ export function fail(state: LabState, name: MachineName, attempt: number, reason
 	effects.push({ type: "announce", text: [`${name} failed.`, reason].filter(Boolean).join(" ") });
 	const failed: Machine = { ...alone.machine, life: { phase: "failed", attempt, reason }, lastStop: null };
 	return step(put(alone.state, failed), effects);
-}
-
-/** `sh1 and sh2 closed with it.` */
-function closedWithIt(closed: readonly SessionId[]): string[] {
-	return closed.length === 0 ? [] : [`${andList(closed.map(sessionLabel))} closed with it.`];
 }
 
 /** The machine keeps its plugs, and its links until its worker is gone. */
@@ -863,7 +477,7 @@ function gone(state: LabState, machine: Machine): Step {
 }
 
 /** Its next attempt: same name, hue, image, memory and disks. */
-function boot(machine: Machine, plugs: readonly Plug[], at: number): Machine {
+export function boot(machine: Machine, plugs: readonly Plug[], at: number): Machine {
 	const attempt = machine.life.attempt + 1;
 	return { ...machine, life: { phase: "booting", attempt, since: at, stage: "", plugs } };
 }
@@ -888,260 +502,4 @@ export function bootStopped(state: LabState, plan: readonly BootPlan[], at: numb
 		});
 	}
 	return result;
-}
-
-/** A person's name for the machine's disks as they are now. Ignored unless it is free. */
-export function saveCheckpoint(state: LabState, name: MachineName, checkpoint: CheckpointName): Step {
-	const machine = state.machines[name];
-	if (machine?.life.phase !== "ready" && machine?.life.phase !== "off") return step(state);
-	const { life, sets } = machine;
-	if (life.saving || sets.checkpoints.some((other) => other.name === checkpoint)) return step(state);
-	const set = sets.next;
-	const saving: Machine = {
-		...machine,
-		sets: { ...sets, next: set + 1 },
-		unsaved: null,
-		life: { ...life, saving: { name: checkpoint, set, percent: 0 } },
-	};
-	return step(put(state, saving), [
-		{ type: "checkpoint/save", copy: diskCopy(machine, checkpoint, sets.live, set) },
-		{ type: "announce", text: `saving checkpoint ${checkpoint} of ${name}` },
-	]);
-}
-
-/** How much of the set that a machine is writing has been written. */
-export function checkpointProgress(
-	state: LabState,
-	name: MachineName,
-	attempt: number,
-	set: number,
-	percent: number,
-): Step {
-	const machine = onAttempt(state, name, attempt);
-	if (!machine) return step(state);
-	const { life } = machine;
-	if (life.phase === "restoring" && life.set === set)
-		return step(put(state, { ...machine, life: patch(life, { percent }) }));
-	const saving = savingOf(life);
-	if ((life.phase !== "ready" && life.phase !== "off") || saving?.set !== set) return step(state);
-	return step(put(state, { ...machine, life: { ...life, saving: patch(saving, { percent }) } }));
-}
-
-/** The machine, no longer saving the set, or null when it was not. */
-function savingOver(state: LabState, name: MachineName, attempt: number, set: number): [Machine, Saving] | null {
-	const machine = onAttempt(state, name, attempt);
-	if (machine?.life.phase !== "ready" && machine?.life.phase !== "off") return null;
-	const { saving, ...life } = machine.life;
-	return saving?.set === set ? [{ ...machine, life }, saving] : null;
-}
-
-export function checkpointSaved(state: LabState, name: MachineName, attempt: number, set: number, bytes: number): Step {
-	const over = savingOver(state, name, attempt, set);
-	if (!over) return step(state);
-	const [machine, saving] = over;
-	const checkpoints = [...machine.sets.checkpoints, { name: saving.name, set, bytes }];
-	return step(put(state, { ...machine, sets: { ...machine.sets, checkpoints } }), [
-		{ type: "announce", text: `checkpoint ${saving.name} of ${name} saved` },
-	]);
-}
-
-export function checkpointUnsaved(
-	state: LabState,
-	name: MachineName,
-	attempt: number,
-	set: number,
-	reason: string,
-): Step {
-	const over = savingOver(state, name, attempt, set);
-	if (!over) return step(state);
-	return step(put(state, { ...over[0], unsaved: { set, reason } }), [{ type: "announce", text: reason }]);
-}
-
-/** The guest is dropped, as its disks are, and the machine keeps its cables in. Ignored unless that is still the plan. */
-export function restore(state: LabState, plan: RestorePlan): Step {
-	const fresh = planRestore(state, plan.machine, plan.set);
-	if (fresh === null || isPlanError(fresh) || !samePlan(fresh, plan)) return step(state);
-	const machine = state.machines[fresh.machine];
-	const from = machine?.sets.checkpoints.find(({ set }) => set === fresh.set);
-	if (!machine || !from) return step(state);
-	const { name, life } = machine;
-	const alone = shellsClosed(state, machine);
-	const [, ...closed] = machine.sessions;
-	const held = life.phase === "failed" ? null : plugsOf(life);
-	const back = restoring(alone.machine, from, life.attempt + 1, held ?? plugInto(fresh.ports), closed);
-	const doing = `${name} going back to checkpoint ${from.name}`;
-	const said = closed.length === 0 ? doing : [`${doing}.`, ...closedWithIt(closed)].join(" ");
-	return step(put(alone.state, { ...back, lastStop: held ? "clean" : null }), [
-		...linksDown(machine, "power"),
-		{ type: "vm/stop", machine: name, attempt: back.life.attempt, how: "drop" },
-		...(held ? [] : attachEffects(back)),
-		...alone.effects,
-		{ type: "announce", text: said },
-		...restoreEffects(back),
-	]);
-}
-
-/** The copy is whole, so it is what the machine has from here on. */
-export function restored(state: LabState, name: MachineName, attempt: number, set: number, at: number): Step {
-	const machine = onAttempt(state, name, attempt);
-	if (machine?.life.phase !== "restoring" || machine.life.set !== set) return step(state);
-	const { plugs, from, closed } = machine.life;
-	const replaced = machine.sets.live;
-	const booting = boot({ ...machine, sets: { ...machine.sets, live: set } }, plugs, at);
-	const after = put({ ...state, now: later(state.now, at) }, booting);
-	const note = [`${name} is back at checkpoint ${from.name}.`, ...closedWithIt(closed)].join(" ");
-	return step(after, [
-		{ type: "screen/note", session: machine.sessions[0], text: note },
-		{ type: "disks/delete", n: machine.n, sets: [replaced] },
-		bootEffect(booting, after),
-	]);
-}
-
-/** A checkpoint that the machine is going back to stays until it has. */
-export function forget(state: LabState, name: MachineName, set: number): Step {
-	const machine = state.machines[name];
-	if (!machine || machine.life.phase === "removing") return step(state);
-	if (machine.life.phase === "restoring" && machine.life.from.set === set) return step(state);
-	const checkpoints = machine.sets.checkpoints.filter((checkpoint) => checkpoint.set !== set);
-	if (checkpoints.length === machine.sets.checkpoints.length) return step(state);
-	return step(put(state, { ...machine, sets: { ...machine.sets, checkpoints } }), [
-		{ type: "disks/delete", n: machine.n, sets: [set] },
-		{ type: "announce", text: `checkpoint of ${name} deleted` },
-	]);
-}
-
-export function link(state: LabState, changes: readonly LinkChange[], cause: Cause): Step {
-	let result = step(state);
-	for (const change of changes) result = andThen(result, (s) => linkOne(s, change, cause));
-	return result;
-}
-
-/** The machine with one NIC's cable as given, now and for its later boots. Null for a NIC that takes no change. */
-function rewired(machine: Machine, nic: NicNo, plug: Plug): Machine | null {
-	const { life, spec } = machine;
-	if ((life.phase !== "ready" && life.phase !== "off") || !life.plugs[nic]) return null;
-	const net = plug.kind === "port" ? plug.port.switch : "none";
-	const at = <T>(list: readonly T[], change: (old: T) => T) => list.map((old, i) => (i === nic ? change(old) : old));
-	return {
-		...machine,
-		life: { ...life, plugs: at(life.plugs, () => plug) },
-		spec: { ...spec, nics: at(spec.nics, (old) => ({ ...old, net })) },
-	};
-}
-
-function linkOne(state: LabState, change: LinkChange, cause: Cause): Step {
-	const machine = state.machines[change.machine];
-	if (machine?.life.phase !== "ready" && machine?.life.phase !== "off") return step(state);
-	const { port, nic, up } = change;
-	const plug = machine.life.plugs[nic];
-	if (!plug) return step(state);
-	const fits = change.newPort
-		? up && plug.kind === "none" && lowestFreePorts(state, port.switch, 1)[0] === port.port
-		: plug.kind === "port" && samePort(plug.port, port) && (plug.link === "up") !== up;
-	if (!fits) return step(state);
-
-	// A cable that is cut or reconnected is the one that was there, with its conditions. One that is plugged in is new.
-	const cable = plug.kind === "port" ? plug : { kind: "port" as const, port };
-	const changed = rewired(machine, nic, { ...cable, link: up ? "up" : "cut" });
-	if (!changed) return step(state);
-	const next = put(state, changed);
-	const label = nicLabel(machine, nic);
-	const effects: Effect[] = [];
-	if (change.newPort) effects.push({ type: "port/attach", port, machine: machine.name, nic });
-	// Its link is down, and what is plugged in now says whether it comes up at the next boot.
-	if (machine.life.phase === "off") {
-		return step(next, [...effects, { type: "announce", text: `${label} cable ${up ? "plugged in" : "cut"}` }]);
-	}
-	effects.push(
-		{ type: "link/set", port, machine: machine.name, nic, up, cause },
-		{ type: "announce", text: `${label} link ${up ? "up" : "down"}` },
-	);
-	return step(next, effects);
-}
-
-/**
- * Puts one NIC's cable where the plan says, or takes it out. What runs goes on.
- * A cable that moves is as it was, cut or not and with its conditions, and a new one is whole. Ignored
- * unless that is still the plan, or when the cable is there already.
- */
-export function plug(state: LabState, plan: PlugPlan, cause: Cause): Step {
-	const { machine: name, nic, to } = plan;
-	const machine = state.machines[name];
-	const old = machine && plugsOf(machine.life)[nic];
-	if (!machine || !old || (to !== null && isPlanError(planPlug(state, plan, to)))) return step(state);
-	const from = old.kind === "port" ? old.port : null;
-	if (to === null ? from === null : from !== null && samePort(from, to)) return step(state);
-	const set: Plug =
-		to === null ? UNPLUGGED : old.kind === "port" ? { ...old, port: to } : { kind: "port", port: to, link: "up" };
-	const changed = rewired(machine, nic, set);
-	if (!changed) return step(state);
-
-	const effects: Effect[] = [];
-	// The link first, so the switch forgets what it had learned there and the capture says so.
-	if (old.kind === "port") {
-		effects.push(replug(machine, { ...old, nic }, "out", cause), { type: "port/detach", port: old.port });
-	}
-	if (set.kind === "port") {
-		const { port } = set;
-		effects.push({ type: "port/attach", port, machine: name, nic }, replug(machine, { ...set, nic }, "in", cause));
-	}
-	const label = nicLabel(machine, nic);
-	const said = to === null ? "unplugged" : `plugged into ${to.switch} port ${to.port}`;
-	return step(put(state, changed), [...effects, { type: "announce", text: `${label} ${said}` }]);
-}
-
-/** `sh<k>` on a ready machine. The number is per machine and never reused. */
-export function openShell(state: LabState, name: MachineName): Step {
-	const machine = state.machines[name];
-	if (!machine || !ACCEPTS[machine.life.phase].commands) return step(state);
-	const id: SessionId = `${name}:sh${machine.nextShell}`;
-	const session: Session = { id, machine: name, kind: "shell", state: "opening", shell: "unknown" };
-	const next = put(
-		{ ...state, sessions: { ...state.sessions, [id]: session } },
-		{ ...machine, sessions: [...machine.sessions, id], activeSession: id, nextShell: machine.nextShell + 1 },
-	);
-	// The screen first, so the pty's first bytes have somewhere to land.
-	return step(next, [
-		{ type: "screen/create", session: id },
-		{ type: "pty/open", session: id },
-	]);
-}
-
-function patchSession(state: LabState, id: SessionId, fields: Partial<Session>): Step {
-	const session = state.sessions[id];
-	if (!session) return step(state);
-	const next = patch(session, fields);
-	return next === session ? step(state) : step({ ...state, sessions: { ...state.sessions, [id]: next } });
-}
-
-export function sessionOpened(state: LabState, id: SessionId): Step {
-	return patchSession(state, id, { state: "open" });
-}
-
-export function sessionShell(state: LabState, id: SessionId, shell: "prompt" | "running"): Step {
-	return patchSession(state, id, { shell });
-}
-
-/** A shell's process exited. Its tab closes, and the tab to its left takes over if it was active. */
-export function sessionEnded(state: LabState, id: SessionId): Step {
-	const session = state.sessions[id];
-	if (session?.kind !== "shell") return step(state);
-	const sessions = without(state.sessions, id);
-	const effects: Effect[] = [{ type: "screen/dispose", session: id }];
-	const machine = state.machines[session.machine];
-	if (!machine) return step({ ...state, sessions }, effects);
-	const at = machine.sessions.indexOf(id);
-	const closed: Machine = {
-		...machine,
-		sessions: machine.sessions.filter((other) => other !== id),
-		activeSession: machine.activeSession === id ? machine.sessions[Math.max(0, at - 1)] : machine.activeSession,
-	};
-	return step(put({ ...state, sessions }, closed), effects);
-}
-
-export function selectTab(state: LabState, id: SessionId): Step {
-	const session = state.sessions[id];
-	const machine = session && state.machines[session.machine];
-	if (!machine || machine.activeSession === id) return step(state);
-	return step(put(state, { ...machine, activeSession: id }));
 }

@@ -1,6 +1,6 @@
 import { type NicNo, nameOf, nicLabel, nicOfMac, parseMac } from "../net/index.ts";
-import { severalNics } from "./machines.ts";
 import { selectNames } from "./selectors.ts";
+import { severalNics } from "./topology.ts";
 import type { LabState, MachineName, PortNo } from "./types.ts";
 
 /** An address that a switch has learned, as its table holds it. */
