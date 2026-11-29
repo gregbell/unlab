@@ -63,10 +63,10 @@ import {
 	parseNicName,
 } from "../../../net/index.ts";
 import type { Suggestion } from "../../types.ts";
-import { list, Miss, type ReadContext, type Value } from "../core.ts";
+import { list, Miss, type ReadContext, readList, suggestPart, type Value } from "../core.ts";
 import {
 	allowed,
-	listParts,
+	EVERY_MACHINE,
 	machineSuggestion,
 	matchMachines,
 	nameFault,
@@ -308,13 +308,11 @@ export function vlans(about: string): Value<readonly VlanId[] | typeof ALL_VLANS
 		about,
 		read(text) {
 			if (text === ALL_VLANS) return ALL_VLANS;
-			const ids: VlanId[] = [];
-			for (const { part, start, end } of listParts(text)) {
-				const id = parseVlanId(part);
-				if (id === null) return new Miss(part === "" ? undefined : noVlan(part), { start, end }, part === "");
-				ids.push(id);
-			}
-			return vlanList(ids);
+			const ids = readList(
+				text,
+				(part) => parseVlanId(part) ?? new Miss(part === "" ? undefined : noVlan(part), undefined, part === ""),
+			);
+			return ids instanceof Miss ? ids : vlanList(ids);
 		},
 		suggest: (_typed, { lab }) => [
 			{ insert: ALL_VLANS, label: ALL_VLANS, detail: "every VLAN" },
@@ -336,17 +334,61 @@ export function switchCable(): Value<string> {
 			const read = readSwitchCable(text, lab);
 			return read instanceof Miss ? read : text;
 		},
-		suggest: (_typed, { lab }) => switchCableSuggestions(lab, ""),
+		suggest: (_typed, { lab }) => switchCableSuggestions(lab),
 		format: (written) => written,
 		schema: { type: "string" },
 	};
 }
 
-function switchCableSuggestions(lab: LabState, head: string): readonly Suggestion[] {
+function switchCableSuggestions(lab: LabState): readonly Suggestion[] {
 	return switchCablePorts(lab).map(([on, held]) => {
 		const label = portName({ switch: on, port: held.port });
-		return { insert: head + label, label, detail: portDetail(lab, on, held.port) };
+		return { insert: label, label, detail: portDetail(lab, on, held.port) };
 	});
+}
+
+/** What one part of a list of cables names. */
+type CablePart =
+	| { readonly kind: "nic"; readonly ref: NicRef }
+	| { readonly kind: "between"; readonly ref: PortRef }
+	| { readonly kind: "skipped"; readonly name: MachineName; readonly reason: string };
+
+function cablesIn(part: string, ctx: ReadContext): readonly CablePart[] | Miss {
+	const port = readHeldPort(part, ctx.lab);
+	if (port instanceof Miss) return port;
+	if (port !== null) {
+		const { ref, held } = port;
+		if (!holdsNic(held)) return [{ kind: "between", ref }];
+		const { machine, nic } = held;
+		return allowed(machine, ctx)
+			? [{ kind: "nic", ref: { machine: machine.name, nic } }]
+			: [{ kind: "skipped", name: machine.name, reason: PHASE_REASON[machine.life.phase] }];
+	}
+	const colon = part.indexOf(":");
+	const named = colon < 0 ? part : part.slice(0, colon);
+	const asked = colon < 0 ? null : part.slice(colon + 1);
+	if (named === "" || asked === "") return new Miss();
+	const matched = matchMachines(ctx.lab, named);
+	if (matched instanceof Miss) return new Miss(matched.message, { start: 0, end: named.length });
+	const nic = asked === null ? null : parseNicName(asked);
+	if (asked !== null && nic === null && named !== matched[0]?.name) {
+		return new Miss(`No NIC is called ${asked}, so use ${list(NICS.map(nicName), "or")}.`, undefined, false);
+	}
+	const parts: CablePart[] = [];
+	for (const m of matched) {
+		const has = nicsOf(ctx.lab, m.name);
+		const refs = asked === null ? has : has.filter((ref) => ref.nic === nic);
+		if (!allowed(m, ctx)) {
+			parts.push({ kind: "skipped", name: m.name, reason: PHASE_REASON[m.life.phase] });
+		} else if (refs.length > 0) {
+			for (const ref of refs) parts.push({ kind: "nic", ref });
+		} else if (named === m.name) {
+			return new Miss(noNic(m.name, String(asked), has), undefined, false);
+		} else {
+			parts.push({ kind: "skipped", name: m.name, reason: `no ${asked}` });
+		}
+	}
+	return parts;
 }
 
 /**
@@ -363,79 +405,44 @@ export function cables(): Value<CableSelection> {
 		about:
 			"A machine (node2) for all its cables, a NIC (node2:eth1), the port a cable is in (lan:3), a comma list, a glob (node*) or all.",
 		read(text, ctx) {
+			const parts = readList(text, (part) => cablesIn(part, ctx));
+			if (parts instanceof Miss) return parts;
 			const picked = new Map<string, NicRef>();
 			const between: PortRef[] = [];
 			const skipped: { name: MachineName; reason: string }[] = [];
-			const skip = (name: MachineName, reason: string) => {
-				if (!skipped.some((s) => s.name === name)) skipped.push({ name, reason });
-			};
-			for (const { part, start, end } of listParts(text)) {
-				const port = readHeldPort(part, ctx.lab);
-				if (port instanceof Miss) {
-					const at = port.part ? { start: start + port.part.start, end: start + port.part.end } : { start, end };
-					return new Miss(port.message, at, port.fixable);
-				}
-				if (port !== null) {
-					const { ref, held } = port;
-					if (!holdsNic(held)) {
-						if (!between.some((other) => cableAt(ctx.lab, other) === cableAt(ctx.lab, ref))) between.push(ref);
-					} else if (allowed(held.machine, ctx)) {
-						picked.set(`${held.machine.name}:${held.nic}`, { machine: held.machine.name, nic: held.nic });
-					} else {
-						skip(held.machine.name, PHASE_REASON[held.machine.life.phase]);
-					}
-					continue;
-				}
-				const colon = part.indexOf(":");
-				const named = colon < 0 ? part : part.slice(0, colon);
-				const asked = colon < 0 ? null : part.slice(colon + 1);
-				if (named === "" || asked === "") return new Miss(undefined, { start, end });
-				const matched = matchMachines(ctx.lab, named, { start, end: start + named.length });
-				if (matched instanceof Miss) return matched;
-				const nic = asked === null ? null : parseNicName(asked);
-				if (asked !== null && nic === null && named !== matched[0]?.name) {
-					return new Miss(`No NIC is called ${asked}, so use ${list(NICS.map(nicName), "or")}.`, { start, end }, false);
-				}
-				for (const m of matched) {
-					const has = nicsOf(ctx.lab, m.name);
-					const refs = asked === null ? has : has.filter((ref) => ref.nic === nic);
-					if (!allowed(m, ctx)) {
-						skip(m.name, PHASE_REASON[m.life.phase]);
-					} else if (refs.length > 0) {
-						for (const ref of refs) picked.set(`${ref.machine}:${ref.nic}`, ref);
-					} else if (named === m.name) {
-						return new Miss(noNic(m.name, String(asked), has), { start, end }, false);
-					} else {
-						skip(m.name, `no ${asked}`);
-					}
+			for (const part of parts.flat()) {
+				if (part.kind === "nic") {
+					picked.set(`${part.ref.machine}:${part.ref.nic}`, part.ref);
+				} else if (part.kind === "between") {
+					const { ref } = part;
+					if (!between.some((other) => cableAt(ctx.lab, other) === cableAt(ctx.lab, ref))) between.push(ref);
+				} else if (!skipped.some((s) => s.name === part.name)) {
+					skipped.push({ name: part.name, reason: part.reason });
 				}
 			}
 			if (picked.size === 0 && between.length === 0) return wrongState(ctx, skipped);
 			return { nics: [...picked.values()], between, skipped, written: text };
 		},
-		suggest(typed, ctx) {
-			const comma = typed.lastIndexOf(",");
-			const head = comma < 0 ? "" : typed.slice(0, comma + 1);
-			const listed = head.split(",");
-			const names = [
-				...machineList(ctx.lab)
-					.filter((m) => allowed(m, ctx) && !listed.includes(m.name))
-					.flatMap((m) => {
-						const nics = nicsOf(ctx.lab, m.name);
-						return [
-							machineSuggestion(m, head + m.name),
-							...(nics.length > 1 ? nics : []).map(({ nic }): Suggestion => {
-								const label = `${m.name}:${nicName(nic)}`;
-								return { insert: head + label, label, detail: plugDetail(ctx.lab, m, nic), hue: m.hue };
-							}),
-						];
-					}),
-				...switchCableSuggestions(ctx.lab, head).filter(({ label }) => !listed.includes(label)),
-			];
-			return head === ""
-				? [...names, { insert: ALL_MACHINES, label: ALL_MACHINES, detail: "every machine that can take it" }]
-				: names;
-		},
+		suggest: (typed, ctx) =>
+			suggestPart(
+				typed,
+				(listed) => [
+					...machineList(ctx.lab)
+						.filter((m) => allowed(m, ctx) && !listed.includes(m.name))
+						.flatMap((m) => {
+							const nics = nicsOf(ctx.lab, m.name);
+							return [
+								machineSuggestion(m),
+								...(nics.length > 1 ? nics : []).map(({ nic }): Suggestion => {
+									const label = `${m.name}:${nicName(nic)}`;
+									return { insert: label, label, detail: plugDetail(ctx.lab, m, nic), hue: m.hue };
+								}),
+							];
+						}),
+					...switchCableSuggestions(ctx.lab).filter(({ label }) => !listed.includes(label)),
+				],
+				EVERY_MACHINE,
+			),
 		format: (s) => s.written,
 		schema: { type: "string" },
 	};
@@ -562,25 +569,24 @@ export function switches(): Value<SwitchSelection> {
 		about: "One switch (lan), a comma list (switch0,lan) or all.",
 		read(text, { lab }) {
 			if (text === ALL_MACHINES) return { switches: lab.switches, written: text };
-			const named = new Set<SwitchName>();
-			for (const { part, ...span } of listParts(text)) {
+			const named = readList(text, (part) => {
 				const on = lab.switches.find((name) => name === part);
-				if (on) named.add(on);
-				else if (part === "") return new Miss(undefined, span);
-				else
-					return new Miss(`No switch is called ${part}, so use ${list([...lab.switches, ALL_MACHINES], "or")}.`, span);
-			}
-			return { switches: lab.switches.filter((name) => named.has(name)), written: text };
+				if (on) return on;
+				const instead = `so use ${list([...lab.switches, ALL_MACHINES], "or")}`;
+				return part === "" ? new Miss() : new Miss(`No switch is called ${part}, ${instead}.`);
+			});
+			if (named instanceof Miss) return named;
+			return { switches: lab.switches.filter((name) => named.includes(name)), written: text };
 		},
-		suggest(typed, { lab }) {
-			const comma = typed.lastIndexOf(",");
-			const head = comma < 0 ? "" : typed.slice(0, comma + 1);
-			const listed = head.split(",");
-			const names = lab.switches
-				.filter((name) => !listed.includes(name))
-				.map((name) => ({ insert: head + name, label: name, detail: portsTaken(lab, name) }));
-			return head === "" ? [...names, { insert: ALL_MACHINES, label: ALL_MACHINES, detail: "every switch" }] : names;
-		},
+		suggest: (typed, { lab }) =>
+			suggestPart(
+				typed,
+				(listed) =>
+					lab.switches
+						.filter((name) => !listed.includes(name))
+						.map((name) => ({ insert: name, label: name, detail: portsTaken(lab, name) })),
+				{ insert: ALL_MACHINES, label: ALL_MACHINES, detail: "every switch" },
+			),
 		format: (selection) => selection.written,
 		schema: { type: "string" },
 	};
@@ -594,15 +600,11 @@ export function networks(): Value<string> {
 		noun: `a switch such as ${DEFAULT_SWITCH}, or none`,
 		about: `A switch or none for every NIC, or a comma list with one for each, eth0 first, such as ${DEFAULT_SWITCH},none. A NIC with none boots unplugged.`,
 		read(text, ctx) {
-			for (const { part, ...span } of listParts(text)) {
-				if (readNetwork(part, ctx.lab) === null) return new Miss(noNetwork(ctx, part), span);
-			}
-			return text;
+			const read = readList(text, (part) => readNetwork(part, ctx.lab) ?? new Miss(noNetwork(ctx, part)));
+			return read instanceof Miss ? read : text;
 		},
-		suggest(typed, { lab }) {
-			const head = typed.slice(0, typed.lastIndexOf(",") + 1);
-			return networksOf(lab).map((network) => ({ insert: head + network, label: network }));
-		},
+		suggest: (typed, { lab }) =>
+			suggestPart(typed, () => networksOf(lab).map((network) => ({ insert: network, label: network }))),
 		format: (written) => written,
 		schema: { type: "string" },
 	};
@@ -633,22 +635,14 @@ export function addresses(): Value<readonly (Address | null)[] | null> {
 		about:
 			"Each NIC's address, eth0 first, such as 10.1.0.1/24,none. none leaves it up without one. Left out, eth0 has one in 10.88.0.0/24. Needs count 1.",
 		read(text) {
-			const read: (Address | null)[] = [];
-			for (const { part, ...span } of listParts(text)) {
-				if (part === "none") {
-					read.push(null);
-					continue;
-				}
+			return readList(text, (part) => {
+				if (part === "none") return null;
 				const address = parseAddress(part);
-				if (isAddressFault(address)) return new Miss(addressFault(part, address), span, address.kind === "unreadable");
-				read.push(address);
-			}
-			return read;
+				if (!isAddressFault(address)) return address;
+				return new Miss(addressFault(part, address), undefined, address.kind === "unreadable");
+			});
 		},
-		suggest(typed) {
-			const head = typed.slice(0, typed.lastIndexOf(",") + 1);
-			return [{ insert: `${head}none`, label: "none", detail: "up, with no address" }];
-		},
+		suggest: (typed) => suggestPart(typed, () => [{ insert: "none", label: "none", detail: "up, with no address" }]),
 		format: (list) => (list ?? []).map((address) => (address ? addressStr(address) : "none")).join(","),
 		schema: { type: "string" },
 	};

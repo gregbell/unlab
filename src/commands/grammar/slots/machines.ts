@@ -18,7 +18,7 @@ import {
 	type SessionId,
 } from "../../../model/index.ts";
 import type { Suggestion } from "../../types.ts";
-import { list, Miss, POSITIVE_INTEGER, type ReadContext, type Value } from "../core.ts";
+import { list, Miss, POSITIVE_INTEGER, type ReadContext, readList, suggestPart, type Value } from "../core.ts";
 import { globMatch } from "../glob.ts";
 
 /** A machines argument as typed, expanded against the lab when it was read. */
@@ -79,8 +79,8 @@ function linkWord(m: Machine): string {
 	}
 }
 
-export function machineSuggestion(m: Machine, insert: string = m.name): Suggestion {
-	return { insert, label: m.name, detail: `${addressText(m)} · ${linkWord(m)}`, hue: m.hue };
+export function machineSuggestion(m: Machine): Suggestion {
+	return { insert: m.name, label: m.name, detail: `${addressText(m)} · ${linkWord(m)}`, hue: m.hue };
 }
 
 export function allowed(m: Machine, ctx: ReadContext): boolean {
@@ -220,28 +220,22 @@ export function target(): Value<MachineName | SessionId> {
 }
 
 /** The machines one part of a comma list names: `node2`, `node*` or `all`. */
-export function matchMachines(lab: LabState, part: string, span: Miss["part"]): readonly Machine[] | Miss {
+export function matchMachines(lab: LabState, part: string): readonly Machine[] | Miss {
 	const all = machineList(lab);
 	if (part === ALL_MACHINES) return all;
 	if (part.includes("*")) {
 		const matched = all.filter((m) => globMatch(part, m.name));
-		return matched.length > 0 ? matched : new Miss(noMatch(lab, part), span);
+		return matched.length > 0 ? matched : new Miss(noMatch(lab, part));
 	}
 	const m = findMachine(lab, part);
-	return m ? [m] : new Miss(noMachine(lab, part), span);
+	return m ? [m] : new Miss(noMachine(lab, part));
 }
 
-/** Each part of a comma list, with where it sits in the token. */
-export function listParts(
-	text: string,
-): readonly { readonly part: string; readonly start: number; readonly end: number }[] {
-	let start = 0;
-	return text.split(",").map((part) => {
-		const at = { part, start, end: start + part.length };
-		start = at.end + 1;
-		return at;
-	});
-}
+export const EVERY_MACHINE: Suggestion = {
+	insert: ALL_MACHINES,
+	label: ALL_MACHINES,
+	detail: "every machine that can take it",
+};
 
 /**
  * `node2`, `node1,node3`, `node*` or `all`. Expands to the machines in the
@@ -255,34 +249,29 @@ export function machines(): Value<Selection> {
 		noun: "machines such as node1,node3 or all",
 		about: "One machine (node2), a comma list (node1,node3), a glob (node*) or all.",
 		read(text, ctx) {
+			const named = readList(text, (part) => (part === "" ? new Miss() : matchMachines(ctx.lab, part)));
+			if (named instanceof Miss) return named;
 			const picked: MachineName[] = [];
 			const skipped: { name: MachineName; reason: string }[] = [];
-			for (const { part, ...span } of listParts(text)) {
-				if (part === "") return new Miss(undefined, span);
-				const matched = matchMachines(ctx.lab, part, span);
-				if (matched instanceof Miss) return matched;
-				for (const m of matched) {
-					if (allowed(m, ctx)) {
-						if (!picked.includes(m.name)) picked.push(m.name);
-					} else if (!skipped.some((s) => s.name === m.name)) {
-						skipped.push({ name: m.name, reason: PHASE_REASON[m.life.phase] });
-					}
+			for (const m of named.flat()) {
+				if (allowed(m, ctx)) {
+					if (!picked.includes(m.name)) picked.push(m.name);
+				} else if (!skipped.some((s) => s.name === m.name)) {
+					skipped.push({ name: m.name, reason: PHASE_REASON[m.life.phase] });
 				}
 			}
 			if (picked.length === 0) return wrongState(ctx, skipped);
 			return { machines: picked, skipped, written: text };
 		},
-		suggest(typed, ctx) {
-			const comma = typed.lastIndexOf(",");
-			const head = comma < 0 ? "" : typed.slice(0, comma + 1);
-			const listed = head.split(",");
-			const names = machineList(ctx.lab)
-				.filter((m) => allowed(m, ctx) && !listed.includes(m.name))
-				.map((m) => machineSuggestion(m, head + m.name));
-			return head === ""
-				? [...names, { insert: ALL_MACHINES, label: ALL_MACHINES, detail: "every machine that can take it" }]
-				: names;
-		},
+		suggest: (typed, ctx) =>
+			suggestPart(
+				typed,
+				(listed) =>
+					machineList(ctx.lab)
+						.filter((m) => allowed(m, ctx) && !listed.includes(m.name))
+						.map((m) => machineSuggestion(m)),
+				EVERY_MACHINE,
+			),
 		format: (s) => s.written,
 		schema: { type: "string" },
 	};
@@ -296,24 +285,17 @@ export function diskSizes(): Value<readonly GiB[] | null> {
 		noun: "sizes in GiB such as 1,4",
 		about: `Blank disks to add, as whole GiB each, such as 1,4: up to ${MAX_EXTRA_DISKS}, of 1 to ${MAX_EXTRA_GIB}. They are /dev/wdc and on, with no file system.`,
 		read(text) {
-			const parts = listParts(text);
-			const read: GiB[] = [];
-			for (const { part, ...span } of parts) {
+			const read = readList(text, (part) => {
 				const size = POSITIVE_INTEGER.test(part) ? parseGiB(Number(part)) : null;
-				if (size === null) {
-					const why = `--extra-disk wants whole GiB from 1 to ${MAX_EXTRA_GIB}, such as 1,4, not ${part || "nothing"}.`;
-					return new Miss(why, span, false);
-				}
-				read.push(size);
-			}
-			if (read.length <= MAX_EXTRA_DISKS) return read;
+				const why = `--extra-disk wants whole GiB from 1 to ${MAX_EXTRA_GIB}, such as 1,4, not ${part || "nothing"}.`;
+				return size ?? new Miss(why, undefined, false);
+			});
+			if (read instanceof Miss || read.length <= MAX_EXTRA_DISKS) return read;
 			const most = `A machine has up to ${MAX_EXTRA_DISKS} extra disks, and --extra-disk names ${read.length}.`;
 			return new Miss(most, undefined, false);
 		},
-		suggest(typed) {
-			const head = typed.slice(0, typed.lastIndexOf(",") + 1);
-			return [1, 4, 16].map((size) => ({ insert: `${head}${size}`, label: `${size} GiB` }));
-		},
+		suggest: (typed) =>
+			suggestPart(typed, () => [1, 4, 16].map((size) => ({ insert: String(size), label: `${size} GiB` }))),
 		format: (sizes) => (sizes ?? []).join(","),
 		schema: { type: "string" },
 	};

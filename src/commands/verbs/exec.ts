@@ -1,5 +1,4 @@
 import {
-	ALL_MACHINES,
 	type HueNo,
 	type LabState,
 	type Machine,
@@ -9,7 +8,6 @@ import {
 	type SessionId,
 } from "../../model/index.ts";
 import { defineVerb, refuse } from "../define.ts";
-import { globMatch } from "../grammar/glob.ts";
 import * as slots from "../grammar/slots.ts";
 import type { ReportBlock } from "../types.ts";
 import { andList, count } from "./words.ts";
@@ -44,6 +42,12 @@ interface Target {
 	readonly label: string;
 }
 
+/** A machine that one part of the list names, with the session asked for, or null for its active one. */
+interface Named {
+	readonly m: Machine;
+	readonly session: SessionId | null;
+}
+
 const BUSY = "running a program";
 
 /**
@@ -62,45 +66,28 @@ function consoles(): slots.Value<ExecTargets> {
 		about:
 			"Where to type: a machine (node2) for its active session, a session (node2:sh1), a comma list of either, a glob (node*) or all.",
 		read(text, ctx) {
+			const named = slots.readList(text, (part): readonly Named[] | slots.Miss => {
+				if (part === "") return new slots.Miss();
+				if (!part.includes(":")) {
+					const matched = slots.matchMachines(ctx.lab, part);
+					return matched instanceof slots.Miss ? matched : matched.map((m) => ({ m, session: null }));
+				}
+				const read = target.read(part, ctx);
+				if (read instanceof slots.Miss) return read;
+				const address = parseSessionId(read);
+				const m = address && machineList(ctx.lab).find((one) => one.name === address.machine);
+				return address && m ? [{ m, session: address.session }] : [];
+			});
+			if (named instanceof slots.Miss) return named;
 			const picks: Picked[] = [];
 			const skipped: Skip[] = [];
-			const all = machineList(ctx.lab);
-			const add = (m: Machine, session: SessionId | null) => {
-				if (!picks.some((p) => p.machine === m.name && p.session === session)) {
-					picks.push({ machine: m.name, hue: m.hue, session });
-				}
-			};
-			const pick = (m: Machine) => {
-				if (m.life.phase === "ready") add(m, null);
-				else if (!skipped.some((s) => s.target === m.name)) {
-					skipped.push({ target: m.name, machine: m.name, hue: m.hue, reason: slots.PHASE_REASON[m.life.phase] });
-				}
-			};
-			let start = 0;
-			for (const part of text.split(",")) {
-				const span = { start, end: start + part.length };
-				start = span.end + 1;
-				if (part === "") return new slots.Miss(undefined, span);
-				if (part.includes(":")) {
-					const read = target.read(part, ctx);
-					if (read instanceof slots.Miss) {
-						const at = read.part ?? { start: 0, end: part.length };
-						const where = { start: span.start + at.start, end: span.start + at.end };
-						return new slots.Miss(read.message, where, read.fixable);
+			for (const { m, session } of named.flat()) {
+				if (session === null && m.life.phase !== "ready") {
+					if (!skipped.some((s) => s.target === m.name)) {
+						skipped.push({ target: m.name, machine: m.name, hue: m.hue, reason: slots.PHASE_REASON[m.life.phase] });
 					}
-					const address = parseSessionId(read);
-					const m = address && all.find((one) => one.name === address.machine);
-					if (address && m) add(m, address.session);
-				} else if (part === ALL_MACHINES) {
-					all.forEach(pick);
-				} else if (part.includes("*")) {
-					const matched = all.filter((m) => globMatch(part, m.name));
-					if (matched.length === 0) return new slots.Miss(slots.noMatch(ctx.lab, part), span);
-					matched.forEach(pick);
-				} else {
-					const m = all.find((one) => one.name === part);
-					if (!m) return new slots.Miss(slots.noMachine(ctx.lab, part), span);
-					pick(m);
+				} else if (!picks.some((p) => p.machine === m.name && p.session === session)) {
+					picks.push({ machine: m.name, hue: m.hue, session });
 				}
 			}
 			if (picks.length === 0) {
@@ -112,16 +99,11 @@ function consoles(): slots.Value<ExecTargets> {
 			return { picks, skipped, written: text };
 		},
 		suggest(typed, ctx) {
-			const comma = typed.lastIndexOf(",");
-			const part = typed.slice(comma + 1);
+			const part = typed.slice(typed.lastIndexOf(",") + 1);
 			const colon = part.indexOf(":");
 			if (colon < 0) return machines.suggest(typed, ctx);
-			const head = typed.slice(0, comma + 1);
-			const machine = part.slice(0, colon);
-			return target
-				.suggest(part, ctx)
-				.filter((s) => s.insert.startsWith(`${machine}:`))
-				.map((s) => ({ ...s, insert: head + s.insert }));
+			const sessions = target.suggest(part, ctx);
+			return slots.suggestPart(typed, () => sessions.filter((s) => s.insert.startsWith(part.slice(0, colon + 1))));
 		},
 		format: (t) => t.written,
 		schema: { type: "string" },

@@ -105,6 +105,36 @@ export function list(words: readonly string[], conjunction: string): string {
 	return `${words.slice(0, -1).join(", ")} ${conjunction} ${words[words.length - 1]}`;
 }
 
+/** Each part of a comma list read in turn. A part that does not fit is the miss, pointed at in the token. */
+export function readList<T>(text: string, readPart: (part: string) => T | Miss): readonly T[] | Miss {
+	const read: T[] = [];
+	let start = 0;
+	for (const part of text.split(",")) {
+		const value = readPart(part);
+		if (value instanceof Miss) {
+			const at = value.part ?? { start: 0, end: part.length };
+			return new Miss(value.message, { start: start + at.start, end: start + at.end }, value.fixable);
+		}
+		read.push(value);
+		start += part.length + 1;
+	}
+	return read;
+}
+
+/**
+ * For the part of a comma list under the caret, each written after the parts
+ * before it, which `forPart` is given. `all` is offered for the first part only.
+ */
+export function suggestPart(
+	typed: string,
+	forPart: (listed: readonly string[]) => readonly Suggestion[],
+	all?: Suggestion,
+): readonly Suggestion[] {
+	const head = typed.slice(0, typed.lastIndexOf(",") + 1);
+	const next = forPart(head.split(",")).map((s) => ({ ...s, insert: head + s.insert }));
+	return head === "" && all ? [...next, all] : next;
+}
+
 export const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
 
 export function count(
