@@ -115,6 +115,49 @@ function send(store: Store, ...steps: Step[]) {
 const run = (mounted: Mounted<HTMLElement>, line: string, source: "bar" | "button" = "bar") =>
 	mounted.services.commands.run(line, source);
 
+describe("batched Lab Commands", () => {
+	async function scheduled() {
+		const pending: (() => void)[] = [];
+		const mounted = await mount("unlab-desktop", {
+			state: two(),
+			liveCommands: true,
+			schedule: (flush) => pending.push(flush),
+		});
+		return {
+			...mounted,
+			flush: async () => {
+				for (const flush of pending.splice(0)) flush();
+				await mounted.settle();
+			},
+		};
+	}
+	it("opens capture even when ordinary commands roll over history before the frame", async () => {
+		const mounted = await scheduled();
+		await run(mounted, "capture switch0");
+		for (let i = 0; i < 210; i++) await run(mounted, "ls");
+		await mounted.flush();
+		expect(shown("Packet inspector")).toBe(true);
+	});
+	it("delivers distinct terminal targets and geometry in completion order", async () => {
+		const mounted = await scheduled();
+		await run(mounted, "focus node1 --max");
+		await run(mounted, "sh node2");
+		await run(mounted, "focus node1 --main");
+		await mounted.flush();
+		expect(win("node1 · terminal")?.dataset.max).toBe("true");
+		expect(shown("node2 · terminal 1")).toBe(true);
+		expect(active()).toBe("node1 · terminal");
+	});
+	it("binds concurrent focus requests before another command changes the active session", async () => {
+		const mounted = await scheduled();
+		await Promise.all([run(mounted, "focus node1 --max"), run(mounted, "sh node1")]);
+		await mounted.flush();
+		expect(win("node1 · terminal")?.dataset.max).toBe("true");
+		expect(win("node1 · terminal 1")?.dataset.max).toBe("false");
+		expect(active()).toBe("node1 · terminal 1");
+	});
+});
+
 describe("the desktop's windows", () => {
 	it("opens an empty lab on Welcome, with Rack manager and Topology behind it and nothing in the dock", async () => {
 		await desktop(lab());
