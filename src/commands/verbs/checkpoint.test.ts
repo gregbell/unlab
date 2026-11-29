@@ -88,6 +88,23 @@ describe("checkpoint", () => {
 		}
 	});
 
+	it("tells a person when the guest stops or fails before the checkpoint is saved", async () => {
+		const lab = await oneMachine();
+		const cut = "node1 stopped before checkpoint cut was saved.";
+		const announced = () => lab.effects.flatMap((effect) => (effect.type === "announce" ? [effect.text] : []));
+		for (const [attempt, go] of [
+			[1, () => lab.runtime({ type: "vm/halted", machine: "node1", attempt: 1, next: "reboot", closed: [] })],
+			[2, () => lab.runtime({ type: "vm/failed", machine: "node1", attempt: 2, reason: "The guest crashed." })],
+		] as const) {
+			if (attempt === 2) lab.runtime({ type: "vm/ready", machine: "node1", attempt, bootMs: 1 });
+			await lab.run("checkpoint node1 cut");
+			lab.effects.length = 0;
+			go();
+			expect(announced().join(" ")).toContain(cut);
+			expect(lab.store.state.machines.node1?.unsaved).toMatchObject({ reason: cut });
+		}
+	});
+
 	it("refuses a name it cannot have, and a machine that is busy or not there to save", async () => {
 		const lab = await oneMachine();
 		await saved(lab, "before", 1);
