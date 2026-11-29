@@ -39,6 +39,7 @@ for (const count of [2, 4]) {
 		}
 		for (let n = 1; n <= count / 2; n++) {
 			await typed(page, `focus node1:sh${n}`);
+			await expect(screen(page, "node1", `sh${n}`).getByRole("textbox")).toBeFocused();
 			await page.keyboard.type(`echo ownership-$((20 + ${n}))`);
 			await page.keyboard.press("Enter");
 			await expect(screen(page, "node1", `sh${n}`)).toContainText(`ownership-${20 + n}`);
