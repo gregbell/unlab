@@ -73,8 +73,10 @@ test("secondary shells restore after a slow guest boot", async ({ page }) => {
 	await expect(screen(page, "node1", "sh2")).toContainText("⇒");
 	for (const n of [1, 2]) {
 		await typed(page, `focus node1:sh${n}`);
-		await page.keyboard.type(`echo restored-${n}\n`);
-		await expect(screen(page, "node1", `sh${n}`)).toContainText(`restored-${n}`);
+		await screen(page, "node1", `sh${n}`).click();
+		await page.keyboard.type(`echo restored-$((40 + ${n}))`);
+		await page.keyboard.press("Enter");
+		await expect(screen(page, "node1", `sh${n}`)).toContainText(`restored-${40 + n}`);
 		await expect(page.locator(`unlab-terminal[session="node1:sh${n}"]`)).toHaveCount(1);
 	}
 });

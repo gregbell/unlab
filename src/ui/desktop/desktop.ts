@@ -230,7 +230,7 @@ class Desktop extends UnlabElement {
 		);
 		if (!windows.length) return;
 		const number = this.#lab.machines[machine]?.n;
-		const signal = AbortSignal.any([this.#clean.signal, AbortSignal.timeout(90000)]);
+		const signal = this.#clean.signal;
 		try {
 			await this.app.store.until(
 				(s) => s.machines[machine]?.n !== number || s.machines[machine]?.life.phase === "ready",
@@ -242,6 +242,10 @@ class Desktop extends UnlabElement {
 				if (w.kind !== "console" || !this.#windows.items.includes(w) || w.state === "closed") continue;
 				const session = shellOpened(await this.#run(`sh ${machine}`));
 				if (!session) return;
+				const current = this.#lab.machines[machine];
+				if (signal.aborted || !current || current.n !== number || current.life.phase !== "ready") return;
+				if (!this.#windows.items.some((item) => item === w && item.state !== "closed")) continue;
+				if (!this.#lab.sessions[session]) continue;
 				this.#windows.bindSession(w, session);
 			}
 		} catch (error) {
