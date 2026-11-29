@@ -9,13 +9,12 @@ import {
 	parseDefaultName,
 } from "../net/index.ts";
 import { cableEffects } from "./cables.ts";
-import { CONDITION_PARTS, conditionEffects, conditionsOf, hasConditions, isConditionsFault } from "./conditions.ts";
+import { CONDITION_PARTS, conditionsOf, hasConditions, isConditionsFault } from "./conditions.ts";
 import { FIRST_SETS, MAX_EXTRA_DISKS, parseGiB } from "./disks.ts";
 import { identity, isNameFault, parseCheckpointName, parseMachineName, parseSwitchName } from "./identity.ts";
 import { type BootNode, bootMachines } from "./machines.ts";
 import { addPanes, focusPane, keyboardHolder, parkPane, toggleMaximise } from "./panes.ts";
-import { heldSettings } from "./port-settings.ts";
-import { parseCost, parsePriority, stpEffects } from "./stp.ts";
+import { parseCost, parsePriority } from "./stp.ts";
 import { machineList, plugsOf, samePort } from "./topology.ts";
 import {
 	type Checkpoint,
@@ -43,7 +42,8 @@ import {
 	type VlanId,
 	type VlanPort,
 } from "./types.ts";
-import { parseVlanId, vlanEffects, vlanList } from "./vlans.ts";
+import { settleSwitches } from "./update.ts";
+import { parseVlanId, vlanList } from "./vlans.ts";
 
 export function saveWorkspace(state: LabState): string {
 	const nodes = machineList(state)
@@ -418,23 +418,15 @@ export function restoreWorkspace(base: LabState, raw: string | null): Step {
 		saved.nextN <= Math.max(0, ...nodes.map((n) => n.identity.n))
 	)
 		return invalid();
-	const wired: LabState = { ...base, switches, switchCables, stp, priorities };
+	const wired: LabState = { ...base, switches, switchCables, stp, priorities, portVlans: vlans, portCosts: costs };
 	const booted = bootMachines(wired, nodes, saved.nextN, 0);
-	// A machine that failed holds no port, so the one it held is in VLAN 1 and costs 20000.
-	const state = {
-		...booted.state,
-		portVlans: heldSettings(booted.state, vlans),
-		portCosts: heldSettings(booted.state, costs),
-	};
-	// The spanning tree first, so no cable carries a frame before its switches have agreed on it. Then the cables, what
-	// their ports carry and how they treat frames, so a machine's first frame crosses them.
-	const effects = [
-		...stpEffects(state),
-		...cableEffects(wired),
-		...vlanEffects(state),
-		...conditionEffects(state),
-		...booted.effects,
-	];
+	// Settled as any change is, from a lab that has none of it. A machine that failed holds no port, so the one it held
+	// is in VLAN 1 and costs 20000.
+	const settled = settleSwitches(base, booted.state);
+	const { state } = settled;
+	// The spanning tree and what each port carries and how it treats frames first, so no cable carries a frame before
+	// its switches have agreed on it. Then the cables, so a machine's first frame crosses them.
+	const effects = [...settled.effects, ...cableEffects(state), ...booted.effects];
 	const order = Array.isArray(saved.order) ? saved.order : [];
 	const sorted = [...state.rail].sort((a, b) => order.indexOf(a) - order.indexOf(b));
 	let panes = addPanes(base.panes, sorted);

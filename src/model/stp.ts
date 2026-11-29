@@ -222,21 +222,3 @@ export function treeRoleText(port: Pick<TreePort, "role" | "state"> | undefined)
 	const word = treeWord(port);
 	return [`${port.role} port`, ...(word ? [word] : [])].join(" · ");
 }
-
-/**
- * The effects that give a saved lab's switches their priorities and its ports their costs, and then have its
- * switches take part again, before their cables are in.
- */
-export function stpEffects({
-	stp,
-	priorities,
-	portCosts,
-}: Pick<LabState, "stp" | "priorities" | "portCosts">): readonly Effect[] {
-	return [
-		...Object.entries(priorities).flatMap(([name, priority]): Effect[] =>
-			priority === undefined ? [] : [{ type: "switch/priority", switch: name as SwitchName, priority }],
-		),
-		...portCosts.map(({ port, cost }): Effect => ({ type: "port/cost", port, cost })),
-		...stp.map((name): Effect => ({ type: "switch/stp", switch: name, on: true })),
-	];
-}

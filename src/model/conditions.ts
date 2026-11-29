@@ -268,8 +268,3 @@ export function settleConditions(before: LabState, after: LabState): readonly Ef
 	if (was.length === 0 && now.length === 0) return [];
 	return settlePortSetting(CONDITIONS, was, now, after.switches);
 }
-
-/** The effects that give a saved lab's cables their conditions back. */
-export function conditionEffects(state: Wired): readonly Effect[] {
-	return impaired(state).map(({ port, conditions }) => ({ type: "port/conditions", port, conditions }));
-}

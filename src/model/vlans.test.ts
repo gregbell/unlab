@@ -144,7 +144,7 @@ describe("a port's VLAN", () => {
 describe("a saved lab", () => {
 	const reloaded = (s: LabState) => restoreWorkspace(initialState(IMAGES, WIDE), saveWorkspace(s));
 
-	test("has each port's VLAN as it was, and tells the switches once its cables are in, before its machines boot", () => {
+	test("has each port's VLAN as it was, and tells the switches before its cables are in and its machines boot", () => {
 		const set = run(lab(), vlan(port0(1), access(10)), vlan(port0(8), trunk([10, 20], 20)));
 		const { state, effects } = reloaded(set);
 		expect(state.portVlans).toEqual(set.portVlans);
@@ -154,7 +154,7 @@ describe("a saved lab", () => {
 			{ type: "port/vlan", port: port0(1), vlan: access(10) },
 			{ type: "port/vlan", port: port0(8), vlan: trunk([10, 20], 20) },
 		]);
-		expect(types.lastIndexOf("cable/attach")).toBeLessThan(types.indexOf("port/vlan"));
+		expect(types.lastIndexOf("port/vlan")).toBeLessThan(types.indexOf("cable/attach"));
 		expect(types.lastIndexOf("port/vlan")).toBeLessThan(types.indexOf("vm/boot"));
 	});
 

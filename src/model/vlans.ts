@@ -8,7 +8,6 @@ import { samePort } from "./topology.ts";
 import {
 	DEFAULT_PORT_VLAN,
 	DEFAULT_VLAN,
-	type Effect,
 	type LabState,
 	MAX_VLAN,
 	MIN_VLAN,
@@ -92,9 +91,4 @@ export function settleVlans(before: LabState, after: LabState): Step {
 	const kept = heldSettings(after, after.portVlans);
 	const state = kept.length === after.portVlans.length ? after : { ...after, portVlans: kept };
 	return step(state, settlePortSetting(VLAN, before.portVlans, kept, state.switches));
-}
-
-/** The effects that put a saved lab's ports back as they were, once their cables are in. */
-export function vlanEffects({ portVlans }: Pick<LabState, "portVlans">): readonly Effect[] {
-	return portVlans.map(({ port, vlan }) => ({ type: "port/vlan", port, vlan }));
 }
