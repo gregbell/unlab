@@ -70,8 +70,9 @@ Each command entry starts with a synopsis showing which arguments you can use.
 ## Writing an exercise
 
 Start with a Markdown file. The first `#` heading names the exercise. Each `##`
-heading starts a step. With no title the window shows the file name. For a
-worked example, see [Pull the cable](../exercises/pull-the-cable.md).
+heading appears in the sidebar, including the final teardown heading. With no
+title the window shows the file name. For a worked example, see
+[Pull the cable](../exercises/pull-the-cable.md).
 
 On a code fence, write `lab` for commands to type in the command bar or
 `sh client` for commands to type in the terminal on a machine named `client`.

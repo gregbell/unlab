@@ -68,3 +68,23 @@ it("opens a relative Markdown link through the same reader", async () => {
 	await page.getByRole("link", { name: "Next" }).click();
 	expect(actions.openExercise).toHaveBeenCalledWith("https://example.org/exercises/second.md", expect.any(AbortSignal));
 });
+
+it("lists each level-two heading in order and opens teardown without running it", async () => {
+	const { view, actions } = open();
+	view.exercise = parseExercise(
+		[lesson, "### Notes", "## Put the lab back", "```lab teardown", "rm client", "```"].join("\n"),
+		source,
+	);
+	await view.updateComplete;
+	expect([...view.querySelectorAll("nav ol button")].map((button) => button.lastChild?.textContent?.trim())).toEqual([
+		"Connect",
+		"Continue",
+		"Put the lab back",
+	]);
+	await page.getByRole("button", { name: "Put the lab back", exact: true }).click();
+	expect(view.querySelector(".exercise-lifecycle[open] summary")?.getAttribute("data-heading")).toBe(
+		"put-the-lab-back",
+	);
+	await expect.element(page.getByText("0 of 1 steps complete")).toBeVisible();
+	expect(actions.runBlock).not.toHaveBeenCalled();
+});

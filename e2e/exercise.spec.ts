@@ -59,7 +59,7 @@ test("a shared exercise opens inert, runs checks and confirms removal", async ({
 	await expect(manual.getByRole("heading", { name: "Cutting and removing cables" })).toBeInViewport();
 	await manual.getByRole("button", { name: "Close Manual" }).click();
 	await reader.locator("summary").filter({ hasText: "Put the lab back" }).click();
-	await reader.getByRole("button", { name: "Put the lab back" }).click();
+	await reader.getByRole("article").getByRole("button", { name: "Put the lab back" }).click();
 	page.once("dialog", async (dialog) => {
 		expect(dialog.message()).toContain("client");
 		await dialog.accept();

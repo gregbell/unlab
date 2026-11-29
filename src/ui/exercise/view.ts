@@ -223,11 +223,11 @@ export class UnlabExercise extends UnlabElement {
 		}
 	}
 
-	#lifecycle(kind: Lifecycle, code: string, title: string, blocks: ExerciseBlock[] = []) {
+	#lifecycle(kind: Lifecycle, code: string, title: string, blocks: ExerciseBlock[] = [], headingId?: string) {
 		const action: Activity = { kind, code };
 		const result = this.#results.get(kind);
 		const label = kind === "setup" ? "Run setup" : "Put the lab back";
-		return html`<details class="exercise-lifecycle"><summary><span>${title}</span>
+		return html`<details class="exercise-lifecycle"><summary data-heading=${headingId ?? nothing}>${headingId === undefined ? html`<span>${title}</span>` : html`<h2>${title}</h2>`}
 			<span class="exercise-state">${this.#busy?.kind === kind ? "Running…" : result?.passed ? "Complete" : result ? "Failed" : "Ready"}</span>
 		</summary><div class="exercise-section">
 			${blocks.map((block) => this.#block(block))}
@@ -241,6 +241,7 @@ export class UnlabExercise extends UnlabElement {
 	override render() {
 		const doc = this.exercise;
 		if (!doc) return nothing;
+		const sections = doc.teardown ? [...doc.steps, doc.teardown] : doc.steps;
 		const counted = doc.steps.filter((step) => checksOf(step).length);
 		const current = counted.find((step) => !this.#complete(step));
 		const passed = counted.filter((step) => this.#complete(step)).length;
@@ -251,16 +252,16 @@ export class UnlabExercise extends UnlabElement {
 				<strong>${doc.title}</strong>
 				${counted.length ? html`<p role="status">${passed} of ${counted.length} steps complete</p><progress max=${counted.length} value=${passed} aria-label="Steps complete"></progress>` : nothing}
 				${
-					doc.steps.length
-						? html`<h2>Steps</h2><ol role="list">${doc.steps.map(
+					sections.length
+						? html`<h2>Steps</h2><ol role="list">${sections.map(
 								(
 									step,
 								) => html`<li><button aria-current=${current === step ? "step" : nothing} @click=${() => this.#goTo(`#${encodeURIComponent(step.id)}`)}>
-					${this.#complete(step) ? html`<span aria-label="Complete">✓ </span>` : nothing}${step.title}</button></li>`,
+					<span aria-hidden="true" class="exercise-nav-icon">${step === doc.teardown ? "↶" : this.#complete(step) ? "✓" : step === current ? "◌" : "○"}</span> ${step.title}</button></li>`,
 							)}</ol>`
 						: nothing
 				}
-				${doc.manualLinks.length ? html`<h2>Manual</h2><ul role="list">${doc.manualLinks.map((link) => html`<li><button @click=${() => this.actions.openManual(link.chapter, link.anchor)}>${link.text}</button></li>`)}</ul>` : nothing}
+				${doc.manualLinks.length ? html`<h2>From the Manual</h2><ul role="list">${doc.manualLinks.map((link) => html`<li><button @click=${() => this.actions.openManual(link.chapter, link.anchor)}>${link.text}</button></li>`)}</ul>` : nothing}
 			</nav>
 			<article aria-label=${doc.title}><div class="markdown-content">
 				<p class="exercise-meta">${["Exercise", doc.level, doc.minutes === undefined ? undefined : `${doc.minutes} min`].filter(Boolean).join(" · ")}</p>
@@ -275,7 +276,7 @@ export class UnlabExercise extends UnlabElement {
 					<div class="exercise-section">${step.blocks.map((block) => this.#block(block))}</div>
 				</details>`,
 				)}
-				${doc.teardown ? this.#lifecycle("teardown", doc.teardown.code, doc.teardown.title, doc.teardown.blocks) : nothing}
+				${doc.teardown ? this.#lifecycle("teardown", doc.teardown.code, doc.teardown.title, doc.teardown.blocks, doc.teardown.id) : nothing}
 				<footer>Source <a class="exercise-source" href=${doc.source} target="_blank" rel="noopener noreferrer">${doc.source}</a></footer>
 				${this.#navigationError ? html`<p role="alert">${this.#navigationError}</p>` : nothing}
 			</div></article>

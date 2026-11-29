@@ -72,6 +72,11 @@
 		overflow-wrap: anywhere;
 	}
 
+	.exercise-nav-icon {
+		display: inline-block;
+		width: 1.3em;
+	}
+
 	.exercise-layout nav button:hover {
 		background: var(--line);
 		color: var(--text);
@@ -121,7 +126,8 @@
 		padding: 10px 12px;
 	}
 
-	.exercise-step > summary h2 {
+	.exercise-step > summary h2,
+	.exercise-lifecycle > summary h2 {
 		display: inline;
 		margin: 0;
 		font-size: var(--fs-title);

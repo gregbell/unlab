@@ -30,7 +30,7 @@ export interface ExerciseDocument {
 	intro: ExerciseBlock[];
 	steps: ExerciseStep[];
 	setup?: string;
-	teardown?: { title: string; blocks: ExerciseBlock[]; code: string };
+	teardown?: ExerciseStep & { code: string };
 	manualLinks: { chapter: string; anchor: string; text: string }[];
 }
 
@@ -269,7 +269,7 @@ export function parseExercise(markdownSource: string, source: string): ExerciseD
 				if (!step || doc.teardown) throw new Error("Use one teardown block in the final section.");
 				flush();
 				doc.steps.pop();
-				doc.teardown = { title: step.title, blocks, code: token.text };
+				doc.teardown = { ...step, code: token.text };
 			} else {
 				const cmd = command(token.text, token.lang);
 				if (!cmd) ordinary.push(token);
