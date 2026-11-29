@@ -59,10 +59,34 @@ test("an exited shell retires its terminal and saved frame", async ({ page }) =>
 	await screen(page, "node1", "sh1").click();
 	await page.keyboard.type("exit\n");
 	await expect(terminal(page, "node1", "sh1")).toHaveCount(0);
-	await expect.poll(() => page.evaluate(() => localStorage.getItem("unlab.desktop.layout.v1"))).not.toContain("node1:sh1");
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem("unlab.desktop.layout.v1")))
+		.not.toContain("node1:sh1");
 	await page.reload();
 	await status(page, "1 of 1 ready");
 	await expect(terminal(page, "node1", "sh1")).toHaveCount(0);
+});
+
+test("reboot retires minimized and closed shell frames", async ({ page }) => {
+	await openLab(page);
+	await typed(page, "spawn 1 alpine");
+	await status(page, "1 of 1 ready");
+	await typed(page, "sh node1");
+	await terminal(page, "node1", "sh1").getByRole("button", { name: "Minimize node1 · terminal 1" }).click();
+	await expect(page.getByRole("button", { name: "Restore node1 · terminal 1 from dock" })).toBeVisible();
+	await typed(page, "sh node1");
+	await terminal(page, "node1", "sh2").getByRole("button", { name: "Close node1 · terminal 2" }).click();
+	expect(await page.evaluate(() => localStorage.getItem("unlab.desktop.layout.v1"))).toContain("node1:sh2");
+	await typed(page, "reboot node1");
+	await status(page, "1 of 1 ready");
+	await expect(page.getByRole("button", { name: "Restore node1 · terminal 1 from dock" })).toHaveCount(0);
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem("unlab.desktop.layout.v1")))
+		.not.toMatch(/node1:sh[12]/);
+	await page.reload();
+	await status(page, "1 of 1 ready");
+	await expect(terminal(page, "node1", "sh1")).toHaveCount(0);
+	await expect(terminal(page, "node1", "sh2")).toHaveCount(0);
 });
 
 for (const image of ["alpine", "debian"]) {
@@ -100,7 +124,7 @@ for (const image of ["alpine", "debian"]) {
 
 		expect(await listed(page)).toEqual(before);
 		expect(await root(page, "box", "grep MemTotal /proc/meminfo")).toBe(memory);
-		await expect(terminal(page, "box", "sh1").locator("unlab-terminal")).toHaveCount(0);
+		await expect(terminal(page, "box", "sh1")).toHaveCount(0);
 		expect(await heard(page)).toContain("box rebooting. sh1 closed with it.");
 		const text = await consoleText(page, "box");
 		expect(text).toContain("box is rebooting. sh1 closed with it.");
@@ -133,7 +157,7 @@ for (const image of ["alpine", "debian"]) {
 		await expect(screen(page, "node1", "sh1")).toContainText("⇒");
 		await screen(page, "node1", "sh1").click();
 		await page.keyboard.type("echo kept > ~/kept; reboot\n");
-		await expect(terminal(page, "node1", "sh1").locator("unlab-terminal")).toHaveCount(0);
+		await expect(terminal(page, "node1", "sh1")).toHaveCount(0);
 		await expect.poll(() => consoleText(page, "node1")).toContain("node1 is rebooting. sh1 closed with it.");
 		// The console has the note as the machine starts booting, and the desktop shows that on its next frame.
 		await expect(rail(page, "node1")).toContainText("booting");

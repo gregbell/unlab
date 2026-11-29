@@ -134,6 +134,7 @@ class Desktop extends UnlabElement {
 
 	/** Opens and closes windows as the lab changed from `before` to `next`. */
 	#follow(before: LabState, next: LabState) {
+		if (next.sessions !== before.sessions) this.#windows.reconcileShells(next.sessions);
 		if (next.rail !== before.rail || next.switches !== before.switches) {
 			this.#windows.align(next);
 			if (this.#picked?.kind === "switch" && !next.switches.includes(this.#picked.name)) this.#picked = null;

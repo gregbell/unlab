@@ -211,6 +211,26 @@ export class WindowManager implements ReactiveController {
 		this.changed();
 	}
 
+	reconcileShells(sessions: LabState["sessions"]): void {
+		const ids = new Set<string>();
+		this.#layout.items = this.#layout.items.filter((w) => {
+			if (w.kind !== "console" || this.restoring(w)) return true;
+			const ref = parseSessionId(w.session);
+			if (!ref?.shell || sessions[ref.session]) return true;
+			ids.add(w.id);
+			this.#cancelFlight(w);
+			return false;
+		});
+		if (!ids.size) return;
+		if (this.#drag && ids.has(this.#drag.w.id)) {
+			this.#drag = null;
+			this.#snap = null;
+		}
+		if (ids.has(this.active)) this.active = this.#front?.id ?? "";
+		if (this.typing && ids.has(this.typing)) this.typing = null;
+		this.changed();
+	}
+
 	get #front() {
 		return this.windows.filter(visible).sort((a, b) => b.z - a.z)[0];
 	}
