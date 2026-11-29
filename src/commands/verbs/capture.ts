@@ -17,6 +17,7 @@ export const capture = defineVerb({
 	},
 	describe: (plan) =>
 		plan.filter === "" ? "show every captured frame" : `show captured frames matching ${plan.filter}`,
+	window: () => ({ kind: "inspector" }),
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/capture", filter: plan.filter });
 		await deps.until((s) => s.capture.filter === plan.filter, ctx.signal);

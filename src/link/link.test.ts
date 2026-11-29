@@ -1,52 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { createRegistry, isLineError, parseLine, VERBS } from "../commands/index.ts";
-import { createStore, initialState } from "../model/index.ts";
+import { storeLab } from "../../test/support/store-lab.ts";
 import type { Feature, FromCli, FromLab, ToolInfo } from "../streams/index.ts";
 import { FORGOTTEN, type LinkDeps, type LinkMemory, type LinkSocket, linkAsked, startLink } from "./link.ts";
-
-/** The real store and every verb; the runtime stand-in answers vm/stop so removals finish. */
-function storeLab() {
-	const store = createStore(
-		initialState([{ name: "alpine", label: "alpine 3.24" }], { width: 1300, height: 500 }),
-		(effect) => {
-			if (effect.type !== "vm/stop") return;
-			const { machine, attempt } = effect;
-			store.dispatchRuntime({ type: "vm/stopped", machine, attempt, clean: true, at: 0 });
-		},
-	);
-	const registry = createRegistry(
-		{
-			state: () => store.state,
-			dispatch: (event) => store.dispatchCommand(event),
-			until: store.until,
-			now: () => store.state.now,
-			carried: () => undefined,
-			switches: { macTable: () => [], totals: () => ({ in: 0, delivered: 0, flooded: 0 }), now: () => 0 },
-			capture: { frames: () => [], startedAt: 0 },
-			download: () => {},
-			exec: { inject: () => Promise.reject(new Error("This test has no exec port.")) },
-			files: { write: () => Promise.reject(new Error("This test has no file port.")) },
-		},
-		VERBS,
-	);
-	const run = async (text: string) => {
-		const line = parseLine(registry, text, store.state);
-		if (isLineError(line) || line.danger) throw new Error(`${text} should parse and be safe`);
-		await line.run({ source: "bar", signal: new AbortController().signal });
-	};
-	return {
-		store,
-		registry,
-		run,
-		/** Spawns `count` alpine machines and brings them all to ready. */
-		async lab(count: number) {
-			await run(`spawn ${count} alpine`);
-			for (const machine of store.state.rail) {
-				store.dispatchRuntime({ type: "vm/ready", machine, attempt: 1, bootMs: 3582 });
-			}
-		},
-	};
-}
 
 class FakeSocket implements LinkSocket {
 	readonly said: FromLab[] = [];
@@ -224,6 +179,25 @@ test("machines are told as they come and change", async () => {
 	expect(socket.said).toHaveLength(before);
 });
 
+test("a tick of the lab's clock serializes neither the machines nor the tools again", async () => {
+	const { link, lab, linked } = rig();
+	link.set(true);
+	const socket = await linked(["tools"]);
+	await lab.lab(1);
+	const before = socket.said.length;
+	const stringify = vi.spyOn(JSON, "stringify");
+	try {
+		for (let i = 1; i <= 3; i++) lab.store.dispatchRuntime({ type: "tick", now: lab.store.state.now + 1000 });
+		expect(stringify).not.toHaveBeenCalled();
+		await lab.run("poweroff node1");
+		expect(stringify).toHaveBeenCalled();
+	} finally {
+		stringify.mockRestore();
+	}
+	expect(socket.said.length).toBeGreaterThan(before);
+	expect(socket.last("machines")?.machines[0]?.state).not.toBe("ready");
+});
+
 describe("a line from the CLI", () => {
 	let r: ReturnType<typeof rig>;
 	let socket: FakeSocket;
@@ -384,4 +358,13 @@ test("an agent's call is withdrawn when the CLI goes, so a yes given later runs 
 	socket.onclose?.();
 	expect(tools.calls[0].signal.aborted).toBe(true);
 	expect(tools.calls[0].signal.reason).toEqual(new Error("The CLI left."));
+});
+
+test("a malformed JSON frame from the CLI closes the socket without throwing", async () => {
+	const { link, linked, cli } = rig();
+	link.set(true);
+	const socket = await linked(["tools"]);
+	expect(() => socket.onmessage?.({ data: "{not valid json" })).not.toThrow();
+	expect(socket.closed).toBe(true);
+	expect(cli().kind).toBe("waiting");
 });

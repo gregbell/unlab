@@ -25,6 +25,7 @@ import {
 	LINK_PORT,
 	type LinkedMachine,
 	PROTOCOL,
+	parseJsonMessage,
 	type RemoteBlock,
 	type RemoteResult,
 	type ToolInfo,
@@ -121,7 +122,7 @@ export function remoteResult(result: Result): RemoteResult {
 	};
 }
 
-function linkedMachines(state: LabState): readonly LinkedMachine[] {
+function linkedMachines(state: Pick<LabState, "machines" | "rail">): readonly LinkedMachine[] {
 	return machineList(state).map(({ n, name, spec, life }) => ({ n, name, image: spec.image, state: life.phase }));
 }
 
@@ -134,9 +135,13 @@ export function startLink(deps: LinkDeps): Link {
 	let refused: string | null = null;
 	let stopClock: (() => void) | undefined;
 	let said = "";
+	/** What `said` was made from, so that a change to anything else, such as the clock, is not serialized again. */
+	let saidOf: Pick<LabState, "machines" | "rail"> | null = null;
 	/** The CLI takes the agent's tools: its hello said so. */
 	let offering = false;
 	let toolsSaid = "";
+	/** The tools offered follow the agent's policies and pause, which its slice holds. */
+	let toolsSaidOf: LabState["agent"] | null = null;
 	const running = new Map<number, AbortController>();
 	/** Agents' calls, whose agent is gone with the CLI: nobody would read what they answer. */
 	const calls = new Map<number, AbortController>();
@@ -147,7 +152,10 @@ export function startLink(deps: LinkDeps): Link {
 
 	const sayMachines = () => {
 		if (!linked) return;
-		const machines = linkedMachines(store.state);
+		const { machines: all, rail } = store.state;
+		if (saidOf?.machines === all && saidOf.rail === rail) return;
+		saidOf = { machines: all, rail };
+		const machines = linkedMachines(saidOf);
 		const text = JSON.stringify(machines);
 		if (text === said) return;
 		said = text;
@@ -155,7 +163,8 @@ export function startLink(deps: LinkDeps): Link {
 	};
 
 	const sayTools = () => {
-		if (!linked || !offering) return;
+		if (!linked || !offering || toolsSaidOf === store.state.agent) return;
+		toolsSaidOf = store.state.agent;
 		const tools = deps.tools.offered();
 		const text = JSON.stringify(tools);
 		if (text === toolsSaid) return;
@@ -200,8 +209,10 @@ export function startLink(deps: LinkDeps): Link {
 				linked = true;
 				refused = null;
 				said = "";
+				saidOf = null;
 				offering = message.features?.includes("tools") ?? false;
 				toolsSaid = "";
+				toolsSaidOf = null;
 				show({ kind: "linked" });
 				deps.machines({ url: url(), token: message.token });
 				sayAll();
@@ -293,7 +304,13 @@ export function startLink(deps: LinkDeps): Link {
 		socket = dialled;
 		dialled.onopen = () => say({ type: "hello", protocol: PROTOCOL, features: FEATURES });
 		dialled.onmessage = ({ data }) => {
-			if (socket === dialled) heard(JSON.parse(String(data)) as FromCli);
+			if (socket !== dialled) return;
+			const message = parseJsonMessage<FromCli>(data);
+			if (!message) {
+				dialled.close();
+				return;
+			}
+			heard(message);
 		};
 		dialled.onclose = () => {
 			if (socket !== dialled) return;

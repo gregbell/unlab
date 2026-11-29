@@ -1,7 +1,8 @@
-import { FORCED_STOP, type LabState, type Machine, type MachineName, type Phase, savingOf } from "../../model/index.ts";
-import { type CommandDeps, machineNow, Refusal, refuse } from "../define.ts";
-import type { ReadContext, Selection } from "../grammar/slots.ts";
+import { FORCED_STOP, type LabState, type Machine, type MachineName, type Phase } from "../../model/index.ts";
+import type { CommandDeps, Refusal } from "../define.ts";
+import type { Selected, Selection } from "../grammar/slots.ts";
 import type { Result, RunContext } from "../types.ts";
+import { busySaving } from "./checkpoint.ts";
 import { andList, count, skippedPart } from "./words.ts";
 
 /** One machine as a power tool returns it. */
@@ -20,19 +21,12 @@ export interface PowerPlan<M extends Planned = Planned> {
 	readonly skipped: Selection["skipped"];
 }
 
-export function planStop(
-	{ machines: names, skipped }: Selection,
-	ctx: ReadContext,
-): PowerPlan<Machine> | Refusal<"names"> {
-	const machines: Machine[] = [];
-	for (const name of names) {
-		const machine = machineNow(name, ctx, "names");
-		if (machine instanceof Refusal) return machine;
-		const saving = savingOf(machine.life);
-		if (saving) return refuse(`${name} is saving checkpoint ${saving.name}, so wait until it is done.`, "names");
-		machines.push(machine);
+export function planStop(selected: Selected): PowerPlan<Machine> | Refusal<"names"> {
+	for (const machine of selected.machines) {
+		const busy = busySaving(machine, "names");
+		if (busy) return busy;
 	}
-	return { machines, skipped };
+	return selected;
 }
 
 /** `reboot node1 and node2 · closes 1 shell` */

@@ -1,0 +1,611 @@
+import "./desktop.ts";
+import type { LitElement } from "lit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+import { conditions } from "../../../test/support/conditions.ts";
+import {
+	AGENT_IDLE_MS,
+	DEFAULT_SWITCH,
+	type LabEvent,
+	type LabState,
+	NOTHING_CARRIED,
+	type PortNo,
+	type Store,
+	selectFocused,
+} from "../../model/index.ts";
+import {
+	addSwitch,
+	lab,
+	link,
+	type Mounted,
+	mount,
+	ready,
+	remove,
+	type Step,
+	spawn,
+	stopped,
+	switchNamed,
+	tick,
+	unmountAll,
+} from "../base/testing.ts";
+
+beforeEach(() => page.viewport(1440, 900));
+afterEach(() => {
+	unmountAll();
+	localStorage.clear();
+});
+
+const LAYOUT = "unlab.desktop.layout.v1";
+const two = () => lab(spawn(2), ready());
+
+const desktop = (state: LabState = two(), liveCommands = false) => mount("unlab-desktop", { state, liveCommands });
+
+const win = (label: string) => document.querySelector<HTMLElement>(`.dt-window[aria-label="${label}"]`);
+const shown = (label: string) => {
+	const w = win(label);
+	return w !== null && !w.hidden;
+};
+const active = () => document.querySelector<HTMLElement>('.dt-window[data-active="true"]')?.getAttribute("aria-label");
+const shownWindows = () =>
+	[...document.querySelectorAll<HTMLElement>(".dt-window")]
+		.filter((w) => !w.hidden)
+		.map((w) => w.getAttribute("aria-label"))
+		.sort();
+const dock = () =>
+	[...document.querySelectorAll<HTMLButtonElement>(".dt-dock button")].map((b) => b.getAttribute("aria-label"));
+const titleOf = (label: string) => {
+	const title = win(label)?.querySelector<HTMLElement>(".dt-title");
+	if (!title) throw new Error(`no ${label} window`);
+	return title;
+};
+const boxOf = (label: string) => {
+	const style = win(label)?.style;
+	return {
+		x: Number.parseFloat(style?.left ?? ""),
+		y: Number.parseFloat(style?.top ?? ""),
+		w: Number.parseFloat(style?.width ?? ""),
+		h: Number.parseFloat(style?.height ?? ""),
+	};
+};
+const zOf = (label: string) => Number(win(label)?.style.zIndex);
+const menuItems = (menu: string) =>
+	[
+		...document.querySelectorAll<HTMLElement>(
+			`[role="menu"][aria-label="${menu}"] > [role="menuitem"], [role="menu"][aria-label="${menu}"] > .dt-entry > [role="menuitem"]`,
+		),
+	].map((item) => item.textContent?.replace("›", "").trim());
+const focused = () => document.activeElement?.textContent?.replace("›", "").trim();
+const key = (k: string, options: KeyboardEventInit = {}) =>
+	(document.activeElement ?? window).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...options }));
+const pointer = (type: string, target: EventTarget, x: number, y: number) =>
+	target.dispatchEvent(
+		new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerType: "mouse" }),
+	);
+
+/** Presses the title's left end and drags it by (dx, dy), or to (x, y) on the screen. */
+async function drag(
+	from: Element,
+	to: { dx: number; dy: number } | { x: number; y: number },
+	settle: () => Promise<void>,
+) {
+	const r = from.getBoundingClientRect();
+	const start = { x: r.left + 40, y: r.top + 8 };
+	const end = "dx" in to ? { x: start.x + to.dx, y: start.y + to.dy } : to;
+	pointer("pointerdown", from, start.x, start.y);
+	pointer("pointermove", window, (start.x + end.x) / 2, (start.y + end.y) / 2);
+	pointer("pointermove", window, end.x, end.y);
+	await settle();
+	pointer("pointerup", window, end.x, end.y);
+	await settle();
+}
+
+/** Each step as the commands and the runtime send it. */
+function send(store: Store, ...steps: Step[]) {
+	for (const step of steps)
+		for (const event of typeof step === "function" ? step(store.state) : [step])
+			(store.dispatchRuntime as (event: LabEvent) => void)(event);
+}
+
+const run = (mounted: Mounted<HTMLElement>, line: string, source: "bar" | "button" = "bar") =>
+	mounted.services.commands.run(line, source);
+
+describe("the desktop's windows", () => {
+	it("opens an empty lab on Welcome, with Rack manager and Topology behind it and nothing in the dock", async () => {
+		await desktop(lab());
+		expect(active()).toBe("Welcome to unLAB");
+		expect(shownWindows()).toEqual(["Welcome to unLAB"]);
+		expect(win("Rack manager")).not.toBeNull();
+		expect(win("Topology")).not.toBeNull();
+		expect(document.querySelector<HTMLElement>(".dt-dock")?.hidden).toBe(true);
+	});
+
+	it("opens a terminal for each machine of a lab with no desktop of its own: two side by side, the rest in the dock", async () => {
+		const { store } = await desktop(lab(spawn(3), ready()));
+		const front = selectFocused(store.state);
+		expect(active()).toBe(`${front} · terminal`);
+		const terminals = shownWindows().filter((label) => label?.endsWith("· terminal"));
+		expect(terminals).toHaveLength(2);
+		expect(dock()).toHaveLength(1);
+		expect(dock()[0]).toMatch(/^Restore node\d · terminal from dock$/);
+	});
+
+	it("brings a window to the front and makes it active when its title is pressed", async () => {
+		const { settle } = await desktop();
+		const title = titleOf("Rack manager");
+		pointer("pointerdown", title, title.getBoundingClientRect().left + 40, title.getBoundingClientRect().top + 8);
+		pointer("pointerup", window, 0, 0);
+		await settle();
+		expect(active()).toBe("Rack manager");
+		const others = [...document.querySelectorAll<HTMLElement>(".dt-window")].filter(
+			(w) => w.getAttribute("aria-label") !== "Rack manager",
+		);
+		expect(Math.max(...others.map((w) => Number(w.style.zIndex)))).toBeLessThan(zOf("Rack manager"));
+	});
+
+	it("moves a window by its title, and opens it there again", async () => {
+		const { settle } = await desktop();
+		const before = boxOf("Rack manager");
+		await drag(titleOf("Rack manager"), { dx: 120, dy: 60 }, settle);
+		expect(boxOf("Rack manager")).toEqual({ ...before, x: before.x + 120, y: before.y + 60 });
+		expect(localStorage.getItem(LAYOUT)).toContain(`"x":${before.x + 120}`);
+		unmountAll();
+		await desktop();
+		expect(boxOf("Rack manager")).toEqual({ ...before, x: before.x + 120, y: before.y + 60 });
+	});
+
+	it("resizes a window from its corner", async () => {
+		const { settle } = await desktop();
+		const before = boxOf("Rack manager");
+		const corner = win("Rack manager")?.querySelector('[data-edge="se"]');
+		if (!corner) throw new Error("no corner");
+		const r = corner.getBoundingClientRect();
+		pointer("pointerdown", corner, r.left + 2, r.top + 2);
+		pointer("pointermove", window, r.left + 52, r.top + 32);
+		pointer("pointerup", window, r.left + 52, r.top + 32);
+		await settle();
+		expect(boxOf("Rack manager")).toEqual({ ...before, w: before.w + 50, h: before.h + 30 });
+	});
+
+	it("maximizes a window dragged to the top of the screen, and fills the left half with one dragged to the left edge", async () => {
+		const { settle } = await desktop();
+		const title = titleOf("Rack manager");
+		const r = title.getBoundingClientRect();
+		pointer("pointerdown", title, r.left + 40, r.top + 8);
+		pointer("pointermove", window, r.left + 40, 20);
+		await settle();
+		expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe("full");
+		pointer("pointerup", window, r.left + 40, 20);
+		await settle();
+		expect(win("Rack manager")?.dataset.max).toBe("true");
+		expect(document.querySelector(".dt-snap")).toBeNull();
+
+		await userEvent.click(page.getByRole("button", { name: "Restore Rack manager" }));
+		await drag(titleOf("Rack manager"), { x: 4, y: 300 }, settle);
+		const work = document.querySelector<HTMLElement>(".dt-work");
+		if (!work) throw new Error("no work area");
+		expect(boxOf("Rack manager")).toEqual({ x: 0, y: 0, w: work.clientWidth / 2, h: work.clientHeight });
+	});
+
+	it("sends a minimized window to the dock, and restores it from there", async () => {
+		await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Minimize Rack manager" }));
+		await expect.poll(() => shown("Rack manager")).toBe(false);
+		expect(dock()).toContain("Restore Rack manager from dock");
+		await userEvent.click(page.getByRole("button", { name: "Restore Rack manager from dock" }));
+		await expect.poll(() => shown("Rack manager")).toBe(true);
+		expect(active()).toBe("Rack manager");
+		expect(dock()).not.toContain("Restore Rack manager from dock");
+	});
+
+	it("maximizes and restores a window from its title's button and by a double-click", async () => {
+		const { settle } = await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Maximize Rack manager" }));
+		expect(win("Rack manager")?.dataset.max).toBe("true");
+		titleOf("Rack manager").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		await settle();
+		expect(win("Rack manager")?.dataset.max).toBe("false");
+		expect(page.getByRole("button", { name: "Maximize Rack manager" }).element()).toBeTruthy();
+	});
+
+	it("hides a closed terminal until it is opened again, and throws a closed note away", async () => {
+		const { settle } = await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Close node1 · terminal" }));
+		expect(shown("node1 · terminal")).toBe(false);
+		await userEvent.click(page.getByRole("button", { name: "Open terminal for node1" }));
+		expect(shown("node1 · terminal")).toBe(true);
+		expect(active()).toBe("node1 · terminal");
+
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "New note" }));
+		await settle();
+		expect(active()).toBe("Note");
+		expect(document.activeElement?.getAttribute("aria-label")).toBe("Note text");
+		await userEvent.click(page.getByRole("button", { name: "Close Note" }));
+		expect(win("Note")).toBeNull();
+	});
+
+	it("says how many machines there are and what they are given in the status bar", async () => {
+		await desktop();
+		const status = document.querySelector('[aria-label="Lab status"]');
+		expect(status?.textContent?.replace(/\s+/g, " ").trim()).toMatch(/^2 machines\d+ vCPU\d+ MiB0 pkt\/s$/);
+	});
+});
+
+describe("the lab menu", () => {
+	it("lists what the lab can open, and moves through it with the arrow keys", async () => {
+		await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		expect(menuItems("Lab menu")).toEqual([
+			"Rack manager",
+			"Topology",
+			"Add machines…",
+			"Add switch…",
+			"Patch cable…",
+			"New terminal",
+			"Packet capture",
+			"New note",
+			"WebMCP",
+			"SSH access",
+			"Manual",
+			"About unLAB",
+		]);
+		await expect.poll(focused).toBe("Rack manager");
+		key("ArrowDown");
+		expect(focused()).toBe("Topology");
+		key("End");
+		expect(focused()).toBe("About unLAB");
+		key("ArrowDown");
+		expect(focused()).toBe("Rack manager");
+		key("Home");
+		key("ArrowUp");
+		expect(focused()).toBe("About unLAB");
+	});
+
+	it("opens New terminal's machines to the right, goes back with the left arrow, and closes on Escape", async () => {
+		await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await expect.poll(focused).toBe("Rack manager");
+		for (let i = 0; i < 5; i++) key("ArrowDown");
+		expect(focused()).toBe("New terminal");
+		key("ArrowRight");
+		await expect.poll(() => menuItems("New terminal")).toEqual(["node1", "node2"]);
+		await expect.poll(focused).toBe("node1");
+		key("ArrowLeft");
+		await expect.poll(() => menuItems("New terminal")).toEqual([]);
+		expect(focused()).toBe("New terminal");
+		key("Escape");
+		await expect.poll(() => document.querySelector('[role="menu"][aria-label="Lab menu"]')).toBeNull();
+		expect(document.activeElement?.getAttribute("aria-label")).toBe("Lab menu");
+	});
+
+	it("opens a switch's capture from Packet capture", async () => {
+		await desktop(lab(addSwitch(switchNamed("lan")), spawn(1), ready()));
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "Packet capture" }));
+		expect(menuItems("Packet capture")).toEqual(["Packet inspector", "switch0", "lan"]);
+		await userEvent.click(page.getByRole("menuitem", { name: "lan" }));
+		expect(active()).toBe("Capture · lan");
+		expect(document.querySelector('[role="menu"][aria-label="Lab menu"]')).toBeNull();
+	});
+
+	it("closes when something outside it is pressed", async () => {
+		await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		expect(document.querySelector('[role="menu"][aria-label="Lab menu"]')).not.toBeNull();
+		await userEvent.click(titleOf("Rack manager"));
+		expect(document.querySelector('[role="menu"][aria-label="Lab menu"]')).toBeNull();
+	});
+
+	it("adds a switch from its form and shows Rack manager", async () => {
+		const mounted = await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "Add switch…" }));
+		expect(active()).toBe("Add switch");
+		await userEvent.fill(page.getByRole("textbox", { name: "Switch name" }), "lan");
+		await userEvent.click(page.getByRole("button", { name: "Add switch" }));
+		await mounted.settle();
+		expect(mounted.runs.at(-1)).toEqual({ line: "mkswitch lan", source: "button" });
+		expect(win("Add switch")).toBeNull();
+		expect(active()).toBe("Rack manager");
+	});
+
+	it("says why a line a window ran failed", async () => {
+		const mounted = await desktop(two(), true);
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "Add switch…" }));
+		await userEvent.fill(page.getByRole("textbox", { name: "Switch name" }), "switch0");
+		await userEvent.click(page.getByRole("button", { name: "Add switch" }));
+		await mounted.settle();
+		await expect.poll(() => document.querySelector('.dt-toast[role="status"]')?.textContent).toBeTruthy();
+		expect(shown("Add switch")).toBe(true);
+	});
+});
+
+describe("the context menus", () => {
+	const contextOn = async (target: Element) => {
+		const r = target.getBoundingClientRect();
+		target.dispatchEvent(
+			new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 5 }),
+		);
+		await new Promise(requestAnimationFrame);
+	};
+	const row = (name: string) => {
+		const found = document.querySelector(`.dt-row[data-machine="${name}"], .dt-row[data-switch="${name}"]`);
+		if (!found) throw new Error(`no ${name} row`);
+		return found.querySelector(".dt-device") ?? found;
+	};
+
+	it("offers a machine's actions, moves through them by key, and asks in the bar before deleting it", async () => {
+		const mounted = await desktop();
+		await contextOn(row("node1"));
+		expect(menuItems("node1 actions")).toEqual([
+			"Configuration",
+			"Open terminal",
+			"New terminal",
+			"Ping node2",
+			"Reboot",
+			"Power off",
+			"Delete VM…",
+		]);
+		await expect.poll(focused).toBe("Configuration");
+		key("ArrowDown");
+		expect(focused()).toBe("Open terminal");
+		key("End");
+		expect(focused()).toBe("Delete VM…");
+		key("Home");
+		expect(focused()).toBe("Configuration");
+		key("End");
+		(document.activeElement as HTMLElement).click();
+		await mounted.settle();
+		expect(mounted.confirms).toEqual(["rm node1"]);
+		expect(document.querySelector(".dt-context")).toBeNull();
+	});
+
+	it("closes on Escape and gives focus back to what it opened on", async () => {
+		await desktop();
+		const device = row("node1");
+		await contextOn(device);
+		await expect.poll(focused).toBe("Configuration");
+		key("Escape");
+		await expect.poll(() => document.querySelector(".dt-context")).toBeNull();
+		expect(document.activeElement).toBe(device);
+	});
+
+	it("offers a switch's actions, and keeps the default switch", async () => {
+		await desktop();
+		await contextOn(row("switch0"));
+		expect(menuItems("switch0 actions")).toEqual(["Switch details", "Open capture", "Patch cable…", "Delete switch…"]);
+		expect(page.getByRole("menuitem", { name: "Delete switch…" }).element()).toHaveProperty("disabled", true);
+		await userEvent.click(page.getByRole("menuitem", { name: "Switch details" }));
+		expect(active()).toBe("switch0 · Switch details");
+	});
+
+	it("offers a window's actions on its title", async () => {
+		await desktop();
+		await contextOn(titleOf("Rack manager"));
+		expect(menuItems("Rack manager actions")).toEqual(["Maximize", "Minimize", "Close window"]);
+		expect(active()).toBe("Rack manager");
+		await userEvent.click(page.getByRole("menuitem", { name: "Maximize" }));
+		expect(win("Rack manager")?.dataset.max).toBe("true");
+	});
+
+	it("offers the desktop's actions on the desktop, with New terminal's machines to the side", async () => {
+		await desktop();
+		const work = document.querySelector(".dt-work");
+		if (!work) throw new Error("no work area");
+		await contextOn(work);
+		expect(menuItems("Desktop actions")).toEqual(["Rack manager", "Topology", "Add machines…", "New terminal"]);
+		for (let i = 0; i < 3; i++) key("ArrowDown");
+		expect(focused()).toBe("New terminal");
+		key("ArrowRight");
+		await expect.poll(() => menuItems("New terminal")).toEqual(["node1", "node2"]);
+		await expect.poll(focused).toBe("node1");
+		key("ArrowLeft");
+		await expect.poll(() => menuItems("New terminal")).toEqual([]);
+		expect(focused()).toBe("New terminal");
+	});
+
+	it("opens on Shift+F10 at what has focus", async () => {
+		await desktop();
+		const device = row("node2");
+		(device as HTMLElement).focus();
+		key("F10", { shiftKey: true });
+		await expect.poll(() => menuItems("node2 actions")).toContain("Configuration");
+	});
+
+	it("opens and closes from a window's More actions button", async () => {
+		await desktop();
+		await userEvent.click(row("node1"));
+		expect(active()).toBe("node1 · Configuration");
+		const more = page.getByRole("button", { name: "More actions for node1" });
+		await userEvent.click(more);
+		expect(menuItems("node1 actions")).toEqual([
+			"Open terminal",
+			"New terminal",
+			"Ping node2",
+			"Reboot",
+			"Power off",
+			"Delete VM…",
+		]);
+		expect(more.element().getAttribute("aria-expanded")).toBe("true");
+		(more.element() as HTMLElement).click();
+		await new Promise(requestAnimationFrame);
+		expect(document.querySelector(".dt-context")).toBeNull();
+	});
+});
+
+describe("Rack manager's Add menu", () => {
+	it("opens on Add, closes on Escape or a press outside, and opens what is chosen", async () => {
+		await desktop();
+		const add = page.getByRole("button", { name: "Add" });
+		await userEvent.click(add);
+		const items = () => [...document.querySelectorAll(".dt-rack-actions .dt-menu button")].map((b) => b.textContent);
+		expect(items()).toEqual(["Add machines…", "Add switch…", "Patch cable…"]);
+		expect(add.element().getAttribute("aria-expanded")).toBe("true");
+		key("Escape");
+		await expect.poll(items).toEqual([]);
+		await userEvent.click(add);
+		await userEvent.click(titleOf("Topology"));
+		expect(items()).toEqual([]);
+		await userEvent.click(add);
+		await userEvent.click(page.getByRole("button", { name: "Patch cable…" }));
+		expect(active()).toBe("Patch cable");
+		expect(items()).toEqual([]);
+	});
+});
+
+describe("the desktop as the lab changes", () => {
+	it("brings the focused machine's terminal to the front after focus from the bar, and maximizes it with --max", async () => {
+		const mounted = await desktop(two(), true);
+		await userEvent.click(titleOf("Rack manager"));
+		expect(active()).toBe("Rack manager");
+		await run(mounted, "focus node2");
+		await mounted.settle();
+		expect(active()).toBe("node2 · terminal");
+		expect(win("node2 · terminal")?.dataset.max).toBe("false");
+		await userEvent.click(titleOf("Rack manager"));
+		await run(mounted, "focus node2 --max");
+		await mounted.settle();
+		expect(active()).toBe("node2 · terminal");
+		expect(win("node2 · terminal")?.dataset.max).toBe("true");
+	});
+
+	it("leaves the windows as they are after a focus that a button ran", async () => {
+		const mounted = await desktop(two(), true);
+		await userEvent.click(titleOf("Rack manager"));
+		await run(mounted, "focus node2", "button");
+		await mounted.settle();
+		expect(active()).toBe("Rack manager");
+	});
+
+	it("opens the Packet inspector after capture", async () => {
+		const mounted = await desktop(two(), true);
+		expect(win("Packet inspector")).toBeNull();
+		await run(mounted, "capture node1");
+		await mounted.settle();
+		expect(active()).toBe("Packet inspector");
+	});
+
+	it("opens a terminal on the shell that New terminal opened", async () => {
+		const mounted = await desktop(two(), true);
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "New terminal" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "node1" }));
+		await expect.poll(active).toBe("node1 · terminal 1");
+		expect(mounted.runs).toContainEqual({ line: "sh node1", source: "button" });
+		expect(shown("node1 · terminal")).toBe(true);
+	});
+
+	it("closes Welcome for the first machine, and opens it again once the last is gone", async () => {
+		const { store, settle } = await desktop(lab());
+		send(store, spawn(1));
+		await settle();
+		expect(win("Welcome to unLAB")).toBeNull();
+		expect(active()).toBe("node1 · terminal");
+		send(store, remove(...store.state.rail), stopped(store.state.rail[0]));
+		await settle();
+		await expect.poll(() => shown("Welcome to unLAB")).toBe(true);
+	});
+
+	it("opens Add machines for the spawn view, and closing it goes back to the lab", async () => {
+		const { store, settle } = await desktop();
+		store.dispatchUi({ type: "ui/view", view: "spawn" });
+		await settle();
+		expect(active()).toBe("Add machines");
+		await userEvent.click(page.getByRole("button", { name: "Close Add machines" }));
+		await settle();
+		expect(store.state.view).toBe("lab");
+		expect(win("Add machines")).toBeNull();
+	});
+
+	it("opens WebMCP with the agent panel, and closing it closes the panel", async () => {
+		const { store, settle } = await desktop();
+		store.dispatchUi({ type: "ui/agent-panel", open: true });
+		await settle();
+		expect(active()).toBe("WebMCP");
+		await userEvent.click(page.getByRole("button", { name: "Close WebMCP" }));
+		await settle();
+		expect(store.state.agentPanel).toBe(false);
+		expect(win("WebMCP")).toBeNull();
+	});
+});
+
+describe("an idle lab", () => {
+	it("draws nothing again as its clock ticks, though the status bar counts packets each second", async () => {
+		const { store, settle } = await desktop();
+		const node1 = document.querySelector<HTMLElement>('.dt-row[data-machine="node1"] .dt-device');
+		if (!node1) throw new Error("no node1 row");
+		await userEvent.click(node1);
+		expect(active()).toBe("node1 · Configuration");
+		const parts = [
+			"unlab-desktop",
+			"unlab-topology",
+			"unlab-command-bar",
+			"unlab-share-ssh",
+			"unlab-rack",
+			"unlab-machine-config",
+		].map((tag) => {
+			const element = document.querySelector<LitElement>(tag);
+			if (!element) throw new Error(`no ${tag}`);
+			return vi.spyOn(element, "render");
+		});
+		const renders = () => parts.map((render) => render.mock.calls.length);
+		for (let i = 0; i < 3; i++) {
+			send(store, tick(store.state.now + 1000));
+			await settle();
+		}
+		await new Promise((done) => setTimeout(done, 1200));
+		await settle();
+		expect(renders()).toEqual([0, 0, 0, 0, 0, 0]);
+		send(store, link("down", "node1"));
+		await settle();
+		expect(renders()[1]).toBeGreaterThan(0);
+	});
+});
+
+describe("windows that show what the lab does not keep", () => {
+	it("count again each second what a cable with conditions has carried, in Switch details", async () => {
+		const impaired: LabEvent = {
+			type: "cmd/conditions",
+			changes: [{ port: { switch: DEFAULT_SWITCH, port: 1 as PortNo }, conditions: conditions({ delay: 50 }) }],
+		};
+		const mounted = await desktop(lab(spawn(2), ready(), impaired));
+		mounted.carried.set("switch0:1", { ...NOTHING_CARRIED, delivered: 3 });
+		const device = document.querySelector<HTMLElement>('.dt-row[data-switch="switch0"] .dt-device');
+		if (!device) throw new Error("no switch0 row");
+		await userEvent.click(device);
+		const carried = () =>
+			[...document.querySelectorAll('[aria-label="Ports on switch0"] td')].find((cell) =>
+				cell.textContent?.includes("delivered"),
+			)?.textContent;
+		await expect.poll(carried).toBe("delay 50 ms · 3 delivered · 0 dropped");
+		mounted.carried.set("switch0:1", { ...NOTHING_CARRIED, delivered: 7 });
+		await expect.poll(carried, { timeout: 2500 }).toBe("delay 50 ms · 7 delivered · 0 dropped");
+	});
+
+	it("say in SSH access that an agent works through the CLI, until it has been idle a while", async () => {
+		const { store, settle } = await desktop();
+		store.dispatchLink({ type: "cli/link", cli: { kind: "linked" } });
+		store.dispatchAgent({
+			type: "agent/call",
+			call: {
+				id: 1,
+				tool: "machines_list",
+				line: "ls",
+				status: "done",
+				preview: null,
+				actionLabel: null,
+				result: null,
+				at: store.state.now,
+				via: "cli",
+			},
+		});
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "SSH access" }));
+		await settle();
+		const status = () => document.querySelector(".dt-guide-status b")?.textContent;
+		expect(status()).toBe("cli: linked, agent active");
+		send(store, tick(store.state.now + AGENT_IDLE_MS + 1000));
+		await expect.poll(status).toBe("cli: linked");
+	});
+});

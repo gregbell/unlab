@@ -68,11 +68,7 @@ export const cable = defineVerb({
 	danger: false,
 	grammar: { from: slots.place(), to: slots.place() },
 	example: { from: "lan", to: "wan:8" },
-	plan(a, lab) {
-		const from = slots.readPlace(a.from, lab);
-		if (from instanceof slots.Miss) return refuse(String(from.message), "from");
-		const to = slots.readPlace(a.to, lab);
-		if (to instanceof slots.Miss) return refuse(String(to.message), "to");
+	plan({ from, to }, lab) {
 		const there = cableBetween(lab, from, to);
 		if (there) return { ends: there.ends, loop: false, there: there.link };
 		const plan = planCable(lab, from, to);
@@ -118,10 +114,7 @@ export const uncable = defineVerb({
 	danger: false,
 	grammar: { cable: slots.switchCable() },
 	example: { cable: "lan:3" },
-	plan(a, lab) {
-		// It may have gone since the line was read.
-		const port = slots.readSwitchCable(a.cable, lab);
-		if (port instanceof slots.Miss) return refuse(String(port.message), "cable");
+	plan({ cable: port }, lab) {
 		const held = cableAt(lab, port);
 		return held ? { port, ends: endsFrom(held, port) } : refuse(`${portName(port)} has no cable.`, "cable");
 	},

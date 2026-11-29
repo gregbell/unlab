@@ -38,6 +38,7 @@ export type { PluggedCable } from "./plug.ts";
 export type { PowerState } from "./power.ts";
 export type { RemoveData } from "./rm.ts";
 export type { RemovedSwitch } from "./rmswitch.ts";
+export { shellOpened } from "./sh.ts";
 export { DEFAULT_CPUS, MULTICPU_BLOCKER, type SpawnData } from "./spawn.ts";
 export type { PortCostState, PriorityState, StpState } from "./stp.ts";
 export type { Topology } from "./topology.ts";

@@ -113,8 +113,8 @@ export interface VmDeps {
 	createWorker(name: MachineName, on: WorkerEvents): WorkerLike;
 	/** Shared by every machine. Rejects, never throws. */
 	readonly kernel: KernelLoader;
-	/** Run fn once, ms from now. */
-	after(ms: number, fn: () => void): void;
+	/** Run fn once, ms from now. Returns a function that cancels it. */
+	after(ms: number, fn: () => void): () => void;
 	now(): number;
 }
 
@@ -130,11 +130,13 @@ export function startVm(boot: VmBoot, sink: VmSink, deps: VmDeps): Vm {
 	/** The thread failed, so there may be no one to answer. */
 	let crashed = false;
 	let stopped: PromiseWithResolvers<boolean> | undefined;
+	const cancelTimers: (() => void)[] = [];
 
 	let ended = false;
 	const end = (clean: boolean) => {
 		if (ended) return;
 		ended = true;
+		for (const cancel of cancelTimers.splice(0)) cancel();
 		worker.terminate();
 		stopped?.resolve(clean);
 	};
@@ -273,12 +275,12 @@ export function startVm(boot: VmBoot, sink: VmSink, deps: VmDeps): Vm {
 				if (!dropped) {
 					dropped = over = true;
 					post({ type: "stop" });
-					deps.after(STOP_GRACE_MS, () => end(false));
+					cancelTimers.push(deps.after(STOP_GRACE_MS, () => end(false)));
 				}
 			} else if (first) {
 				post({ type: "release", how });
 				const save = crashed ? STOP_GRACE_MS : SAVE_MS;
-				deps.after(how === "save" ? save : SHUTDOWN_MS + SYNC_MS + save, () => end(false));
+				cancelTimers.push(deps.after(how === "save" ? save : SHUTDOWN_MS + SYNC_MS + save, () => end(false)));
 			}
 			return stopped.promise;
 		},

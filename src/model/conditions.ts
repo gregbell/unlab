@@ -4,8 +4,10 @@
 // tells them after every change, so no path that moves, unplugs or removes a
 // cable has to.
 
-import { heldPorts, machineList, plugsOf, samePort, type Wiring } from "./machines.ts";
+import { type PortSetting, settlePortSetting } from "./port-settings.ts";
+import { keysOf } from "./record.ts";
 import { step } from "./step.ts";
+import { heldPorts, machineList, plugsOf, samePort, type Wiring } from "./topology.ts";
 import {
 	type CableCounters,
 	type ConditionPart,
@@ -191,7 +193,7 @@ export const NOTHING_CARRIED: CableCounters = { delivered: 0, dropped: { loss: 0
 /** `196 dropped (190 by loss, 6 by MTU)`, or null for cables that dropped nothing. */
 export function droppedWords(cables: readonly CableCounters[]): string | null {
 	const of = (reason: DropReason): number => cables.reduce((sum, { dropped }) => sum + dropped[reason], 0);
-	const reasons = (Object.keys(DROP_WORD) as DropReason[]).filter((reason) => of(reason) > 0);
+	const reasons = keysOf(DROP_WORD).filter((reason) => of(reason) > 0);
 	if (reasons.length === 0) return null;
 	const total = reasons.reduce((sum, reason) => sum + of(reason), 0);
 	return `${total} dropped (${reasons.map((reason) => `${of(reason)} by ${DROP_WORD[reason]}`).join(", ")})`;
@@ -248,8 +250,12 @@ function impaired(state: Wired): readonly ConditionsChange[] {
 	);
 }
 
-const at = (list: readonly ConditionsChange[], port: PortRef): Conditions =>
-	list.find((held) => samePort(held.port, port))?.conditions ?? NO_CONDITIONS;
+const CONDITIONS: PortSetting<ConditionsChange, Conditions> = {
+	value: ({ conditions }) => conditions,
+	none: NO_CONDITIONS,
+	same: sameConditions,
+	effect: (port, conditions) => ({ type: "port/conditions", port, conditions }),
+};
 
 /**
  * After every change: the switches treat the frames of each port's cable as
@@ -261,19 +267,5 @@ export function settleConditions(before: LabState, after: LabState): readonly Ef
 	const was = impaired(before);
 	const now = impaired(after);
 	if (was.length === 0 && now.length === 0) return [];
-	const effects: Effect[] = [];
-	for (const { port } of was) {
-		if (after.switches.includes(port.switch) && !now.some((held) => samePort(held.port, port))) {
-			effects.push({ type: "port/conditions", port, conditions: NO_CONDITIONS });
-		}
-	}
-	for (const { port, conditions } of now) {
-		if (!sameConditions(at(was, port), conditions)) effects.push({ type: "port/conditions", port, conditions });
-	}
-	return effects;
-}
-
-/** The effects that give a saved lab's cables their conditions back. */
-export function conditionEffects(state: Wired): readonly Effect[] {
-	return impaired(state).map(({ port, conditions }) => ({ type: "port/conditions", port, conditions }));
+	return settlePortSetting(CONDITIONS, was, now, after.switches);
 }

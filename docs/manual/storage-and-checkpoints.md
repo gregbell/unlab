@@ -128,6 +128,14 @@ Wait until the checkpoint appears with a size in
 returns the byte count. If the browser runs out of room, the save fails and the
 machine keeps its disks.
 
+If the guest shuts down or reboots, or the machine fails, before the save
+finishes, the save stops and the checkpoint does not appear. The MCP tool
+reports why:
+
+```text
+node2 stopped before checkpoint before was saved. Nothing was changed.
+```
+
 ### `restore`: Restore disks and boot
 
 ```text

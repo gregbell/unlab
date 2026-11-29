@@ -279,16 +279,31 @@ export class Mux {
 		// One that was given up meanwhile was reset then.
 		if (!opening) return;
 		this.#opening.delete(id);
+		let answer: unknown;
+		try {
+			answer = JSON.parse(untext.decode(payload));
+		} catch {
+			this.#post(id, RESET);
+			opening.reject(new Error("Malformed stream reply."));
+			return;
+		}
 		const stream = this.#add(id);
-		stream.answer = JSON.parse(untext.decode(payload));
+		stream.answer = answer;
 		opening.resolve(stream);
 	}
 
 	#asked(id: number, payload: Uint8Array): void {
+		let to: unknown;
+		try {
+			to = JSON.parse(untext.decode(payload));
+		} catch {
+			this.#post(id, REFUSED, text.encode("Malformed stream request."));
+			return;
+		}
 		// Held from now, so that a reset that comes before the answer is heard.
 		const stream = this.#add(id);
 		this.#options.asked({
-			to: JSON.parse(untext.decode(payload)),
+			to,
 			accept: (answer) => {
 				stream.answer = answer;
 				this.#post(id, OPENED, json(answer));

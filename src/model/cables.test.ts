@@ -1,8 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { port0 } from "../../test/support/ports.ts";
-import { cableAt, isCablePlanError, joined, planCable } from "./cables.ts";
-import { heldPorts, lowestFreePorts, planPlug, planSpawn } from "./machines.ts";
-import { selectPorts, selectStorm } from "./selectors.ts";
 import {
 	effectsOf,
 	IMAGES,
@@ -15,9 +11,15 @@ import {
 	switchNamed,
 	WIDE,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { cableAt, isCablePlanError, joined, planCable } from "./cables.ts";
+import { planSpawn } from "./machines.ts";
+import { selectPorts, selectStorm } from "./selectors.ts";
+import { heldPorts, lowestFreePorts } from "./topology.ts";
 import type { CommandEvent, LabState, Place, PortNo, PortRef, SwitchName } from "./types.ts";
 import { initialState, update } from "./update.ts";
+import { planPlug } from "./wiring.ts";
 import { restoreWorkspace, saveWorkspace } from "./workspace.ts";
 
 const lan = switchNamed("lan");

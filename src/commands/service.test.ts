@@ -1,16 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../test/support/store-lab.ts";
 import { createCommandService, isLineError } from "./index.ts";
-import { storeLab } from "./testing/store.ts";
 
 function service() {
 	const lab = storeLab();
-	const opened: string[] = [];
-	const commands = createCommandService({
-		registry: lab.registry,
-		store: lab.store,
-		openBar: (line) => opened.push(line),
-	});
-	return { lab, commands, opened };
+	const commands = createCommandService({ registry: lab.registry, store: lab.store });
+	return { lab, commands };
 }
 
 describe("createCommandService", () => {
@@ -48,9 +43,13 @@ describe("createCommandService", () => {
 		expect(await commands.run("linq up all", "bar")).toMatchObject({ fix: "link up all" });
 	});
 
-	it("opens the bar on a line to confirm it there", () => {
-		const { commands, opened } = service();
+	it("hands a line to confirm to each bar that listens, until it stops", () => {
+		const { commands } = service();
+		const opened: string[] = [];
+		const stop = commands.onConfirmInBar((line) => opened.push(line));
 		commands.confirmInBar("rm node3");
+		stop();
+		commands.confirmInBar("rm node2");
 		expect(opened).toEqual(["rm node3"]);
 	});
 });

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { conditions } from "../../../test/support/conditions.ts";
 import { port0 } from "../../../test/support/ports.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import { conditionsAt, type PortRef, parseSwitchName, type SwitchName } from "../../model/index.ts";
 import { completeLine } from "../index.ts";
-import { storeLab } from "../testing/store.ts";
 
 describe("link", () => {
 	it("previews each cable it changes by machine and port", async () => {

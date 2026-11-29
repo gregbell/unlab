@@ -87,15 +87,19 @@ function groupsOf(rows: readonly BarRow[]): Group[] {
  * lab's keyboard is the bar's (`ui/bar`), so no terminal takes keys.
  */
 export class UnlabCommandBar extends UnlabElement {
-	readonly #lab = new Select(this, (s: LabState) => s);
 	readonly #lastLine = new Select(this, (s) => s.log.at(-1)?.line ?? null);
 	#bar: BarState = RESTING;
 	#lastUpdatedBar: BarState = RESTING;
 	/** Where focus was before the bar opened, to give it back on close. */
 	#returnTo: HTMLElement | null = null;
-	/** The app that hears `confirmInBar`; kept, because once this element leaves it `closest` finds nothing. */
-	#appElement: Element | null = null;
+	#stopConfirming: (() => void) | null = null;
 	readonly #runs = new Map<number, AbortController>();
+
+	constructor() {
+		super();
+		// Closed, the bar shows nothing of the lab but its last line, so a clock tick leaves it alone.
+		new Select(this, (s) => (this.#bar.open ? s : null));
+	}
 
 	get #input(): HTMLInputElement | null {
 		return this.querySelector(`#${INPUT}`);
@@ -104,15 +108,14 @@ export class UnlabCommandBar extends UnlabElement {
 	override connectedCallback(): void {
 		super.connectedCallback();
 		window.addEventListener("keydown", this.#onShortcut, { capture: true });
-		this.#appElement = this.closest("unlab-app");
-		this.#appElement?.addEventListener("unlab-open-bar", this.#onOpenBar);
+		this.#stopConfirming = this.app.commands.onConfirmInBar((line) => this.#step({ kind: "open-confirming", line }));
 	}
 
 	override disconnectedCallback(): void {
 		super.disconnectedCallback();
 		window.removeEventListener("keydown", this.#onShortcut, { capture: true });
-		this.#appElement?.removeEventListener("unlab-open-bar", this.#onOpenBar);
-		this.#appElement = null;
+		this.#stopConfirming?.();
+		this.#stopConfirming = null;
 		document.removeEventListener("pointerdown", this.#onOutside, { capture: true });
 		for (const controller of this.#runs.values()) controller.abort();
 		this.#runs.clear();
@@ -140,7 +143,7 @@ export class UnlabCommandBar extends UnlabElement {
 
 	override render(): TemplateResult {
 		const bar = this.#bar;
-		const lab = this.#lab.value;
+		const lab = this.app.store.state;
 		const view = bar.open ? barView(bar, lab, this.app.commands.registry) : null;
 		const chosen = view?.chosen ?? null;
 		const hint = view
@@ -315,12 +318,6 @@ export class UnlabCommandBar extends UnlabElement {
 		event.stopPropagation();
 		this.#step({ kind: "open" });
 		this.#input?.focus();
-	};
-
-	readonly #onOpenBar = (event: Event): void => {
-		const line = event instanceof CustomEvent ? event.detail : undefined;
-		if (typeof line !== "string") return;
-		this.#step({ kind: "open-confirming", line });
 	};
 
 	readonly #onFieldPointer = (): void => {

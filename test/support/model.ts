@@ -1,9 +1,10 @@
-// Shared by the model's tests. Every fixture is built through `update`, the way the app builds state.
+// Lab states for tests, each built through `update`, the way the app builds state.
 
-import { isAddressFault, parseAddress } from "../net/index.ts";
-import { parseGiB } from "./disks.ts";
-import { isNameFault, parseCheckpointName, parseChosenName, parseSwitchName } from "./identity.ts";
-import { isPlanError, planBoot, planLink, planPlug, planRestore, planSpawn } from "./machines.ts";
+import { planRestore } from "../../src/model/checkpoints.ts";
+import { parseGiB } from "../../src/model/disks.ts";
+import { isNameFault, parseCheckpointName, parseChosenName, parseSwitchName } from "../../src/model/identity.ts";
+import { planBoot, planSpawn } from "../../src/model/machines.ts";
+import { isPlanError } from "../../src/model/topology.ts";
 import {
 	type Address,
 	type AgentCall,
@@ -26,8 +27,10 @@ import {
 	type Source,
 	type SpawnRequest,
 	type SwitchName,
-} from "./types.ts";
-import { initialState, update } from "./update.ts";
+} from "../../src/model/types.ts";
+import { initialState, update } from "../../src/model/update.ts";
+import { planLink, planPlug } from "../../src/model/wiring.ts";
+import { isAddressFault, parseAddress } from "../../src/net/index.ts";
 
 export const IMAGES: readonly ImageInfo[] = [
 	{ name: "alpine", label: "alpine 3.24" },
@@ -38,8 +41,10 @@ export const IMAGES: readonly ImageInfo[] = [
 export const WIDE = { width: 1300, height: 500 };
 
 /** In a browser that took the tools. */
-export const emptyLab = (area: { width: number; height: number } = WIDE): LabState =>
-	run(initialState(IMAGES, area), { type: "agent/webmcp", webmcp: { kind: "registered" } });
+export const emptyLab = (
+	area: { width: number; height: number } = WIDE,
+	images: readonly ImageInfo[] = IMAGES,
+): LabState => run(initialState(images, area), { type: "agent/webmcp", webmcp: { kind: "registered" } });
 
 export function run(state: LabState, ...events: readonly LabEvent[]): LabState {
 	return events.reduce((s, event) => update(s, event).state, state);
@@ -222,6 +227,7 @@ export const logged = (line: string, source: Source, at = 0): CommandEvent => ({
 	source,
 	at,
 	outcome: "ok",
+	window: null,
 });
 
 export const agentCall = (id: number, at: number, overrides: Partial<AgentCall> = {}): AgentCall => ({

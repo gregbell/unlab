@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import { isLineError } from "../index.ts";
-import { storeLab } from "../testing/store.ts";
 
 describe("VERBS", () => {
 	it("is the verbs group, in the bar's order, each with its signature and what it does", () => {

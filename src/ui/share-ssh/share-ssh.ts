@@ -1,7 +1,7 @@
 import "./share-ssh.css";
 import { html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import type { MachineName } from "../../model/index.ts";
-import { UnlabElement } from "../base/index.ts";
+import { Select, UnlabElement } from "../base/index.ts";
 
 /** A view of the guest's page-owned share. Closing the view does not stop it. */
 export class UnlabShareSsh extends UnlabElement {
@@ -12,19 +12,21 @@ export class UnlabShareSsh extends UnlabElement {
 	#key = "";
 	#copyError = "";
 	#unsubscribe: (() => void) | null = null;
-	#unsubscribeStore: (() => void) | null = null;
+
+	constructor() {
+		super();
+		// Of the lab, the view shows only whether the machine is ready.
+		new Select(this, (s) => s.machines[this.machine]?.life.phase);
+	}
 
 	override connectedCallback(): void {
 		super.connectedCallback();
 		this.#subscribe();
-		this.#unsubscribeStore = this.app.store.subscribe(() => this.requestUpdate());
 	}
 
 	override disconnectedCallback(): void {
 		this.#unsubscribe?.();
 		this.#unsubscribe = null;
-		this.#unsubscribeStore?.();
-		this.#unsubscribeStore = null;
 		super.disconnectedCallback();
 	}
 

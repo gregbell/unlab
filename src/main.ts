@@ -14,13 +14,13 @@ import {
 	type Effect,
 	type ImageInfo,
 	initialState,
-	machineList,
 	restoreWorkspace,
 	type Store,
-	saveWorkspace,
 	selectNames,
 	severalNics,
 	switchLabel,
+	unusedDiskSets,
+	workspaceSaver,
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, type Engine, sweepDisks } from "./runtime/index.ts";
 import { startTailcat } from "./runtime/tailcat.ts";
@@ -65,13 +65,35 @@ function frameScheduler(): (fn: () => void) => void {
 }
 
 /** What acts on a guest or its disks. The lab must come back from a reload knowing that it had been asked. */
-const RECORDED: ReadonlySet<Effect["type"]> = new Set<Effect["type"]>([
-	"vm/boot",
-	"vm/stop",
-	"checkpoint/save",
-	"checkpoint/restore",
-	"disks/delete",
-]);
+const RECORDED: Readonly<Record<Effect["type"], boolean>> = {
+	"vm/boot": true,
+	"vm/stop": true,
+	"disks/delete": true,
+	"checkpoint/save": true,
+	"checkpoint/restore": true,
+	"port/attach": false,
+	"port/detach": false,
+	"switch/remove": false,
+	"link/set": false,
+	"capture/dead-cable": false,
+	"cable/attach": false,
+	"cable/detach": false,
+	"cable/link": false,
+	"port/vlan": false,
+	"port/conditions": false,
+	"switch/stp": false,
+	"switch/priority": false,
+	"port/cost": false,
+	"pty/open": false,
+	"pty/close": false,
+	"screen/create": false,
+	"screen/dispose": false,
+	"screen/note": false,
+	"hosts/publish": false,
+	"capture/clear": false,
+	announce: false,
+	clock: false,
+};
 
 async function loadManifest(): Promise<Manifest> {
 	const res = await fetch("distros/distros.json");
@@ -105,24 +127,20 @@ async function main(): Promise<void> {
 		initialState(images, { width: window.innerWidth - 232, height: window.innerHeight - 300 }),
 		localStorage.getItem(key),
 	);
-	const kept = new Map(machineList(restored.state).map(({ n, sets }) => [n, sets]));
-	await sweepDisks((n, set) => {
-		const sets = kept.get(n);
-		if (!sets) return n < restored.state.nextN;
-		return set < sets.next && set !== sets.live && sets.checkpoints.every((checkpoint) => checkpoint.set !== set);
-	});
+	await sweepDisks(unusedDiskSets(restored.state));
 	const store: Store = createStore(
 		restored.state,
 		(effect: Effect) => {
 			// Before anything is done that a reload could cut short.
-			if (RECORDED.has(effect.type)) save();
+			if (RECORDED[effect.type]) save();
 			runtime?.run(effect);
 		},
 		schedule,
 	);
 	let saved = localStorage.getItem(key);
+	const workspace = workspaceSaver();
 	const save = () => {
-		const next = saveWorkspace(store.state);
+		const next = workspace(store.state);
 		if (next !== saved) {
 			localStorage.setItem(key, next);
 			saved = next;
@@ -160,11 +178,7 @@ async function main(): Promise<void> {
 		},
 		VERBS,
 	);
-	const commands = createCommandService({
-		registry,
-		store,
-		openBar: (line) => app.dispatchEvent(new CustomEvent("unlab-open-bar", { detail: line })),
-	});
+	const commands = createCommandService({ registry, store });
 
 	const agent = startAgent({
 		store,

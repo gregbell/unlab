@@ -4,8 +4,9 @@
 import "../styles/index.css";
 import { ContextProvider } from "@lit/context";
 import { ReactiveElement } from "lit";
+import { agentCall as callOf, emptyLab, linkEvent, named, run, spawnEvent, WIDE } from "../../../test/support/model.ts";
 import type { CaptureView } from "../../capture/index.ts";
-import { completeLine, createRegistry, parseLine, type Registry, VERBS } from "../../commands/index.ts";
+import { createCommandService, createRegistry, type Registry, VERBS } from "../../commands/index.ts";
 import {
 	type AgentCall,
 	type AgentEvent,
@@ -15,30 +16,20 @@ import {
 	DEFAULT_POLICIES,
 	DEFAULT_SWITCH,
 	type Effect,
-	initialState,
-	isNameFault,
-	isPlanError,
 	type LabEvent,
 	type LabState,
 	MAX_NAME,
 	type MachineName,
-	type Next,
 	type NicRef,
-	type NicRequest,
 	type NicSpec,
 	type PortNo,
-	parseChosenName,
-	parseSwitchName,
-	planLink,
-	planSpawn,
 	portName,
 	type Source,
 	type Store,
 	type SwitchName,
-	update,
 	type WebMcp,
 } from "../../model/index.ts";
-import { isAddressFault, MATCH_ALL, parseAddress } from "../../net/index.ts";
+import { MATCH_ALL } from "../../net/index.ts";
 import type { AgentService, AppServices, SwitchReadout, TerminalService } from "../services.ts";
 import { createShareService } from "../share-ssh/service.ts";
 import { servicesContext } from "./context.ts";
@@ -46,84 +37,37 @@ import { download } from "./download.ts";
 
 const TEST_IMAGES = [{ name: "alpine", label: "alpine 3.24" }] as const;
 
+export { named, power, remove, switchNamed } from "../../../test/support/model.ts";
+
 /** One step in building a lab: an event, or events made from the state so far. */
 export type Step = LabEvent | ((state: LabState) => readonly LabEvent[]);
 
 /** A lab built the way the app builds one, in a browser that took the tools: every step goes through `update`. */
 export function lab(...steps: readonly Step[]): LabState {
-	return [webmcp({ kind: "registered" }), ...steps].reduce<LabState>(
-		(state, step) => {
-			const events = typeof step === "function" ? step(state) : [step];
-			return events.reduce((next, event) => update(next, event).state, state);
-		},
-		initialState(TEST_IMAGES, { width: 1300, height: 500 }),
+	return steps.reduce<LabState>(
+		(state, step) => run(state, ...(typeof step === "function" ? step(state) : [step])),
+		emptyLab(WIDE, TEST_IMAGES),
 	);
 }
 
 export const spawn =
 	(count: number, ...nets: readonly NicSpec["net"][]): Step =>
-	(state) => {
-		const nics = (nets.length > 0 ? nets : [DEFAULT_SWITCH]).map(
-			(net, nic): NicRequest => ({ net, address: nic === 0 ? "default" : null }),
-		);
-		const plan = planSpawn(state, count, {
-			image: "alpine",
-			memMiB: 256,
-			disks: { root: "4", extra: [] },
-			gateway: nics[0].net !== "none",
-			nics,
-		});
-		if (isPlanError(plan)) throw new Error(`cannot spawn ${count}: ${plan.kind}`);
-		return [{ type: "cmd/spawn", plan, at: state.now }];
-	};
+	(state) => [spawnEvent(state, count, { net: nets.length > 0 ? nets : undefined })];
 
 /** One machine, with each NIC on switch0 at the address given or with none. */
 export const spawnAt =
 	(...addresses: readonly (string | null)[]): Step =>
-	(state) => {
-		const nics = addresses.map((text): NicRequest => {
-			const address = text === null ? null : parseAddress(text);
-			if (address && isAddressFault(address)) throw new Error(`${text}: ${address.kind}`);
-			return { net: DEFAULT_SWITCH, address };
-		});
-		const plan = planSpawn(state, 1, {
-			image: "alpine",
-			memMiB: 256,
-			disks: { root: "4", extra: [] },
-			gateway: true,
-			nics,
-		});
-		if (isPlanError(plan)) throw new Error(`cannot spawn: ${plan.kind}`);
-		return [{ type: "cmd/spawn", plan, at: state.now }];
-	};
+	(state) => [spawnEvent(state, 1, { net: addresses.map(() => DEFAULT_SWITCH), addr: addresses, gateway: true })];
 
 /** As long as a name can be. */
 export const LONG_NAME = named(`a-very-long-name-${"x".repeat(MAX_NAME - 19)}-z`);
 
-export function named(text: string): MachineName {
-	const name = parseChosenName(text);
-	if (isNameFault(name)) throw new Error(`${text}: ${name.kind}`);
-	return name;
-}
-
 /** One machine with the name, plugged in, with a NIC on each switch given or on switch0. */
 export const spawnNamed =
 	(name: MachineName, ...nets: readonly SwitchName[]) =>
-	(state: LabState): readonly CommandEvent[] => {
-		const nics = (nets.length > 0 ? nets : [DEFAULT_SWITCH]).map(
-			(net, nic): NicRequest => ({ net, address: nic === 0 ? "default" : null }),
-		);
-		const plan = planSpawn(state, 1, {
-			image: "alpine",
-			memMiB: 256,
-			disks: { root: "4", extra: [] },
-			gateway: true,
-			nics,
-			name,
-		});
-		if (isPlanError(plan)) throw new Error(`cannot spawn ${name}: ${plan.kind}`);
-		return [{ type: "cmd/spawn", plan, at: state.now }];
-	};
+	(state: LabState): readonly CommandEvent[] => [
+		spawnEvent(state, 1, { name, net: nets.length > 0 ? nets : undefined, gateway: true }),
+	];
 
 /** The named machines, or every booting one, reach their prompt after 3582 ms. */
 export const ready =
@@ -138,13 +82,6 @@ export const fail =
 	(machine: MachineName, reason = "Kernel panic."): Step =>
 	(state) => [{ type: "vm/failed", machine, attempt: state.machines[machine]?.life.attempt ?? 1, reason }];
 
-/** The machines are stopped, for what comes next. */
-export const power = (next: Next, ...machines: readonly MachineName[]): LabEvent => ({
-	type: "cmd/power",
-	machines,
-	next,
-});
-
 /** The named machines' workers are gone. */
 export const stopped =
 	(machine: MachineName, clean = true): Step =>
@@ -154,42 +91,17 @@ export const stopped =
 
 export const link =
 	(direction: "up" | "down", ...cables: readonly (MachineName | NicRef)[]): Step =>
-	(state) => {
-		const changes = planLink(state, cables, direction === "up");
-		if (isPlanError(changes)) throw new Error(`cannot link ${direction}: ${changes.kind}`);
-		return [{ type: "cmd/link", changes, cause: "bar" }];
-	};
-
-export function switchNamed(text: string): SwitchName {
-	const name = parseSwitchName(text);
-	if (isNameFault(name)) throw new Error(`${text}: ${name.kind}`);
-	return name;
-}
+	(state) => [linkEvent(state, direction === "up", ...cables)];
 
 export const addSwitch = (name: SwitchName): LabEvent => ({ type: "cmd/switch-add", plan: { name } });
 export const removeSwitch = (name: SwitchName): LabEvent => ({ type: "cmd/switch-remove", switch: name, cause: "bar" });
 
 export const focus = (target: MachineName): LabEvent => ({ type: "cmd/focus", target, mode: "plain" });
-export const remove = (...machines: readonly MachineName[]): LabEvent => ({
-	type: "cmd/remove",
-	machines,
-	cause: "bar",
-});
 export const webmcp = (webmcp: WebMcp): AgentEvent => ({ type: "agent/webmcp", webmcp });
 export const tick = (now: number): LabEvent => ({ type: "tick", now });
 export const agentCall = (id: number, status: AgentCall["status"] = "done"): AgentEvent => ({
 	type: "agent/call",
-	call: {
-		id,
-		tool: "machines_list",
-		line: "ls",
-		status,
-		preview: null,
-		actionLabel: null,
-		result: null,
-		at: 0,
-		via: "webmcp",
-	},
+	call: callOf(id, 0, { status }),
 });
 
 export interface Counters {
@@ -233,6 +145,8 @@ export interface MountOptions<E extends HTMLElement> {
 	/** What `services.agent.tryCall` is. Defaults to null, as where a page cannot call tools. */
 	readonly tryCall?: AgentService["tryCall"];
 	readonly shareStart?: Parameters<typeof createShareService>[1];
+	/** Lines run through `services.commands.run` reach the store as the app's do, as well as going into `runs`. */
+	readonly liveCommands?: boolean;
 	/** Runs before the element connects: <unlab-app> takes its services here. */
 	readonly prepare?: (element: E, services: AppServices) => void;
 }
@@ -278,7 +192,7 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 	const registry = createRegistry(
 		{
 			state: () => store.state,
-			dispatch: () => {},
+			dispatch: options.liveCommands ? (event) => store.dispatchCommand(event) : () => {},
 			until: (predicate, signal) => store.until(predicate, signal),
 			now: () => store.state.now,
 			carried: (port) => carried.get(portName(port)),
@@ -290,18 +204,19 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 		},
 		VERBS,
 	);
+	const commands = createCommandService({ registry, store });
 	const services: AppServices = {
 		store,
 		commands: {
-			registry,
-			parse: (line) => parseLine(registry, line, store.state),
-			complete: (line, caret) => completeLine(registry, line, caret, store.state),
+			...commands,
 			run: async (line, source) => {
 				runs.push({ line, source });
+				if (options.liveCommands) return commands.run(line, source);
 				return { kind: "visible", text: "", data: null };
 			},
 			confirmInBar: (line) => {
 				confirms.push(line);
+				commands.confirmInBar(line);
 			},
 		},
 		capture: options.capture ?? EMPTY_CAPTURE,

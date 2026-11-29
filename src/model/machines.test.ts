@@ -1,23 +1,5 @@
 import { describe, expect, test } from "vitest";
 import { conditions } from "../../test/support/conditions.ts";
-import { port0 } from "../../test/support/ports.ts";
-import { nameOf } from "../net/index.ts";
-import { identity } from "./identity.ts";
-import {
-	ACCEPTS,
-	hostsFor,
-	isPlanError,
-	lowestFreePorts,
-	machineList,
-	memoryGiven,
-	nameBook,
-	nextHues,
-	planBoot,
-	planLink,
-	planSpawn,
-	takenPorts,
-} from "./machines.ts";
-import { addressText } from "./selectors.ts";
 import {
 	address,
 	bootEvent,
@@ -45,7 +27,13 @@ import {
 	switchNamed,
 	WIDE,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { nameOf } from "../net/index.ts";
+import { identity } from "./identity.ts";
+import { memoryGiven, nextHues, planBoot, planSpawn } from "./machines.ts";
+import { addressText } from "./selectors.ts";
+import { ACCEPTS, hostsFor, isPlanError, lowestFreePorts, machineList, nameBook, takenPorts } from "./topology.ts";
 import {
 	BOOT_TIMEOUT_MS,
 	type BridgePriority,
@@ -61,6 +49,7 @@ import {
 	type VlanId,
 } from "./types.ts";
 import { initialState, update } from "./update.ts";
+import { planLink } from "./wiring.ts";
 import { restoreWorkspace, saveWorkspace } from "./workspace.ts";
 
 const ALPINE = spawnRequest();
@@ -498,7 +487,7 @@ function eventFor(column: Column, s: LabState, name: MachineName, attempt: numbe
 		case "cmd/capture":
 			return { type: "cmd/capture", filter: "arp" };
 		case "cmd/logged":
-			return { type: "cmd/logged", line: "ls", source: "bar", at: s.now, outcome: "ok" };
+			return { type: "cmd/logged", line: "ls", source: "bar", at: s.now, outcome: "ok", window: null };
 	}
 }
 

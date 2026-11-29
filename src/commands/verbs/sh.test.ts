@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { storeLab } from "../testing/store.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
 
 describe("sh", () => {
 	it("opens the next shell, gives it the keyboard, and closes the bar once the tab shows", async () => {

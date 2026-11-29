@@ -20,16 +20,18 @@ export interface CommandService {
 	run(line: string, source: Exclude<Source, "agent">, signal?: AbortSignal): Promise<Result | LineError>;
 	/** Open the command bar on `line`, already showing its confirmation. */
 	confirmInBar(line: string): void;
+	/** The command bar hears each line given to `confirmInBar` here. Returns the unsubscribe. */
+	onConfirmInBar(listener: (line: string) => void): () => void;
 }
 
 export interface CommandServiceDeps {
 	readonly registry: Registry;
 	readonly store: { readonly state: LabState };
-	readonly openBar: (line: string) => void;
 }
 
-export function createCommandService({ registry, store, openBar }: CommandServiceDeps): CommandService {
+export function createCommandService({ registry, store }: CommandServiceDeps): CommandService {
 	const parse = (line: string) => parseLine(registry, line, store.state);
+	const bars = new Set<(line: string) => void>();
 	return {
 		registry,
 		parse,
@@ -42,6 +44,12 @@ export function createCommandService({ registry, store, openBar }: CommandServic
 			}
 			return parsed.run({ source, signal });
 		},
-		confirmInBar: openBar,
+		confirmInBar(line) {
+			for (const bar of bars) bar(line);
+		},
+		onConfirmInBar(listener) {
+			bars.add(listener);
+			return () => bars.delete(listener);
+		},
 	};
 }

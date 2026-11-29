@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { arpReply, arpRequest, mac, ping, routedPing } from "../../test/support/frames.ts";
+import { storeLab } from "../../test/support/store-lab.ts";
 import { createCaptureLog } from "../capture/index.ts";
-import { createRegistry, type FilePort, type GuestFile, isLineError, parseLine, VERBS } from "../commands/index.ts";
+import { type FilePort, type GuestFile, isLineError, parseLine } from "../commands/index.ts";
 import {
 	type AgentCall,
-	createStore,
-	initialState,
 	isPlanError,
 	type MachineName,
 	planSpawn,
@@ -14,58 +13,6 @@ import {
 	type ToolName,
 } from "../model/index.ts";
 import { detectModelContext, type ModelContextLike, startAgent, type WebMcpTool } from "./index.ts";
-
-/** The real store and every verb; the runtime stand-in answers vm/stop so removals finish. */
-function storeLab(files: FilePort = { write: () => Promise.reject(new Error("This test has no file port.")) }) {
-	let held = false;
-	const store = createStore(
-		initialState([{ name: "alpine", label: "alpine 3.24" }], { width: 1300, height: 500 }),
-		(effect) => {
-			if (effect.type === "vm/stop" && !held) {
-				store.dispatchRuntime({
-					type: "vm/stopped",
-					machine: effect.machine,
-					attempt: effect.attempt,
-					clean: true,
-					at: 0,
-				});
-			}
-		},
-	);
-	const registry = createRegistry(
-		{
-			state: () => store.state,
-			dispatch: (event) => store.dispatchCommand(event),
-			until: store.until,
-			now: () => store.state.now,
-			carried: () => undefined,
-			switches: { macTable: () => [], totals: () => ({ in: 0, delivered: 0, flooded: 0 }), now: () => 0 },
-			capture: { frames: () => [], startedAt: 0 },
-			download: () => {},
-			exec: { inject: () => Promise.reject(new Error("This test has no exec port.")) },
-			files,
-		},
-		VERBS,
-	);
-	const signal = new AbortController().signal;
-	return {
-		store,
-		registry,
-		/** From now on, a worker that is told to stop has not. */
-		hold() {
-			held = true;
-		},
-		/** Spawns `count` alpine machines and brings them all to ready. */
-		async lab(count: number) {
-			const line = parseLine(registry, `spawn ${count} alpine`, store.state);
-			if (isLineError(line) || line.danger) throw new Error("spawn should parse and be safe");
-			await line.run({ source: "bar", signal });
-			for (const machine of store.state.rail) {
-				store.dispatchRuntime({ type: "vm/ready", machine, attempt: 1, bootMs: 3582 });
-			}
-		},
-	};
-}
 
 /** A browser's modelContext that keeps what is registered. */
 function fakeModelContext() {
@@ -122,7 +69,7 @@ function start(modelContext: ModelContextLike | null) {
 }
 
 async function setup(machines = 2, screens: Partial<Record<SessionId, string>> = {}, files?: FilePort) {
-	const lab = storeLab(files);
+	const lab = storeLab(undefined, files);
 	await lab.lab(machines);
 	const capture = createCaptureLog({ schedule: (fn) => fn(), now: () => 0 });
 	const context = fakeModelContext();

@@ -7,9 +7,10 @@
 // out, with real messages between the switches, and `trees` has what it last
 // said.
 
-import { heldPorts, samePort, type Wiring } from "./machines.ts";
-import { without } from "./record.ts";
+import { heldSettings, isHeld, type PortSetting, settlePortSetting } from "./port-settings.ts";
+import { keysOf, without } from "./record.ts";
 import { step } from "./step.ts";
+import { samePort } from "./topology.ts";
 import {
 	type BridgePriority,
 	type BridgeRef,
@@ -78,19 +79,17 @@ export function setPriority(state: LabState, switches: readonly SwitchName[], pr
 
 /** Ignored unless something is in the port. 20000 is kept as no setting. */
 export function setCost(state: LabState, port: PortRef, cost: PathCost): Step {
-	const held = heldPorts(state, port.switch).some((other) => other.port === port.port);
-	if (!held || costOf(state, port) === cost) return step(state);
+	if (!isHeld(state, port) || costOf(state, port) === cost) return step(state);
 	const others = state.portCosts.filter((other) => !samePort(other.port, port));
 	return step({ ...state, portCosts: cost === DEFAULT_COST ? others : [...others, { port, cost }] });
 }
 
-/** Those that something is in, on switches that are there. */
-export function heldCosts(state: Wiring & Pick<LabState, "switches">, costs: readonly PortCost[]): readonly PortCost[] {
-	return costs.filter(
-		({ port }) =>
-			state.switches.includes(port.switch) && heldPorts(state, port.switch).some((held) => held.port === port.port),
-	);
-}
+const COST: PortSetting<PortCost, PathCost> = {
+	value: ({ cost }) => cost,
+	none: DEFAULT_COST,
+	same: (a, b) => a === b,
+	effect: (port, cost) => ({ type: "port/cost", port, cost }),
+};
 
 /**
  * After every change: a switch that is gone takes its priority with it, a port
@@ -105,30 +104,19 @@ function settleSteering(before: LabState, after: LabState): Step {
 		before.switchCables === after.switchCables &&
 		before.switches === after.switches;
 	if (unchanged) return step(after);
-	const gone = Object.keys(after.priorities).filter((name) => !after.switches.some((on) => on === name));
-	const priorities = gone.reduce<LabState["priorities"]>(
-		(held, name) => without(held, name as SwitchName),
-		after.priorities,
-	);
-	const kept = heldCosts(after, after.portCosts);
+	const gone = keysOf(after.priorities).filter((name) => !after.switches.includes(name));
+	const priorities = gone.reduce((held, name) => without(held, name), after.priorities);
+	const kept = heldSettings(after, after.portCosts);
 	const portCosts = kept.length === after.portCosts.length ? after.portCosts : kept;
 	const state = gone.length === 0 && portCosts === after.portCosts ? after : { ...after, priorities, portCosts };
 	// A switch that was not there before is new in the runtime, where it has the priority that every switch starts with.
 	const was = (on: SwitchName): BridgePriority =>
 		before.switches.includes(on) ? priorityOf(before, on) : DEFAULT_PRIORITY;
-	const effects: Effect[] = state.switches.flatMap((on): Effect[] => {
+	const told = state.switches.flatMap((on): Effect[] => {
 		const priority = priorityOf(state, on);
 		return priority === was(on) ? [] : [{ type: "switch/priority", switch: on, priority }];
 	});
-	for (const { port } of before.portCosts) {
-		if (state.switches.includes(port.switch) && !kept.some((now) => samePort(now.port, port))) {
-			effects.push({ type: "port/cost", port, cost: DEFAULT_COST });
-		}
-	}
-	for (const { port, cost } of kept) {
-		if (costOf(before, port) !== cost) effects.push({ type: "port/cost", port, cost });
-	}
-	return step(state, effects);
+	return step(state, [...told, ...settlePortSetting(COST, before.portCosts, kept, state.switches)]);
 }
 
 /**
@@ -147,8 +135,8 @@ function settleTaking(before: LabState, after: LabState): Step {
 	if (before.stp === after.stp && before.switches === after.switches) return step(after);
 	const kept = after.stp.filter((name) => after.switches.includes(name));
 	const stp = kept.length === after.stp.length ? after.stp : kept;
-	const stale = Object.keys(after.trees).filter((name) => !stp.some((on) => on === name));
-	const trees = stale.reduce<LabState["trees"]>((left, name) => without(left, name as SwitchName), after.trees);
+	const stale = keysOf(after.trees).filter((name) => !stp.includes(name));
+	const trees = stale.reduce((left, name) => without(left, name), after.trees);
 	const state = stp === after.stp && stale.length === 0 ? after : { ...after, stp, trees };
 	// A switch that was removed is gone from the runtime with its tree, and one of its name that is there now is new.
 	const was = (name: SwitchName): boolean => stpOn(before, name) && before.switches.includes(name);
@@ -230,22 +218,4 @@ export function treeRoleText(port: Pick<TreePort, "role" | "state"> | undefined)
 	if (!port) return null;
 	const word = treeWord(port);
 	return [`${port.role} port`, ...(word ? [word] : [])].join(" · ");
-}
-
-/**
- * The effects that give a saved lab's switches their priorities and its ports their costs, and then have its
- * switches take part again, before their cables are in.
- */
-export function stpEffects({
-	stp,
-	priorities,
-	portCosts,
-}: Pick<LabState, "stp" | "priorities" | "portCosts">): readonly Effect[] {
-	return [
-		...Object.entries(priorities).flatMap(([name, priority]): Effect[] =>
-			priority === undefined ? [] : [{ type: "switch/priority", switch: name as SwitchName, priority }],
-		),
-		...portCosts.map(({ port, cost }): Effect => ({ type: "port/cost", port, cost })),
-		...stp.map((name): Effect => ({ type: "switch/stp", switch: name, on: true })),
-	];
 }

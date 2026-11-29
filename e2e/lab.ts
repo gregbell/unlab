@@ -187,3 +187,19 @@ export async function crash(page: Page, machine: number | string): Promise<void>
 	const script = "echo ::restart:/bin/false >> /etc/inittab; kill -HUP 1; sleep 1; kill -QUIT 1; sleep 9";
 	await shell(page, machine, `sudo sh -c '${script}'`);
 }
+
+/** Keeps what the page tells a screen reader, from now on. */
+export const listen = (page: Page): Promise<void> =>
+	page.evaluate(() => {
+		const said: string[] = [];
+		const region = document.querySelector("#unlab-announcer");
+		if (!region) throw new Error("no announcer");
+		new MutationObserver(() => {
+			if (region.textContent) said.push(region.textContent);
+		}).observe(region, { childList: true, characterData: true, subtree: true });
+		Object.assign(window, { said });
+	});
+
+/** What the page has told a screen reader since `listen`, one announcement a line. */
+export const heard = (page: Page): Promise<string> =>
+	page.evaluate(() => (window as unknown as { said: string[] }).said.join("\n"));

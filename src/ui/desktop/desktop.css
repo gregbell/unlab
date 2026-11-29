@@ -90,6 +90,18 @@
 		outline: 0;
 		box-shadow: inset 0 -2px var(--link-hover);
 	}
+	/* These lay their parts out in the box around them, so the box keeps its flex layout. */
+	:is(
+		unlab-status-bar,
+		unlab-rack,
+		unlab-machine-config,
+		unlab-switch-details,
+		unlab-patch-form,
+		unlab-switch-form,
+		unlab-ssh-guide
+	) {
+		display: contents;
+	}
 	.dt-status {
 		margin-left: auto;
 		display: flex;
@@ -266,7 +278,8 @@
 	}
 	.dt-entry:nth-child(3),
 	.dt-entry:nth-child(6),
-	.dt-entry:nth-child(8) {
+	.dt-entry:nth-child(8),
+	.dt-entry:nth-child(11) {
 		border-top: 1px solid var(--dt-divider);
 		padding-top: 3px;
 		margin-top: 3px;
@@ -314,10 +327,6 @@
 	}
 	.dt-work[data-animating="true"] {
 		overflow: visible;
-	}
-	.dt-work:has(> [data-kind="welcome"][data-active="true"]:not([hidden]))
-		> :is([data-kind="rack"], [data-kind="topology"]) {
-		display: none;
 	}
 	.dt-window {
 		position: absolute;
@@ -448,7 +457,8 @@
 			[data-kind="topology"],
 			[data-kind="capture"],
 			[data-kind="inspector"],
-			[data-kind="console"]
+			[data-kind="console"],
+			[data-kind="manual"]
 		)
 		.dt-interior {
 		display: flex;
@@ -471,6 +481,11 @@
 	}
 	.dt-interior unlab-agent-panel {
 		height: 100%;
+	}
+	.dt-interior unlab-manual {
+		flex: 1;
+		min-height: 0;
+		min-width: 0;
 	}
 	.dt-rackbar,
 	.dt-rackfoot {

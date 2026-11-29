@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { effectsOf, IMAGES, isReady, labWith, run, switchNamed, WIDE, withSwitches } from "../../test/support/model.ts";
 import { port0 } from "../../test/support/ports.ts";
 import {
 	BLOCKED,
@@ -13,7 +14,6 @@ import {
 	treeRoleText,
 	treeWord,
 } from "./stp.ts";
-import { effectsOf, IMAGES, isReady, labWith, run, switchNamed, WIDE, withSwitches } from "./testkit.ts";
 import type {
 	BridgePriority,
 	CommandEvent,

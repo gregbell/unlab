@@ -1,6 +1,4 @@
 import { type LineError, lineError, type Token, type Tokenized } from "../types.ts";
-import { oneEditFix } from "./fix.ts";
-import { optionTokens, slotSignature } from "./format.ts";
 import {
 	type ArgsOf,
 	endsLine,
@@ -14,7 +12,9 @@ import {
 	type Slot,
 	type Value,
 	type Variant,
-} from "./slots.ts";
+} from "./core.ts";
+import { oneEditFix } from "./fix.ts";
+import { optionTokens, slotSignature } from "./format.ts";
 
 export interface Parsed<Args> {
 	readonly args: Args;

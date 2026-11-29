@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
+	heard,
 	inspector,
+	listen,
 	macRows,
 	openLab,
 	portRow,
@@ -96,19 +98,6 @@ async function learned(page: Page, on: string): Promise<string[]> {
 /** What a switch's details say of its storm, while it storms. */
 const stormSaid = async (page: Page, on: string) =>
 	(await switchDetails(page, on)).locator("dl > div", { hasText: "Storm" });
-
-/** Keeps what the page tells a screen reader, from now on. */
-const listen = (page: Page) =>
-	page.evaluate(() => {
-		const said: string[] = [];
-		const region = document.querySelector("#unlab-announcer");
-		if (!region) throw new Error("no announcer");
-		new MutationObserver(() => {
-			if (region.textContent) said.push(region.textContent);
-		}).observe(region, { childList: true, characterData: true, subtree: true });
-		Object.assign(window, { said });
-	});
-const heard = (page: Page) => page.evaluate(() => (window as unknown as { said: string[] }).said.join("\n"));
 
 /** What a line that cannot run says, in the bar and from its tool. */
 async function refused(page: Page, line: string, tool: string, input: object, sentence: string): Promise<void> {

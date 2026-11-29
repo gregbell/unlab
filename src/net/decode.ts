@@ -16,6 +16,7 @@ import {
 	ipAddrs,
 	l4Ports,
 	srcMac,
+	u16,
 } from "./frames.ts";
 
 export interface Decoded {
@@ -26,7 +27,14 @@ export interface Decoded {
 	info: string;
 }
 
-const ICMP_TYPES: Record<number, string> = {
+/** The names of the ethertypes, IP protocols and ICMP types that the lab has a name for. */
+export const ETHERTYPES: Readonly<Record<number, string>> = {
+	[ETH_ARP]: "ARP",
+	[ETH_IPV4]: "IPv4",
+	[ETH_IPV6]: "IPv6",
+};
+export const IP_PROTOCOLS: Readonly<Record<number, string>> = { [IP_ICMP]: "ICMP", [IP_TCP]: "TCP", [IP_UDP]: "UDP" };
+export const ICMP_TYPES: Readonly<Record<number, string>> = {
 	0: "echo reply",
 	3: "destination unreachable",
 	5: "redirect",
@@ -34,17 +42,22 @@ const ICMP_TYPES: Record<number, string> = {
 	11: "time exceeded",
 };
 
-function tcpFlags(f: Uint8Array, off: number): string {
-	if (f.length < off + 14) return "";
-	const bits = f[off + 13];
-	let s = "";
-	if (bits & 0x02) s += "S";
-	if (bits & 0x10) s += ".";
-	if (bits & 0x08) s += "P";
-	if (bits & 0x01) s += "F";
-	if (bits & 0x04) s += "R";
-	if (bits & 0x20) s += "U";
-	return s || ".";
+const TCP_FLAGS: readonly (readonly [number, string])[] = [
+	[0x02, "S"],
+	[0x10, "."],
+	[0x08, "P"],
+	[0x01, "F"],
+	[0x04, "R"],
+	[0x20, "U"],
+];
+
+/** TCP's flags as tcpdump writes them, `S.` for SYN and ACK, or `.` for none. */
+export function tcpFlagText(bits: number): string {
+	return (
+		TCP_FLAGS.filter(([bit]) => bits & bit)
+			.map(([, letter]) => letter)
+			.join("") || "."
+	);
 }
 
 export function decode(frame: Uint8Array): Decoded {
@@ -72,7 +85,7 @@ export function decode(frame: Uint8Array): Decoded {
 		if (ip.proto === IP_ICMP) {
 			const o = ETH_HDR + ip.ihl;
 			const type = frame[o];
-			const seq = frame.length >= o + 8 ? (frame[o + 6] << 8) | frame[o + 7] : 0;
+			const seq = frame.length >= o + 8 ? u16(frame, o + 6) : 0;
 			return {
 				proto: "ICMP",
 				src: s,
@@ -87,7 +100,7 @@ export function decode(frame: Uint8Array): Decoded {
 				proto: "TCP",
 				src: `${s}:${l4.sport}`,
 				dst: `${d}:${l4.dport}`,
-				info: `[${tcpFlags(frame, o)}] ${Math.max(0, payload - dataOff)} bytes`,
+				info: `[${frame.length < o + 14 ? "" : tcpFlagText(frame[o + 13])}] ${Math.max(0, payload - dataOff)} bytes`,
 			};
 		}
 		if (ip.proto === IP_UDP && l4) {

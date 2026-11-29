@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import type { ParsedLine } from "../index.ts";
-import { storeLab } from "../testing/store.ts";
 import { yesTo } from "../testing/verbs.ts";
 
 function danger(line: ParsedLine) {
@@ -146,7 +146,7 @@ describe("rm", () => {
 		expect(lab.store.state.rail).toEqual(["node1", "node2"]);
 		expect(lab.events).toEqual([
 			{ type: "cmd/remove", machines: ["node3"], cause: "agent" },
-			{ type: "cmd/logged", line: "rm node3", source: "agent", at: 0, outcome: "ok" },
+			{ type: "cmd/logged", line: "rm node3", source: "agent", at: 0, outcome: "ok", window: null },
 		]);
 		expect(lab.effects.map((e) => e.type).slice(0, 2)).toEqual(["link/set", "vm/stop"]);
 	});

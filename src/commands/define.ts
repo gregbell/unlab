@@ -3,7 +3,6 @@ import type {
 	CommandEvent,
 	LabState,
 	LearnedMac,
-	Machine,
 	MachineName,
 	Phase,
 	Policy,
@@ -13,14 +12,23 @@ import type {
 	SwitchName,
 	SwitchTotals,
 	ToolName,
+	WindowAsk,
 } from "../model/index.ts";
 import type { CapturedFrame } from "../net/index.ts";
 import type { Approval } from "./approval.ts";
 import { complete } from "./grammar/complete.ts";
+import {
+	type ArgsOf,
+	endsLine,
+	type Grammar,
+	isLive,
+	Miss,
+	type PlanArgsOf,
+	type ReadContext,
+} from "./grammar/core.ts";
 import { format as formatLine, type Shown, shown, signature as signatureOf } from "./grammar/format.ts";
 import { isPlain, type Parsed, parse } from "./grammar/parse.ts";
 import { lineFromInput, toolSchema } from "./grammar/schema.ts";
-import { type ArgsOf, endsLine, type Grammar, Miss, type ReadContext, readMachine } from "./grammar/slots.ts";
 import { type Example, type ExampleOf, type Manual, manualOf } from "./manual.ts";
 import {
 	type Completion,
@@ -126,12 +134,6 @@ export class Refusal<K extends string = string> {
 
 export function refuse<K extends string = never>(message: string, at?: K): Refusal<K> {
 	return new Refusal(message, at);
-}
-
-/** The machine, unless the lab has changed since its name was read and the verb does not take it now. */
-export function machineNow<K extends string>(name: MachineName, ctx: ReadContext, at: K): Machine | Refusal<K> {
-	const machine = readMachine(name, ctx);
-	return machine instanceof Miss ? refuse(String(machine.message), at) : machine;
 }
 
 export interface ApprovedRunContext extends RunContext {
@@ -240,13 +242,15 @@ interface VerbBase<N extends string, G extends Grammar, P> {
 	readonly example: ExampleOf<G>;
 	/** The lifecycle phases the verb's machine arguments accept. Only ready machines take commands unless a verb says otherwise. */
 	readonly phases?: readonly Phase[];
-	/** Pure. The only place the verb decides anything. */
-	plan(args: ArgsOf<G>, lab: LabState, ctx: ReadContext): P | Refusal<Extract<keyof G, string>>;
+	/** Pure. The only place the verb decides anything. Live arguments come as the lab has them, or are refused before it. */
+	plan(args: PlanArgsOf<G>, lab: LabState, ctx: ReadContext): P | Refusal<Extract<keyof G, string>>;
 	/** The preview's `will …` text. */
 	describe(plan: P, lab: LabState): string;
 	/** Dispatches the plan, waits until its effect is visible, and reports. */
 	execute(plan: P, ctx: RunContext, deps: CommandDeps): Promise<Result>;
 	readonly tool?: ToolSpec;
+	/** The window the desktop brings to the front once the plan has run. Left out, none. */
+	window?(plan: P): WindowAsk;
 }
 
 export interface SafeVerbDefinition<N extends string, G extends Grammar, P> extends VerbBase<N, G, P> {
@@ -307,8 +311,22 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 	const format = (args: Args) => formatLine(def.name, def.grammar, args);
 	const brief = (line: string) => shown(def.grammar, line);
 
+	const live = Object.entries(def.grammar).flatMap(([key, slot]) => (isLive(slot) ? [[key, slot] as const] : []));
+
 	const planned = (args: Args, lab: LabState, tokenOf?: Parsed<Args>["tokenOf"]): Planned => {
-		const plan = def.plan(args, lab, context(lab));
+		const ctx = context(lab);
+		const now: Record<string, unknown> = { ...args };
+		for (const [key, slot] of live) {
+			const found = slot.resolve(now[key], ctx);
+			if (!(found instanceof Miss)) {
+				now[key] = found;
+				continue;
+			}
+			const message = found.message ?? `${def.name} wants ${slot.noun} here, not ${slot.format(now[key])}.`;
+			return { ok: false, error: lineError(message, tokenOf?.[key]) };
+		}
+		// Each live slot above put what it found in its own key, and the rest are as read, so this is PlanArgsOf<G>.
+		const plan = def.plan(now as PlanArgsOf<G>, lab, ctx);
 		if (!(plan instanceof Refusal)) return { ok: true, plan };
 		return { ok: false, error: lineError(plan.message, plan.at === undefined ? undefined : tokenOf?.[plan.at]) };
 	};
@@ -350,10 +368,18 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 	const bind = (deps: CommandDeps): Command<Args, boolean> => {
 		const run = async (args: Args, ctx: RunContext & { readonly approval?: Approval }): Promise<Result> => {
 			const line = format(args);
-			const log = (outcome: "ok" | "failed") =>
-				deps.dispatch({ type: "cmd/logged", line: brief(line).line, source: ctx.source, at: deps.now(), outcome });
-			let result: Result;
 			const p = approved(args, line, ctx.approval, deps.state());
+			const window = (p.ok && def.window?.(p.plan)) || null;
+			const log = (outcome: "ok" | "failed") =>
+				deps.dispatch({
+					type: "cmd/logged",
+					line: brief(line).line,
+					source: ctx.source,
+					at: deps.now(),
+					outcome,
+					window,
+				});
+			let result: Result;
 			if (p.ok) {
 				try {
 					result = await def.execute(p.plan, ctx, deps);

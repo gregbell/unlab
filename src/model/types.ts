@@ -267,6 +267,7 @@ export interface Saving {
 
 /** The most a guest kernel can address. */
 export const MAX_MEM_MIB = 4096;
+export const MAX_CPUS = 16;
 
 export interface NicSpec {
 	readonly net: SwitchName | "none";
@@ -505,12 +506,16 @@ export type CliLink =
 	| { readonly kind: "refused"; readonly message: string }
 	| { readonly kind: "linked" };
 
+/** The window a command asks the desktop to bring to the front once it has run: the focused machine's terminal, maximized or not, or the packet inspector. */
+export type WindowAsk = { readonly kind: "terminal"; readonly max: boolean } | { readonly kind: "inspector" };
+
 export interface LogEntry {
 	readonly id: number;
 	readonly line: string;
 	readonly source: Source;
 	readonly at: number;
 	readonly outcome: "ok" | "failed";
+	readonly window: WindowAsk | null;
 }
 
 export type View = "lab" | "spawn";
@@ -764,6 +769,7 @@ export type CommandEvent =
 			readonly source: Source;
 			readonly at: number;
 			readonly outcome: LogEntry["outcome"];
+			readonly window: WindowAsk | null;
 	  };
 
 /** The only events elements may dispatch. None touches a machine, a port or a link. */

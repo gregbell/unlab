@@ -616,4 +616,20 @@ describe("disposal", () => {
 		await mounted;
 		expect(el.childElementCount).toBe(0);
 	});
+
+	test("disposing cancels a queued animation-frame notification", async () => {
+		const el = host();
+		const session: SessionId = "node97:sh1";
+		const s = screens.create(session, { input: () => {}, resize: () => {} });
+		await s.mount(el);
+		let fired = 0;
+		const unsub = s.subscribe(() => {
+			fired++;
+		});
+		s.write(bytes("queued\r\n"));
+		screens.dispose(session);
+		await frames(2);
+		unsub();
+		expect(fired).toBe(0);
+	});
 });

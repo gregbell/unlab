@@ -1,6 +1,7 @@
-import type { SessionId } from "../../model/index.ts";
-import { defineVerb, machineNow, Refusal } from "../define.ts";
+import { parseSessionId, type SessionId } from "../../model/index.ts";
+import { defineVerb } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
+import type { Result } from "../types.ts";
 
 export const sh = defineVerb({
 	name: "sh",
@@ -10,13 +11,12 @@ export const sh = defineVerb({
 	danger: false,
 	grammar: { machine: slots.machine() },
 	example: { machine: "node2" },
-	plan(a, _lab, ctx) {
-		const m = machineNow(a.machine, ctx, "machine");
-		if (m instanceof Refusal) return m;
+	plan({ machine: m }) {
 		const session: SessionId = `${m.name}:sh${m.nextShell}`;
 		return { machine: m.name, session };
 	},
 	describe: (plan) => `open ${plan.session}, another shell on ${plan.machine}, and move the keyboard to it`,
+	window: () => ({ kind: "terminal", max: false }),
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/shell", machine: plan.machine });
 		deps.dispatch({ type: "cmd/focus", target: plan.session, mode: "plain" });
@@ -24,3 +24,11 @@ export const sh = defineVerb({
 		return { kind: "visible", text: `opened ${plan.session}`, data: { session: plan.session } };
 	},
 });
+
+/** The session that a run of sh opened, or null when it opened none. */
+export function shellOpened(result: Result | null): SessionId | null {
+	if (result?.kind !== "visible") return null;
+	const { data } = result;
+	const session = typeof data === "object" && data !== null && "session" in data ? data.session : null;
+	return typeof session === "string" ? (parseSessionId(session)?.session ?? null) : null;
+}

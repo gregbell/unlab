@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { storeLab } from "../testing/store.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
 
 describe("focus", () => {
 	it("moves the keyboard to a machine or a session, and can promote or maximise its pane", async () => {
@@ -29,5 +29,20 @@ describe("focus", () => {
 			message: "focus takes --main or --max, not both. Nothing was changed.",
 		});
 		expect(lab.registry.find("focus")?.tool).toBeNull();
+	});
+
+	it("logs the window that the desktop brings to the front: the terminal, maximized for --max, or the inspector for capture", async () => {
+		const lab = storeLab();
+		await lab.lab(2);
+		const asked = async (line: string) => {
+			await lab.run(line);
+			return lab.store.state.log.at(-1)?.window;
+		};
+		expect(await asked("focus node2")).toEqual({ kind: "terminal", max: false });
+		expect(await asked("focus node1 --main")).toEqual({ kind: "terminal", max: false });
+		expect(await asked("focus node1 --max")).toEqual({ kind: "terminal", max: true });
+		expect(await asked("sh node1")).toEqual({ kind: "terminal", max: false });
+		expect(await asked("capture node1")).toEqual({ kind: "inspector" });
+		expect(await asked("ls")).toBeNull();
 	});
 });

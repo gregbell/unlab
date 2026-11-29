@@ -18,6 +18,7 @@ import {
 	MACHINE_PATH,
 	Mux,
 	PROTOCOL,
+	parseJsonMessage,
 	type RemoteResult,
 	type RemoteSuggestion,
 	type SshKeys,
@@ -320,8 +321,8 @@ export class LinkServer {
 			this.#changed();
 		};
 		ws.once("message", (data) => {
-			const hello = JSON.parse(String(data)) as FromLab;
-			if (hello.type !== "hello") {
+			const hello = parseJsonMessage<FromLab>(data);
+			if (hello?.type !== "hello") {
 				ws.close();
 				return;
 			}
@@ -339,7 +340,14 @@ export class LinkServer {
 			this.#labFeatures = hello.features ?? [];
 			this.#token = randomBytes(16).toString("hex");
 			this.#say({ type: "hello", protocol: PROTOCOL, token: this.#token, features: FEATURES });
-			ws.on("message", (more) => this.#labSaid(JSON.parse(String(more)) as FromLab));
+			ws.on("message", (more) => {
+				const message = parseJsonMessage<FromLab>(more);
+				if (!message) {
+					ws.close();
+					return;
+				}
+				this.#labSaid(message);
+			});
 		});
 	}
 
@@ -369,6 +377,10 @@ export class LinkServer {
 	#labSaid(message: FromLab): void {
 		switch (message.type) {
 			case "machines": {
+				if (!Array.isArray(message.machines)) {
+					this.#lab?.close();
+					return;
+				}
 				this.#machines = message.machines;
 				const first = !this.#linked;
 				this.#linked = true;
@@ -379,11 +391,10 @@ export class LinkServer {
 			}
 			case "ask": {
 				const { id } = message;
-				const no = () => false;
 				void this.#running
 					.get(id)
 					?.ask(message.asking)
-					.catch(no)
+					.catch(() => false)
 					.then((yes) => this.#say({ type: "answer", id, yes }));
 				return;
 			}
@@ -394,6 +405,10 @@ export class LinkServer {
 				this.#completing.get(message.id)?.(message);
 				return;
 			case "tools":
+				if (!Array.isArray(message.tools)) {
+					this.#lab?.close();
+					return;
+				}
 				this.#tools = message.tools;
 				this.#options.on.tools(message.tools);
 				return;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { scenarioLines, THREE_SUBNETS_WIRING, waitsForMachines, wiringOf } from "../../test/support/scenario.ts";
+import { storeLab } from "../../test/support/store-lab.ts";
 import { machineList } from "../model/index.ts";
 import { addressStr } from "../net/index.ts";
 import type { ExecPort } from "./index.ts";
-import { storeLab } from "./testing/store.ts";
 import type { Topology } from "./verbs/index.ts";
 
 const LINES = scenarioLines("three-subnets");

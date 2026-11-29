@@ -84,7 +84,9 @@ export class MachineLink {
 	readonly #options: MachineLinkOptions;
 	#target: LinkTarget | null = null;
 	#channel: Channel | undefined;
+	#redial: ReturnType<typeof setTimeout> | undefined;
 	#guest: PromiseWithResolvers<Guest> = Promise.withResolvers();
+	#settled = false;
 	#ssh: SshServer | undefined;
 
 	constructor(options: MachineLinkOptions) {
@@ -93,14 +95,28 @@ export class MachineLink {
 
 	/** The guest is set up and takes connections. */
 	ready(guest: Guest): void {
+		if (this.#settled) return;
+		this.#settled = true;
 		this.#ssh = new SshServer(guest, () => this.#options.programs(this.#target?.programs ?? ""));
 		this.#guest.resolve(guest);
+	}
+
+	/** Boot failed or stopped before the guest was ready. */
+	fail(reason: string): void {
+		if (this.#settled) return;
+		this.#settled = true;
+		this.#guest.promise.catch(() => {});
+		this.#guest.reject(new Error(reason));
 	}
 
 	/** Null when the page is not linked. */
 	link(target: LinkTarget | null): void {
 		if (target?.url === this.#target?.url && target?.token === this.#target?.token) return;
 		this.#target = target;
+		if (this.#redial !== undefined) {
+			clearTimeout(this.#redial);
+			this.#redial = undefined;
+		}
 		this.#channel?.close();
 		this.#dial();
 	}
@@ -124,7 +140,11 @@ export class MachineLink {
 			gateway?.relay(undefined);
 			mux.close();
 			if (this.#target !== target) this.#dial();
-			else setTimeout(() => this.#dial(), REDIAL_MS);
+			else
+				this.#redial = setTimeout(() => {
+					this.#redial = undefined;
+					this.#dial();
+				}, REDIAL_MS);
 		};
 	}
 

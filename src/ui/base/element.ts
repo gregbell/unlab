@@ -23,11 +23,4 @@ export abstract class UnlabElement extends LitElement {
 	protected override createRenderRoot(): HTMLElement {
 		return this;
 	}
-
-	/** Every lab change a control makes is a command line, run as a button. */
-	protected runLine(line: string): void {
-		this.app.commands.run(line, "button").catch((error: unknown) => {
-			console.error(`${line} failed`, error);
-		});
-	}
 }

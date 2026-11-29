@@ -39,7 +39,8 @@ export function createRuntime(options: RuntimeOptions): Engine {
 				createWorker: spawnVmWorker,
 				kernel,
 				after: (ms, fn) => {
-					setTimeout(fn, ms);
+					const id = setTimeout(fn, ms);
+					return () => clearTimeout(id);
 				},
 				now,
 			}),

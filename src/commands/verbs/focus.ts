@@ -1,5 +1,5 @@
-import { type LabState, type MachineName, parseSessionId } from "../../model/index.ts";
-import { defineVerb, refuse } from "../define.ts";
+import type { LabState, MachineName } from "../../model/index.ts";
+import { defineVerb } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 
 /** Who gets the keyboard back: the pane holding it, or the one the open bar returns to. */
@@ -25,11 +25,8 @@ export const focus = defineVerb({
 		]),
 	},
 	example: { target: "node2", mode: "max" },
-	plan(a, _lab, ctx) {
-		const address = parseSessionId(a.target);
-		const m = slots.readMachine(address?.machine ?? a.target, ctx);
-		if (m instanceof slots.Miss) return refuse(String(m.message), "target");
-		return { target: a.target, machine: m.name, session: address?.session ?? null, mode: a.mode };
+	plan({ target: { target, machine, session }, mode }) {
+		return { target, machine: machine.name, session, mode };
 	},
 	describe(plan) {
 		switch (plan.mode) {
@@ -41,6 +38,7 @@ export const focus = defineVerb({
 				return `maximise ${plan.machine}, or restore it if it is maximised, and move the keyboard to ${plan.target}`;
 		}
 	},
+	window: (plan) => ({ kind: "terminal", max: plan.mode === "max" }),
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/focus", target: plan.target, mode: plan.mode });
 		const { machine, session } = plan;

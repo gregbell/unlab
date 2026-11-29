@@ -9,6 +9,7 @@ import {
 	NAMES,
 	ping,
 	routedPing,
+	tcpSegment,
 	udpSegment,
 } from "../../../test/support/frames.ts";
 import type { FrameEntry } from "../../capture/index.ts";
@@ -144,6 +145,34 @@ describe("frameDetail", () => {
 				{ label: "length", value: "20", who: null },
 			],
 		});
+	});
+
+	it("decodes TCP ports, flags and sequence number", () => {
+		const frame = eth(mac(1), mac(2), 0x0800, ipv4Packet(ip(2), ip(1), 6, tcpSegment(22, 40000, 0x12)));
+		const d = frameDetail(entry(frame), holder);
+		expect(d.groups[1]?.fields[3]).toEqual({ label: "protocol", value: "6 TCP", who: null });
+		expect(d.groups[2]).toEqual({
+			title: "tcp",
+			fields: [
+				{ label: "source port", value: "22", who: null },
+				{ label: "destination port", value: "40000", who: null },
+				{ label: "flags", value: "[S.]", who: null },
+				{ label: "seq", value: "1", who: null },
+			],
+		});
+	});
+
+	it("names the ethertype and protocol only where it knows them, and leaves out a transport header cut short", () => {
+		const other = frameDetail(entry(eth(mac(1), mac(2), 0x88cc, [1, 2, 3, 4])), holder);
+		expect(other.groups.map((g) => g.title)).toEqual(["ethernet II"]);
+		expect(other.groups[0].fields[2]).toEqual({ label: "type", value: "0x88cc", who: null });
+
+		const gre = frameDetail(entry(eth(mac(1), mac(2), 0x0800, ipv4Packet(ip(2), ip(1), 47, [0, 0, 8, 0]))), holder);
+		expect(gre.groups.map((g) => g.title)).toEqual(["ethernet II", "ipv4"]);
+		expect(gre.groups[1]?.fields[3]).toEqual({ label: "protocol", value: "47", who: null });
+
+		const cut = eth(mac(1), mac(2), 0x0800, ipv4Packet(ip(2), ip(1), 6, tcpSegment(22, 40000))).subarray(0, 47);
+		expect(frameDetail(entry(cut), holder).groups.map((g) => g.title)).toEqual(["ethernet II", "ipv4"]);
 	});
 
 	it("decodes a spanning tree message: the length where a type would be, and its root, cost, bridge and port", () => {

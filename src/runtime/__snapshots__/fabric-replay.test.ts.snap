@@ -1,0 +1,85 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a seeded run through the fabric delivers what it did > seed 1 1`] = `
+{
+  "digest": "cb2c158230c5b1e4",
+  "lines": 8950,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 2 1`] = `
+{
+  "digest": "8eb60e2af45f7ecf",
+  "lines": 8004,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 3 1`] = `
+{
+  "digest": "7667c4eec3f24d96",
+  "lines": 6673,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 4 1`] = `
+{
+  "digest": "df5eaf9da4562526",
+  "lines": 3553,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 5 1`] = `
+{
+  "digest": "b93e27f5a5bebd71",
+  "lines": 15266,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 6 1`] = `
+{
+  "digest": "f99dcb817cb1987b",
+  "lines": 9720,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 7 1`] = `
+{
+  "digest": "03d522194746690f",
+  "lines": 6337,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 8 1`] = `
+{
+  "digest": "0c8c0bdb77c87493",
+  "lines": 5602,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 9 1`] = `
+{
+  "digest": "48e59849d8ae068e",
+  "lines": 4652,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 10 1`] = `
+{
+  "digest": "4153ebcddebe87ae",
+  "lines": 9498,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 11 1`] = `
+{
+  "digest": "dd3423e8513400cf",
+  "lines": 5975,
+}
+`;
+
+exports[`a seeded run through the fabric delivers what it did > seed 12 1`] = `
+{
+  "digest": "467426898adb37e2",
+  "lines": 10465,
+}
+`;

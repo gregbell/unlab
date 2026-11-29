@@ -15,8 +15,8 @@ export function shareGuestSsh(guest: Guest, port: MessagePort): () => void {
 	let server: SshServer | undefined;
 	let listening: Promise<number> | undefined;
 	let stopped = false;
-	const post = (message: FromSharedGuest) => {
-		if (!stopped) port.postMessage(message);
+	const post = (message: FromSharedGuest, transfer: Transferable[] = []) => {
+		if (!stopped) port.postMessage(message, transfer);
 	};
 	const close = (id: number) => {
 		pending.delete(id);
@@ -50,7 +50,8 @@ export function shareGuestSsh(guest: Guest, port: MessagePort): () => void {
 			while (!stopped && connections.has(id)) {
 				const { done, value } = await reader.read();
 				if (done) break;
-				post({ type: "write", id, data: value });
+				// Each chunk the guest's socket gives is a copy of its own, so its bytes move rather than copy again.
+				post({ type: "write", id, data: value }, value.buffer instanceof ArrayBuffer ? [value.buffer] : []);
 				await connection.room.promise;
 				connection.room = Promise.withResolvers();
 			}

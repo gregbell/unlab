@@ -1,16 +1,5 @@
 import { describe, expect, test } from "vitest";
 import { conditions } from "../../test/support/conditions.ts";
-import { port0 } from "../../test/support/ports.ts";
-import { cableAt, isCablePlanError, planCable } from "./cables.ts";
-import {
-	conditionsAt,
-	conditionsOf,
-	conditionWords,
-	parseCondition,
-	withConditions,
-	writtenConditions,
-} from "./conditions.ts";
-import { plugsOf } from "./machines.ts";
 import {
 	bootEvent,
 	effectsOf,
@@ -26,7 +15,18 @@ import {
 	switchNamed,
 	WIDE,
 	withSwitches,
-} from "./testkit.ts";
+} from "../../test/support/model.ts";
+import { port0 } from "../../test/support/ports.ts";
+import { cableAt, isCablePlanError, planCable } from "./cables.ts";
+import {
+	conditionsAt,
+	conditionsOf,
+	conditionWords,
+	parseCondition,
+	withConditions,
+	writtenConditions,
+} from "./conditions.ts";
+import { plugsOf } from "./topology.ts";
 import {
 	type CommandEvent,
 	type ConditionPart,

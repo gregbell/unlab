@@ -1,7 +1,7 @@
 import type { ToolName } from "../model/index.ts";
+import type { Grammar, Slot } from "./grammar/core.ts";
 import { optionTokens, signature, slotSignature } from "./grammar/format.ts";
 import { isRequired, lineFromInput } from "./grammar/schema.ts";
-import type { Grammar, Slot } from "./grammar/slots.ts";
 
 /** One argument of a verb, under both of its names. */
 export interface ManualArgument {

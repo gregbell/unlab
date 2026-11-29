@@ -1,6 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
 import fc from "fast-check";
-import { describe, expect, test } from "vitest";
-import { type BridgePriority, DEFAULT_PRIORITY, type PathCost, type PortNo, type TreePort } from "../model/index.ts";
+import { describe, expect, test, vi } from "vitest";
+import {
+	type BridgePriority,
+	DEFAULT_PRIORITY,
+	type PathCost,
+	type PortNo,
+	type Tree,
+	type TreePort,
+} from "../model/index.ts";
 import { type Bpdu, bridgeIdOf, decodeBpdu, encodeBpdu } from "../net/index.ts";
 import { Bridge, EDGE_DELAY_MS, FORWARD_DELAY_MS, HELLO_MS, MOST_COST, TX_HOLD } from "./rstp.ts";
 
@@ -597,5 +605,52 @@ describe("any wiring of bridges", () => {
 			}),
 			{ numRuns: 300 },
 		);
+	});
+
+	test("has a bridge's version go up on a run exactly when its reading differs from the last run's, with no text made to tell", () => {
+		const stringify = vi.spyOn(JSON, "stringify");
+		try {
+			fc.assert(
+				fc.property(fc.array(step, { minLength: 1, maxLength: 30 }), (steps) => {
+					const t = wired(5);
+					let changes = 0;
+					for (const bridge of t.bridges) {
+						const run = bridge.run.bind(bridge);
+						/** What it read after its last run. Its owner hears of the first, whatever it says. */
+						let last: Tree | null = null;
+						bridge.run = (now) => {
+							const version = bridge.version;
+							const made = stringify.mock.calls.length;
+							run(now);
+							expect(stringify.mock.calls.length).toBe(made);
+							const reading = structuredClone(bridge.reading());
+							const changed = !isDeepStrictEqual(reading, last);
+							last = reading;
+							if (changed) changes++;
+							expect(bridge.version).toBe(version + (changed ? 1 : 0));
+						};
+					}
+					const up: Cable[] = [];
+					for (const next of steps) {
+						if (next.kind === "pass") t.pass(next.ms);
+						else if (next.kind === "cut") {
+							const [gone] = up.splice(next.which % Math.max(1, up.length), 1);
+							if (gone) t.cut(gone);
+						} else {
+							const [a, portA, b, portB] = next.cable;
+							const ends = up.flatMap(([a, portA, b, portB]) => [`${a}:${portA}`, `${b}:${portB}`]);
+							if ((a === b && portA === portB) || ends.includes(`${a}:${portA}`) || ends.includes(`${b}:${portB}`))
+								continue;
+							up.push(next.cable);
+							t.plug(next.cable);
+						}
+					}
+					return changes > 0 || up.length === 0;
+				}),
+				{ numRuns: 100 },
+			);
+		} finally {
+			stringify.mockRestore();
+		}
 	});
 });
