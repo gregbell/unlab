@@ -14,6 +14,7 @@ import { FIRST_SETS, MAX_EXTRA_DISKS, parseGiB } from "./disks.ts";
 import { identity, isNameFault, parseCheckpointName, parseMachineName, parseSwitchName } from "./identity.ts";
 import { addressClash, type BootNode, bootMachines } from "./machines.ts";
 import { addPanes, focusPane, keyboardHolder, parkPane, toggleMaximise } from "./panes.ts";
+import { keysOf } from "./record.ts";
 import { parseCost, parsePriority } from "./stp.ts";
 import { addressed, machineList, plugsOf, samePort } from "./topology.ts";
 import {
@@ -506,7 +507,7 @@ export function restoreWorkspace(base: LabState, raw: string | null): Step {
 	if (focus && saved.maximised === focus) panes = toggleMaximise(panes, focus);
 	const policies = { ...base.agent.policies };
 	if (record(saved.policies))
-		for (const key of Object.keys(policies) as (keyof typeof policies)[]) {
+		for (const key of keysOf(policies)) {
 			const p = saved.policies[key];
 			if (p === "ask" || p === "off" || p === "run") policies[key] = p;
 		}

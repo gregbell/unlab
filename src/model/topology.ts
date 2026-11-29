@@ -3,6 +3,7 @@
 // here reads the lab and changes nothing.
 
 import { ip4str, type NameBook, NICS, type NicNo, type NodeNic } from "../net/index.ts";
+import { keysOf } from "./record.ts";
 import {
 	type Address,
 	type Conditions,
@@ -174,7 +175,7 @@ type Named = Pick<LabState, "machines" | "rail" | "departed" | "switches" | "dep
 /** Who is who in the lab now. What is gone keeps its name until something else takes it. */
 export function nameBook(state: Named): NameBook {
 	const holders = new Map<MachineName, number>();
-	for (const name of Object.keys(state.departed) as MachineName[]) {
+	for (const name of keysOf(state.departed)) {
 		const gone = state.departed[name];
 		if (gone) holders.set(name, gone.n);
 	}

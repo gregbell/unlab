@@ -8,7 +8,7 @@
 // said.
 
 import { heldSettings, isHeld, type PortSetting, settlePortSetting } from "./port-settings.ts";
-import { without } from "./record.ts";
+import { keysOf, without } from "./record.ts";
 import { step } from "./step.ts";
 import { samePort } from "./topology.ts";
 import {
@@ -104,11 +104,8 @@ function settleSteering(before: LabState, after: LabState): Step {
 		before.switchCables === after.switchCables &&
 		before.switches === after.switches;
 	if (unchanged) return step(after);
-	const gone = Object.keys(after.priorities).filter((name) => !after.switches.some((on) => on === name));
-	const priorities = gone.reduce<LabState["priorities"]>(
-		(held, name) => without(held, name as SwitchName),
-		after.priorities,
-	);
+	const gone = keysOf(after.priorities).filter((name) => !after.switches.includes(name));
+	const priorities = gone.reduce((held, name) => without(held, name), after.priorities);
 	const kept = heldSettings(after, after.portCosts);
 	const portCosts = kept.length === after.portCosts.length ? after.portCosts : kept;
 	const state = gone.length === 0 && portCosts === after.portCosts ? after : { ...after, priorities, portCosts };
@@ -138,8 +135,8 @@ function settleTaking(before: LabState, after: LabState): Step {
 	if (before.stp === after.stp && before.switches === after.switches) return step(after);
 	const kept = after.stp.filter((name) => after.switches.includes(name));
 	const stp = kept.length === after.stp.length ? after.stp : kept;
-	const stale = Object.keys(after.trees).filter((name) => !stp.some((on) => on === name));
-	const trees = stale.reduce<LabState["trees"]>((left, name) => without(left, name as SwitchName), after.trees);
+	const stale = keysOf(after.trees).filter((name) => !stp.includes(name));
+	const trees = stale.reduce((left, name) => without(left, name), after.trees);
 	const state = stp === after.stp && stale.length === 0 ? after : { ...after, stp, trees };
 	// A switch that was removed is gone from the runtime with its tree, and one of its name that is there now is new.
 	const was = (name: SwitchName): boolean => stpOn(before, name) && before.switches.includes(name);

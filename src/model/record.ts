@@ -8,3 +8,8 @@ export function without<K extends string, V>(
 	delete next[key];
 	return next;
 }
+
+/** The record's keys, as the type it is keyed by. */
+export function keysOf<K extends string>(record: Readonly<Partial<Record<K, unknown>>>): K[] {
+	return Object.keys(record) as K[];
+}

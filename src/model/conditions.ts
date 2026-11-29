@@ -5,6 +5,7 @@
 // cable has to.
 
 import { type PortSetting, settlePortSetting } from "./port-settings.ts";
+import { keysOf } from "./record.ts";
 import { step } from "./step.ts";
 import { heldPorts, machineList, plugsOf, samePort, type Wiring } from "./topology.ts";
 import {
@@ -192,7 +193,7 @@ export const NOTHING_CARRIED: CableCounters = { delivered: 0, dropped: { loss: 0
 /** `196 dropped (190 by loss, 6 by MTU)`, or null for cables that dropped nothing. */
 export function droppedWords(cables: readonly CableCounters[]): string | null {
 	const of = (reason: DropReason): number => cables.reduce((sum, { dropped }) => sum + dropped[reason], 0);
-	const reasons = (Object.keys(DROP_WORD) as DropReason[]).filter((reason) => of(reason) > 0);
+	const reasons = keysOf(DROP_WORD).filter((reason) => of(reason) > 0);
 	if (reasons.length === 0) return null;
 	const total = reasons.reduce((sum, reason) => sum + of(reason), 0);
 	return `${total} dropped (${reasons.map((reason) => `${of(reason)} by ${DROP_WORD[reason]}`).join(", ")})`;
