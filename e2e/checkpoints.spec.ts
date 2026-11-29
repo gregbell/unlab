@@ -239,9 +239,12 @@ async function withCheckpoint(page: Page, quota?: number): Promise<void> {
 	expect(await call(page, "checkpoint_save", { machine: "node1", checkpoint: "before" })).toMatchObject({
 		data: { name: "before" },
 	});
-	await root(page, 1, "echo second > /root/note; printf two | dd of=/dev/wdc bs=1M seek=9 conv=notrunc 2>/dev/null");
+	await root(
+		page,
+		1,
+		"echo second > /root/note; printf two | dd of=/dev/wdc bs=1M seek=9 conv=notrunc,fsync 2>/dev/null",
+	);
 	await root(page, 1, "sync");
-	await page.waitForTimeout(1500);
 }
 
 const written = async (page: Page) =>

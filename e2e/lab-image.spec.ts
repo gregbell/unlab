@@ -36,7 +36,6 @@ test("a lab machine with no network has the tools, and keeps a disk that it part
 
 	await root(page, 1, 'printf "label: gpt\\n,\\n" | sfdisk -q /dev/wdc && mkfs.ext4 -q /dev/wdc1');
 	await root(page, 1, "mount /dev/wdc1 /mnt && echo filed > /mnt/note && sync");
-	await page.waitForTimeout(4000);
 	await page.reload();
 	await ready(page, "1 of 1 ready");
 	// The kernel says that it mounted it, on the console that the command runs in.

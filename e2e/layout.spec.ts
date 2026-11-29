@@ -21,9 +21,12 @@ test("a console keeps its newest line in view when its window is maximized and r
 	await expect(tail).toBeVisible();
 	await expectInside(tail, shown);
 
+	const rows = shown.locator(".term-grid > .term-row");
 	for (const button of ["Maximize node1 · terminal", "Restore node1 · terminal"]) {
+		const before = await rows.count();
 		await window.getByRole("button", { name: button }).click();
-		await page.waitForTimeout(500);
-		await expectInside(tail, shown);
+		// The terminal has fitted the window once it has another number of rows.
+		await expect(rows).not.toHaveCount(before);
+		await expect(() => expectInside(tail, shown)).toPass();
 	}
 });

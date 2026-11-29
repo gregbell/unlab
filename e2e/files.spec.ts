@@ -125,14 +125,21 @@ for (const image of ["alpine", "debian"]) {
 		await expect(shows(page, "node1:sh1")).toContainText("half a sentence");
 		await keys(page, "node1:console", "echo typed-$((6*");
 		await expect(shows(page, "node1:console")).toContainText("echo typed-$((6*");
-		await page.waitForTimeout(500);
 
 		const shown = async () => ({
 			text: [await sessionText(page, "node1:console"), await sessionText(page, "node1:sh1")],
 			marks: await page.locator("unlab-terminal .gutter .rule").count(),
 			focused: await page.evaluate(() => document.activeElement?.closest(".dt-window")?.getAttribute("aria-label")),
 		});
-		const before = await shown();
+		// What the writes must leave alone, taken once two looks in a row agree.
+		let before = await shown();
+		await expect
+			.poll(async () => {
+				const last = JSON.stringify(before);
+				before = await shown();
+				return JSON.stringify(before) === last;
+			})
+			.toBe(true);
 		expect(before.text).toEqual([
 			expect.stringContaining("echo typed-$((6*"),
 			expect.stringContaining("half a sentence"),
