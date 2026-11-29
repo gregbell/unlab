@@ -8,6 +8,7 @@ import {
 	parseSessionId,
 	type SessionId,
 	selectFocused,
+	type WindowAsk,
 } from "../../model/index.ts";
 import { Select, UnlabElement } from "../base/index.ts";
 import type { ExerciseDocument } from "../exercise/format.ts";
@@ -109,11 +110,25 @@ class Desktop extends UnlabElement {
 			if (!this.#windows.saved) this.#openConsoles(name);
 		}
 		let previous = this.#lab;
-		this.#unsubscribe = this.app.store.subscribe(() => {
+		let log = previous.log;
+		const pending: WindowAsk[] = [];
+		const stopCommands = this.app.store.subscribe(() => {
+			if (log === this.#lab.log) return;
+			log = this.#lab.log;
+			const command = log.at(-1);
+			const ask = command?.outcome === "ok" ? command.window : null;
+			if (ask && (ask.kind === "inspector" || command?.source !== "button")) pending.push(ask);
+		}, "commit");
+		const stopFrames = this.app.store.subscribe(() => {
 			const before = previous;
 			previous = this.#lab;
-			this.#follow(before, previous);
-		}, "commit");
+			this.#follow(before, previous, pending.splice(0));
+		});
+		this.#unsubscribe = () => {
+			stopCommands();
+			stopFrames();
+			pending.length = 0;
+		};
 		if (this.#lab.view === "spawn") this.#launch("spawn");
 		else if (this.#lab.rail.length === 0) this.#windows.open("welcome");
 		if (this.#lab.agentPanel) this.#windows.open("agent");
@@ -133,7 +148,7 @@ class Desktop extends UnlabElement {
 	}
 
 	/** Opens and closes windows as the lab changed from `before` to `next`. */
-	#follow(before: LabState, next: LabState) {
+	#follow(before: LabState, next: LabState, commands: readonly WindowAsk[]) {
 		if (next.sessions !== before.sessions) this.#windows.reconcileShells(next.sessions);
 		if (next.rail !== before.rail || next.switches !== before.switches) {
 			this.#windows.align(next);
@@ -161,14 +176,14 @@ class Desktop extends UnlabElement {
 				if (firstBoot && !fromWizard && index >= columns) this.#windows.park(win);
 			}
 		}
-		const command = next.log.at(-1);
-		const asked = before.log !== next.log && command?.outcome === "ok" ? command.window : null;
-		if (asked?.kind === "inspector") this.#windows.open("inspector");
-		if (asked?.kind === "terminal" && command?.source !== "button" && next.sessions[asked.session]) {
-			const focused = selectFocused(next);
-			const keyboard = focused !== null && next.machines[focused]?.activeSession === asked.session;
-			const w = this.#windows.showSession(asked.session, keyboard);
-			if (asked.max) this.#windows.maximise(w);
+		for (const asked of commands) {
+			if (asked.kind === "inspector") this.#windows.open("inspector");
+			if (asked.kind === "terminal" && next.sessions[asked.session]) {
+				const focused = selectFocused(next);
+				const keyboard = focused !== null && next.machines[focused]?.activeSession === asked.session;
+				const w = this.#windows.showSession(asked.session, keyboard);
+				if (asked.max) this.#windows.maximise(w);
+			}
 		}
 		if (next.view !== before.view) {
 			if (next.view === "spawn") {
