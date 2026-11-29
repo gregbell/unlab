@@ -15,7 +15,8 @@ export interface ParsedMarkdown {
 const marked = new Marked({ gfm: true, breaks: false });
 const headingSelector = "h1, h2, h3, h4, h5, h6";
 
-function headingSlug(title: string): string {
+/** The id that a heading gets from its text, which links to it end with. */
+export function headingSlug(title: string): string {
 	return title
 		.toLowerCase()
 		.replace(/[^\p{L}\p{M}\p{N}_\-\s]/gu, "")
