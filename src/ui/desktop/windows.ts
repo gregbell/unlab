@@ -135,7 +135,7 @@ export class WindowManager implements ReactiveController {
 	readonly #flights = new Map<string, { animation?: Animation }>();
 	readonly #observer: ResizeObserver;
 	#clean = new AbortController();
-	#drag: { w: Win; before: Box; start: Point; dir: string } | null = null;
+	#drag: { w: Win; before: Box; start: Point; dir: string; pointerId: number } | null = null;
 	#snap: "left" | "right" | "full" | null = null;
 
 	constructor(host: WindowsHost, focus: (session: SessionId) => void) {
@@ -162,15 +162,7 @@ export class WindowManager implements ReactiveController {
 		const opts = { signal: this.#clean.signal };
 		window.addEventListener("pointermove", this.#move, opts);
 		window.addEventListener("pointerup", this.#up, opts);
-		window.addEventListener(
-			"pointercancel",
-			() => {
-				this.#drag = null;
-				this.#snap = null;
-				this.#host.requestUpdate();
-			},
-			opts,
-		);
+		window.addEventListener("pointercancel", this.#cancel, opts);
 		window.addEventListener("resize", () => this.#host.requestUpdate(), opts);
 		window.addEventListener("pagehide", () => this.save(), opts);
 		if (this.#unsaved) window.addEventListener("beforeunload", this.#beforeUnload, opts);
@@ -179,6 +171,9 @@ export class WindowManager implements ReactiveController {
 	hostDisconnected(): void {
 		this.#observer.disconnect();
 		this.#clean.abort();
+		this.#drag = null;
+		this.#snap = null;
+		this.#host.requestUpdate();
 		for (const flight of this.#flights.values()) flight.animation?.cancel();
 		this.#flights.clear();
 	}
@@ -523,7 +518,7 @@ export class WindowManager implements ReactiveController {
 
 	#grab(e: PointerEvent, w: Win) {
 		const el = e.target;
-		if (e.button !== 0 || !(el instanceof Element)) return;
+		if (this.#drag || e.button !== 0 || !(el instanceof Element)) return;
 		const term = !!el.closest("unlab-terminal");
 		this.raise(w, term);
 		if (term) return;
@@ -532,12 +527,13 @@ export class WindowManager implements ReactiveController {
 		if (!dir && !el.closest(".dt-title")) return;
 		e.preventDefault();
 		this.windowEl(w)?.focus({ preventScroll: true });
-		this.#drag = { w, before: this.#box(w), start: { x: e.clientX, y: e.clientY }, dir };
+		this.#snap = null;
+		this.#drag = { w, before: this.#box(w), start: { x: e.clientX, y: e.clientY }, dir, pointerId: e.pointerId };
 	}
 
 	readonly #move = (e: PointerEvent) => {
 		const d = this.#drag;
-		if (!d) return;
+		if (!d || d.pointerId !== e.pointerId) return;
 		let dx = e.clientX - d.start.x,
 			dy = e.clientY - d.start.y;
 		if (d.w.state === "max") {
@@ -555,8 +551,15 @@ export class WindowManager implements ReactiveController {
 		this.#host.requestUpdate();
 	};
 
-	readonly #up = () => {
-		if (!this.#drag) return;
+	readonly #cancel = (e: PointerEvent) => {
+		if (this.#drag?.pointerId !== e.pointerId) return;
+		this.#drag = null;
+		this.#snap = null;
+		this.#host.requestUpdate();
+	};
+
+	readonly #up = (e: PointerEvent) => {
+		if (this.#drag?.pointerId !== e.pointerId) return;
 		if (this.#drag && this.#snap) {
 			const w = this.#drag.w,
 				a = this.area;
