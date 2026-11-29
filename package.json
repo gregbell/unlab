@@ -16,7 +16,7 @@
 		"test:integration": "vitest run --project integration",
 		"test:browser": "vitest run --project browser",
 		"test:e2e": "playwright test",
-		"check": "npm run typecheck && npm run lint && npm run check:imports && npm test && npm run build",
+		"check": "npm run typecheck && npm run lint && npm run check:imports && npm test && npm run build && npm run cli",
 		"distros": "node scripts/fetch-distros.ts",
 		"nic-helper": "node scripts/build-nic-helper.ts",
 		"tailcat": "node scripts/build-tailcat.mjs",
