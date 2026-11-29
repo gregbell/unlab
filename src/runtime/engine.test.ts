@@ -347,6 +347,21 @@ describe("vm/stop", () => {
 		expect(t.take()).toEqual([{ type: "vm/stopped", machine: "node3", attempt: 1, clean: true, at: 0 }]);
 	});
 
+	test("a stop for a later attempt than the vm's, as a restore and a remove of a failed machine ask, is answered for that attempt", async () => {
+		const t = setup();
+		const vm = t.ready(3);
+		t.take();
+
+		t.run(
+			{ type: "vm/stop", machine: "node3", attempt: 1, how: "save" },
+			{ type: "vm/stop", machine: "node3", attempt: 2, how: "drop" },
+			{ type: "vm/stop", machine: "node3", attempt: 2, how: "drop" },
+		);
+		vm.finishStop();
+		await settle();
+		expect(t.take()).toEqual([{ type: "vm/stopped", machine: "node3", attempt: 2, clean: true, at: 0 }]);
+	});
+
 	test("a stop for a stale attempt leaves the current vm alone and reports nothing", async () => {
 		const t = setup();
 		t.boot(3, 1);
