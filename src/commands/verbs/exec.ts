@@ -1,7 +1,5 @@
 import {
-	ALL_MACHINES,
 	type HueNo,
-	type LabState,
 	type Machine,
 	type MachineName,
 	machineList,
@@ -9,7 +7,6 @@ import {
 	type SessionId,
 } from "../../model/index.ts";
 import { defineVerb, refuse } from "../define.ts";
-import { globMatch } from "../grammar/glob.ts";
 import * as slots from "../grammar/slots.ts";
 import type { ReportBlock } from "../types.ts";
 import { andList, count } from "./words.ts";
@@ -44,6 +41,12 @@ interface Target {
 	readonly label: string;
 }
 
+/** A machine that one part of the list names, with the session asked for, or null for its active one. */
+interface Named {
+	readonly m: Machine;
+	readonly session: SessionId | null;
+}
+
 const BUSY = "running a program";
 
 /**
@@ -52,7 +55,10 @@ const BUSY = "running a program";
  * as `slots.machines` skips them; a session names itself, so its machine must
  * be ready.
  */
-function consoles(): slots.Value<ExecTargets> {
+function consoles(): slots.Live<
+	ExecTargets,
+	{ readonly targets: readonly Target[]; readonly skipped: readonly Skip[] }
+> {
 	const machines = slots.machines();
 	const target = slots.target();
 	return {
@@ -62,45 +68,28 @@ function consoles(): slots.Value<ExecTargets> {
 		about:
 			"Where to type: a machine (node2) for its active session, a session (node2:sh1), a comma list of either, a glob (node*) or all.",
 		read(text, ctx) {
+			const named = slots.readList(text, (part): readonly Named[] | slots.Miss => {
+				if (part === "") return new slots.Miss();
+				if (!part.includes(":")) {
+					const matched = slots.matchMachines(ctx.lab, part);
+					return matched instanceof slots.Miss ? matched : matched.map((m) => ({ m, session: null }));
+				}
+				const read = target.read(part, ctx);
+				if (read instanceof slots.Miss) return read;
+				const address = parseSessionId(read);
+				const m = address && machineList(ctx.lab).find((one) => one.name === address.machine);
+				return address && m ? [{ m, session: address.session }] : [];
+			});
+			if (named instanceof slots.Miss) return named;
 			const picks: Picked[] = [];
 			const skipped: Skip[] = [];
-			const all = machineList(ctx.lab);
-			const add = (m: Machine, session: SessionId | null) => {
-				if (!picks.some((p) => p.machine === m.name && p.session === session)) {
-					picks.push({ machine: m.name, hue: m.hue, session });
-				}
-			};
-			const pick = (m: Machine) => {
-				if (m.life.phase === "ready") add(m, null);
-				else if (!skipped.some((s) => s.target === m.name)) {
-					skipped.push({ target: m.name, machine: m.name, hue: m.hue, reason: slots.PHASE_REASON[m.life.phase] });
-				}
-			};
-			let start = 0;
-			for (const part of text.split(",")) {
-				const span = { start, end: start + part.length };
-				start = span.end + 1;
-				if (part === "") return new slots.Miss(undefined, span);
-				if (part.includes(":")) {
-					const read = target.read(part, ctx);
-					if (read instanceof slots.Miss) {
-						const at = read.part ?? { start: 0, end: part.length };
-						const where = { start: span.start + at.start, end: span.start + at.end };
-						return new slots.Miss(read.message, where, read.fixable);
+			for (const { m, session } of named.flat()) {
+				if (session === null && m.life.phase !== "ready") {
+					if (!skipped.some((s) => s.target === m.name)) {
+						skipped.push({ target: m.name, machine: m.name, hue: m.hue, reason: slots.PHASE_REASON[m.life.phase] });
 					}
-					const address = parseSessionId(read);
-					const m = address && all.find((one) => one.name === address.machine);
-					if (address && m) add(m, address.session);
-				} else if (part === ALL_MACHINES) {
-					all.forEach(pick);
-				} else if (part.includes("*")) {
-					const matched = all.filter((m) => globMatch(part, m.name));
-					if (matched.length === 0) return new slots.Miss(slots.noMatch(ctx.lab, part), span);
-					matched.forEach(pick);
-				} else {
-					const m = all.find((one) => one.name === part);
-					if (!m) return new slots.Miss(slots.noMachine(ctx.lab, part), span);
-					pick(m);
+				} else if (!picks.some((p) => p.machine === m.name && p.session === session)) {
+					picks.push({ machine: m.name, hue: m.hue, session });
 				}
 			}
 			if (picks.length === 0) {
@@ -111,17 +100,35 @@ function consoles(): slots.Value<ExecTargets> {
 			}
 			return { picks, skipped, written: text };
 		},
+		/** A bare machine is its active session now, and a busy session is skipped. */
+		resolve(read, { lab }) {
+			const targets: Target[] = [];
+			const skipped: Skip[] = [...read.skipped];
+			for (const pick of read.picks) {
+				const { machine, hue } = pick;
+				const named = pick.session ?? machine;
+				const m = lab.machines[machine];
+				const reason = !m ? "gone" : m.life.phase === "ready" ? null : slots.PHASE_REASON[m.life.phase];
+				if (!m || reason !== null) {
+					skipped.push({ target: named, machine, hue, reason: reason ?? "gone" });
+					continue;
+				}
+				const session = pick.session ?? m.activeSession;
+				const shell = lab.sessions[session]?.shell;
+				if (shell === undefined || shell === "running") {
+					skipped.push({ target: session, machine, hue, reason: shell ? BUSY : "closed" });
+					continue;
+				}
+				if (!targets.some((t) => t.session === session)) targets.push({ machine, hue, session, label: named });
+			}
+			return { targets, skipped };
+		},
 		suggest(typed, ctx) {
-			const comma = typed.lastIndexOf(",");
-			const part = typed.slice(comma + 1);
+			const part = typed.slice(typed.lastIndexOf(",") + 1);
 			const colon = part.indexOf(":");
 			if (colon < 0) return machines.suggest(typed, ctx);
-			const head = typed.slice(0, comma + 1);
-			const machine = part.slice(0, colon);
-			return target
-				.suggest(part, ctx)
-				.filter((s) => s.insert.startsWith(`${machine}:`))
-				.map((s) => ({ ...s, insert: head + s.insert }));
+			const sessions = target.suggest(part, ctx);
+			return slots.suggestPart(typed, () => sessions.filter((s) => s.insert.startsWith(part.slice(0, colon + 1))));
 		},
 		format: (t) => t.written,
 		schema: { type: "string" },
@@ -132,30 +139,6 @@ const clause = ({ target, reason }: Skip): string => slots.because({ name: targe
 
 function skippedText(skipped: readonly Skip[]): string {
 	return skipped.map((s) => `${s.target}: ${s.reason}`).join(", ");
-}
-
-/** The plan's targets, resolved against the lab now: a bare machine is its active session, a busy session is skipped. */
-function resolve(read: ExecTargets, lab: LabState): { targets: Target[]; skipped: Skip[] } {
-	const targets: Target[] = [];
-	const skipped: Skip[] = [...read.skipped];
-	for (const pick of read.picks) {
-		const { machine, hue } = pick;
-		const named = pick.session ?? machine;
-		const m = lab.machines[machine];
-		const reason = !m ? "gone" : m.life.phase === "ready" ? null : slots.PHASE_REASON[m.life.phase];
-		if (!m || reason !== null) {
-			skipped.push({ target: named, machine, hue, reason: reason ?? "gone" });
-			continue;
-		}
-		const session = pick.session ?? m.activeSession;
-		const shell = lab.sessions[session]?.shell;
-		if (shell === undefined || shell === "running") {
-			skipped.push({ target: session, machine, hue, reason: shell ? BUSY : "closed" });
-			continue;
-		}
-		if (!targets.some((t) => t.session === session)) targets.push({ machine, hue, session, label: named });
-	}
-	return { targets, skipped };
 }
 
 /** One line typed into one session, as `shell_exec` returns it. */
@@ -196,8 +179,8 @@ export const exec = defineVerb({
 		command: slots.passthrough("command", "The shell command, on one line, passed on untouched."),
 	},
 	example: { targets: "node1", command: "ping -c 1 node2" },
-	plan(a, lab) {
-		const { targets, skipped } = resolve(a.targets, lab);
+	plan(a) {
+		const { targets, skipped } = a.targets;
 		if (targets.length === 0)
 			return refuse(`exec wants a session at its prompt here, and ${andList(skipped.map(clause))}.`, "targets");
 		return { command: a.command, targets, skipped };

@@ -1,5 +1,5 @@
 import type { MachineName } from "../../model/index.ts";
-import { defineVerb, machineNow, Refusal, refuse } from "../define.ts";
+import { defineVerb, refuse } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import { lineError } from "../types.ts";
 import { count } from "./words.ts";
@@ -50,12 +50,10 @@ export const write = defineVerb({
 		),
 	},
 	example: { machine: "node1", path: "/etc/motd", mode: "644", text: "hello" },
-	plan({ machine, path, owner, mode, text }, _lab, ctx) {
-		const ready = machineNow(machine, ctx, "machine");
-		if (ready instanceof Refusal) return ready;
+	plan({ machine, path, owner, mode, text }) {
 		const fault = textFault(text);
 		if (fault !== null) return refuse(fault, "text");
-		return { machine, file: { path, owner, mode, text } };
+		return { machine: machine.name, file: { path, owner, mode, text } };
 	},
 	describe({ machine, file: { path, owner, mode, text } }) {
 		return [

@@ -12,7 +12,7 @@ import {
 	samePort,
 } from "../../model/index.ts";
 import { type NicName, nicName } from "../../net/index.ts";
-import { defineVerb, Refusal, refuse } from "../define.ts";
+import { defineVerb, refuse } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import type { CableLink, CableState } from "./link.ts";
 import { plugErrorSentence } from "./words.ts";
@@ -26,11 +26,8 @@ export interface PluggedCable extends CableState {
 	readonly link: CableLink;
 }
 
-/** The NIC that is named, unless the lab has changed since the line was read. */
-function nicNow(written: string, ctx: slots.ReadContext) {
-	const ref = slots.readNic(written, ctx);
-	if (ref instanceof slots.Miss) return refuse(String(ref.message), "nic");
-	const { nic, machine } = ref;
+/** The NIC and where its cable is. */
+function cableOf({ machine, nic }: slots.ChosenNic) {
 	const now = plugsOf(machine.life)[nic];
 	return {
 		machine: machine.name,
@@ -60,12 +57,9 @@ export const plug = defineVerb({
 	phases: ["ready", "off"],
 	grammar: { nic: slots.nic(), to: slots.place() },
 	example: { nic: "node2", to: "lan:3" },
-	plan(a, lab, ctx) {
-		const cable = nicNow(a.nic, ctx);
-		if (cable instanceof Refusal) return cable;
-		const place = slots.readPlace(a.to, lab);
-		if (place instanceof slots.Miss) return refuse(String(place.message), "to");
-		const plan = planPlug(lab, cable, place);
+	plan(a, lab) {
+		const cable = cableOf(a.nic);
+		const plan = planPlug(lab, cable, a.to);
 		return isPlanError(plan) ? refuse(plugErrorSentence(lab, plan), "to") : { ...cable, to: plan.to };
 	},
 	describe({ machine, label, from, to, cut, off }, lab) {
@@ -101,7 +95,7 @@ export const unplug = defineVerb({
 	phases: ["ready", "off"],
 	grammar: { nic: slots.nic() },
 	example: { nic: "node2" },
-	plan: (a, _lab, ctx) => nicNow(a.nic, ctx),
+	plan: (a) => cableOf(a.nic),
 	describe({ machine, label, from, off }, lab) {
 		const what =
 			from === null ? `change nothing: ${label} is already unplugged` : `unplug ${label} from ${portLabel(lab, from)}`;

@@ -81,11 +81,7 @@ export const vlan = defineVerb({
 	phases: HOLDING,
 	grammar: { port: slots.port(), vlan: slots.vlanId("The VLAN, from 1 to 4094. VLAN 1 is where every port starts.") },
 	example: { port: "node2", vlan: 10 },
-	plan(a, lab, ctx) {
-		const read = slots.readPort(a.port, ctx);
-		if (read instanceof slots.Miss) return refuse(String(read.message), "port");
-		return planned(lab, read.ref, read.held, { mode: "access", vlan: a.vlan });
-	},
+	plan: (a, lab) => planned(lab, a.port.ref, a.port.held, { mode: "access", vlan: a.vlan }),
 	describe: (plan, lab) => described(plan, lab),
 	execute: (plan, ctx, deps) => applied(plan, ctx.signal, deps),
 	tool: { name: "port_vlan", title: "Put a switch port in a VLAN", policy: "run" },
@@ -108,10 +104,8 @@ export const trunk = defineVerb({
 		native: slots.option("--native", slots.vlanId("The VLAN that goes without a tag."), DEFAULT_VLAN),
 	},
 	example: { port: "lan:3", allow: "1,10,20", native: 1 },
-	plan(a, lab, ctx) {
-		const read = slots.readPort(a.port, ctx);
-		if (read instanceof slots.Miss) return refuse(String(read.message), "port");
-		const { ref, held } = read;
+	plan(a, lab) {
+		const { ref, held } = a.port;
 		if (holdsNic(held)) {
 			const nic = nicLabel(held.machine, held.nic);
 			return refuse(

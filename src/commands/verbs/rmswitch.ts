@@ -11,7 +11,7 @@ import {
 	type SwitchName,
 } from "../../model/index.ts";
 import { type NicName, nicName } from "../../net/index.ts";
-import { defineVerb, refuse } from "../define.ts";
+import { defineVerb } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import { andList } from "./words.ts";
 
@@ -33,10 +33,7 @@ export const rmswitch = defineVerb({
 	danger: true,
 	grammar: { switch: slots.addedSwitch() },
 	example: { switch: "lan" },
-	plan(a, lab) {
-		// It may have gone since the line was read.
-		const name = slots.readAddedSwitch(a.switch, lab);
-		if (name instanceof slots.Miss) return refuse(String(name.message), "switch");
+	plan({ switch: name }, lab) {
 		const cables = cablesOf(lab, name).map((cable) => {
 			const [near, to] = endsFrom(cable, name);
 			return { port: near.port, to };

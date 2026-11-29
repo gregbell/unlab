@@ -37,7 +37,7 @@ import {
 	writtenConditions,
 } from "../../model/index.ts";
 import { nicName } from "../../net/index.ts";
-import { defineVerb, machineNow, Refusal, refuse } from "../define.ts";
+import { defineVerb, refuse } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import { cableLabel, LOOP } from "./cable.ts";
 import { andList, planErrorSentence, portOf, portsOn, skippedPart } from "./words.ts";
@@ -172,11 +172,7 @@ export const link = defineVerb({
 		),
 	},
 	example: { link: "down", machines: "node2" },
-	plan(a, lab, ctx) {
-		for (const { machine } of a.machines.nics) {
-			const now = machineNow(machine, ctx, "machines");
-			if (now instanceof Refusal) return now;
-		}
+	plan(a, lab) {
 		const up = a.link === "up";
 		const changes = planLink(lab, a.machines.nics, up);
 		if (isPlanError(changes)) return refuse(planErrorSentence(changes), "machines");

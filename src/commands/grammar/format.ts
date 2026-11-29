@@ -1,4 +1,4 @@
-import type { Grammar, Options, Slot } from "./slots.ts";
+import type { Grammar, Options, Slot } from "./core.ts";
 import { tokenize } from "./tokenize.ts";
 
 /** `<image>`, `[--net network,... | --no-net]`, `-- <command>` */

@@ -1,6 +1,6 @@
 import { disksOf, type Machine, type MachineName, machineList, plugsOf, portsOf } from "../../model/index.ts";
 import { ip4str } from "../../net/index.ts";
-import { defineVerb, machineNow, Refusal } from "../define.ts";
+import { defineVerb } from "../define.ts";
 import * as slots from "../grammar/slots.ts";
 import { andList, count, diskList, portsFree, portsOn, skippedPart } from "./words.ts";
 
@@ -51,15 +51,7 @@ export const rm = defineVerb({
 	phases: ["booting", "ready", "stopping", "off", "restoring", "failed"],
 	grammar: { names: slots.machines() },
 	example: { names: "node2" },
-	plan(a, _lab, ctx) {
-		const machines: Machine[] = [];
-		for (const name of a.names.machines) {
-			const m = machineNow(name, ctx, "names");
-			if (m instanceof Refusal) return m;
-			machines.push(m);
-		}
-		return { machines, skipped: a.names.skipped };
-	},
+	plan: (a) => a.names,
 	describe(plan, lab) {
 		const names = plan.machines.map((m) => m.name);
 		const freed = plan.machines.flatMap((m) => portsOf(m.life));

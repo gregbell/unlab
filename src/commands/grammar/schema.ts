@@ -1,6 +1,6 @@
 import type { Example } from "../manual.ts";
 import { type JsonSchema, type LineError, lineError } from "../types.ts";
-import { endsLine, type Grammar, list, type Options, type Slot, type Value } from "./slots.ts";
+import { endsLine, type Grammar, list, type Options, type Slot, type Value } from "./core.ts";
 
 type Shape = Omit<JsonSchema, "description">;
 
