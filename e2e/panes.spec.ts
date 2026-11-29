@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fromMenu, openWithTwoMachines, rackRow, screen, terminal } from "./lab.ts";
+import { fromMenu, openWithTwoMachines, rackRow, screen, terminal, typed } from "./lab.ts";
 
 test("a console runs what is typed into it, keeps it through minimize and maximize, and New terminal opens a shell", async ({
 	page,
@@ -77,4 +77,21 @@ test("a console whose program read Enter takes commands again, and a line typed 
 	await exec("echo early-$((1+1))");
 	await expect(console1).toContainText("ahead-42");
 	await expect(console1).not.toContainText("early-2");
+});
+
+test("focus --max sends typing to the selected guest when maximizing and restoring", async ({ page }) => {
+	await openWithTwoMachines(page);
+	await screen(page, "node1").click();
+	for (const [machine, other, max, marker] of [
+		["node2", "node1", "true", "max-second"],
+		["node1", "node2", "true", "max-first"],
+		["node2", "node1", "false", "restore-second"],
+	] as const) {
+		await typed(page, `focus ${machine} --max`);
+		await expect(terminal(page, machine)).toHaveAttribute("data-max", max);
+		await expect(terminal(page, machine)).toHaveAttribute("data-active", "true");
+		await page.keyboard.type(`echo ${marker}-$(hostname)\n`);
+		await expect(screen(page, machine)).toContainText(`${marker}-${machine}`);
+		await expect(screen(page, other)).not.toContainText(marker);
+	}
 });
