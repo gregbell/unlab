@@ -135,6 +135,8 @@ describe("batched Lab Commands", () => {
 		const mounted = await scheduled();
 		await run(mounted, "capture switch0");
 		for (let i = 0; i < 210; i++) await run(mounted, "ls");
+		await mounted.settle();
+		expect(shown("Packet inspector")).toBe(false);
 		await mounted.flush();
 		expect(shown("Packet inspector")).toBe(true);
 	});
@@ -143,6 +145,8 @@ describe("batched Lab Commands", () => {
 		await run(mounted, "focus node1 --max");
 		await run(mounted, "sh node2");
 		await run(mounted, "focus node1 --main");
+		await mounted.settle();
+		expect(win("node1 · terminal")?.dataset.max).toBe("false");
 		await mounted.flush();
 		expect(win("node1 · terminal")?.dataset.max).toBe("true");
 		expect(shown("node2 · terminal 1")).toBe(true);
