@@ -252,7 +252,8 @@ describe("the desktop's windows", () => {
 		const before = boxOf("Rack manager");
 		const title = titleOf("Rack manager");
 		const r = title.getBoundingClientRect();
-		const x = r.left + 40, y = r.top + 8;
+		const x = r.left + 40,
+			y = r.top + 8;
 		pointer("pointerdown", title, x, y, 1);
 		pointer("pointermove", window, x + 30, y + 20, 1);
 		pointer("pointerdown", titleOf("Topology"), x + 50, y + 40, 2);
@@ -271,7 +272,8 @@ describe("the desktop's windows", () => {
 		const { settle } = await desktop();
 		const title = titleOf("Rack manager");
 		const r = title.getBoundingClientRect();
-		const x = r.left + 40, y = r.top + 8;
+		const x = r.left + 40,
+			y = r.top + 8;
 		pointer("pointerdown", title, x, y, 1);
 		pointer("pointermove", window, x, 20, 1);
 		await settle();
@@ -296,17 +298,20 @@ describe("the desktop's windows", () => {
 
 	it("discards a detached gesture before reconnecting", async () => {
 		const { element, settle } = await desktop();
+		const parent = element.parentElement;
+		if (!parent) throw new Error("no desktop host");
 		const before = boxOf("Rack manager");
 		const title = titleOf("Rack manager");
 		const r = title.getBoundingClientRect();
-		const x = r.left + 40, y = r.top + 8;
+		const x = r.left + 40,
+			y = r.top + 8;
 		pointer("pointerdown", title, x, y, 1);
 		pointer("pointermove", window, x, 20, 1);
 		await settle();
 		expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe("full");
 		element.remove();
 		pointer("pointerup", window, x, 20, 1);
-		document.body.append(element);
+		parent.append(element);
 		await settle();
 		expect(document.querySelector(".dt-snap")).toBeNull();
 		pointer("pointermove", window, x + 100, y + 100, 1);
@@ -314,6 +319,27 @@ describe("the desktop's windows", () => {
 		await settle();
 		expect(win("Rack manager")?.dataset.max).toBe("false");
 		expect(boxOf("Rack manager")).toEqual({ ...before, x: before.x, y: 0 });
+	});
+
+	it("cancels the owning pointer's drag and snap guide", async () => {
+		const { settle } = await desktop();
+		const title = titleOf("Rack manager");
+		const r = title.getBoundingClientRect();
+		const x = r.left + 40,
+			y = r.top + 8;
+		pointer("pointerdown", title, x, y, 1);
+		pointer("pointermove", window, x, 20, 1);
+		await settle();
+		const moved = boxOf("Rack manager");
+		expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe("full");
+		pointer("pointercancel", window, x, 20, 1);
+		await settle();
+		expect(document.querySelector(".dt-snap")).toBeNull();
+		pointer("pointermove", window, x + 100, y + 100, 1);
+		pointer("pointerup", window, x + 100, y + 100, 1);
+		await settle();
+		expect(boxOf("Rack manager")).toEqual(moved);
+		expect(win("Rack manager")?.dataset.max).toBe("false");
 	});
 
 	it("maximizes a window dragged to the top of the screen, and fills the left half with one dragged to the left edge", async () => {
