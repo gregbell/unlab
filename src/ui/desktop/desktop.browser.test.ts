@@ -230,6 +230,106 @@ describe("the desktop's windows", () => {
 		expect(win("Note")).toBeNull();
 	});
 
+	it("keeps oversized notes editable and window controls working until a smaller note saves", async () => {
+		const { settle } = await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "New note" }));
+		await userEvent.fill(page.getByRole("textbox", { name: "Note text" }), "saved note");
+		const saved = localStorage.getItem(LAYOUT);
+		const textarea = document.querySelector<HTMLTextAreaElement>(".dt-notepad");
+		if (!textarea) throw new Error("no note");
+		const text = "x".repeat(8 * 1024 * 1024);
+		textarea.value = text;
+		textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		await settle();
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain("Notes and window changes are not saved");
+		expect(localStorage.getItem(LAYOUT)).toBe(saved);
+		expect(textarea.value).toBe(text);
+		const leaving = new Event("beforeunload", { cancelable: true });
+		window.dispatchEvent(leaving);
+		expect(leaving.defaultPrevented).toBe(true);
+		await userEvent.click(page.getByRole("button", { name: "Minimize Note", exact: true }));
+		await expect.poll(() => shown("Note")).toBe(false);
+		await userEvent.click(page.getByRole("button", { name: "Restore Note from dock", exact: true }));
+		await expect.poll(() => shown("Note")).toBe(true);
+		expect(textarea.value).toBe(text);
+		await userEvent.fill(page.getByRole("textbox", { name: "Note text" }), "recovered note");
+		await settle();
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		const savedLeaving = new Event("beforeunload", { cancelable: true });
+		window.dispatchEvent(savedLeaving);
+		expect(savedLeaving.defaultPrevented).toBe(false);
+		unmountAll();
+		await desktop();
+		expect(document.querySelector<HTMLTextAreaElement>(".dt-notepad")?.value).toBe("recovered note");
+	});
+
+	it("retries a denied save without rerendering on each edit and recovers when a note is deleted", async () => {
+		const { element, settle } = await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "New note" }));
+		const saved = localStorage.getItem(LAYOUT);
+		const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+			throw new DOMException("Storage blocked", "SecurityError");
+		});
+		try {
+			await userEvent.fill(page.getByRole("textbox", { name: "Note text" }), "unsaved text");
+			await settle();
+			expect(document.querySelector('[role="alert"]')).not.toBeNull();
+			const renders = vi.spyOn(element, "render");
+			await userEvent.fill(page.getByRole("textbox", { name: "Note text" }), "still unsaved text");
+			await settle();
+			expect(renders).not.toHaveBeenCalled();
+			renders.mockRestore();
+			await userEvent.click(page.getByRole("button", { name: "Retry save" }));
+			expect(localStorage.getItem(LAYOUT)).toBe(saved);
+			await userEvent.click(page.getByRole("button", { name: "Close Rack manager" }));
+			expect(shown("Rack manager")).toBe(false);
+		} finally {
+			setItem.mockRestore();
+		}
+		await userEvent.click(page.getByRole("button", { name: "Retry save" }));
+		await settle();
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		expect(localStorage.getItem(LAYOUT)).toContain("still unsaved text");
+		const textarea = document.querySelector<HTMLTextAreaElement>(".dt-notepad");
+		if (!textarea) throw new Error("no note");
+		textarea.value = "x".repeat(8 * 1024 * 1024);
+		textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		await settle();
+		expect(document.querySelector('[role="alert"]')).not.toBeNull();
+		await userEvent.click(page.getByRole("button", { name: "Close Note" }));
+		await settle();
+		expect(win("Note")).toBeNull();
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		unmountAll();
+		await desktop();
+		expect(win("Note")).toBeNull();
+	});
+
+	it("opens the desktop when layout reads and writes are denied", async () => {
+		const read = Storage.prototype.getItem;
+		const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+			if (key === LAYOUT) throw new DOMException("Storage blocked", "SecurityError");
+			return read.call(this, key);
+		});
+		const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+			throw new DOMException("Storage blocked", "SecurityError");
+		});
+		try {
+			await desktop();
+			expect(shown("node1 · terminal")).toBe(true);
+			expect(document.querySelector('[role="alert"]')).not.toBeNull();
+			await userEvent.click(page.getByRole("button", { name: "Close node1 · terminal" }));
+			expect(shown("node1 · terminal")).toBe(false);
+		} finally {
+			getItem.mockRestore();
+			setItem.mockRestore();
+		}
+		await userEvent.click(page.getByRole("button", { name: "Retry save" }));
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+	});
+
 	it("says how many machines there are and what they are given in the status bar", async () => {
 		await desktop();
 		const status = document.querySelector('[aria-label="Lab status"]');
