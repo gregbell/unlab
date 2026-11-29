@@ -47,6 +47,7 @@ describe("<unlab-agent-panel>", () => {
 		const rows = [...element.querySelectorAll(".tool .name")].map(text);
 		expect(rows).toEqual([
 			"lab_help(verb)",
+			"exercise_open(url)",
 			"machines_list()",
 			"topology_read()",
 			"switch_macs(switches)",
@@ -252,7 +253,7 @@ describe("<unlab-agent-panel>", () => {
 		expect(text(element.querySelector(".about"))).toBe(
 			"This tab has no WebMCP, but an agent can call these through the CLI: connect an agent. For an agent in this browser, open chrome://flags/#enable-webmcp-testing in Chrome or Edge 150 or later, choose Enabled and relaunch.",
 		);
-		expect(element.querySelectorAll(".tool")).toHaveLength(29);
+		expect(element.querySelectorAll(".tool")).toHaveLength(30);
 		expect(page.getByRole("button", { name: "try a call" }).elements()).toEqual([]);
 
 		const copy = page.getByRole("button", { name: "copy address" }).element();

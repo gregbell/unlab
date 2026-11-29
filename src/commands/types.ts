@@ -100,6 +100,8 @@ export type Result =
 	| { readonly kind: "failed"; readonly error: LineError };
 
 export interface RunContext {
+	/** Wait until a lifecycle change finishes before the next exercise command runs. */
+	readonly waitForCompletion?: boolean;
 	readonly source: Source;
 	readonly signal: AbortSignal;
 }

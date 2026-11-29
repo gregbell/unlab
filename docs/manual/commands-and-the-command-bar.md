@@ -134,3 +134,30 @@ help [verb]
 …
 agent tool  lab_help
 ```
+
+### `exercise`: Open an exercise
+
+```text
+exercise <url>
+```
+
+Give the URL of a Markdown file. For a file on GitHub, you can use the page URL
+or the raw URL. The browser fetches the file without credentials. The
+**Exercise** window opens when the file loads. Its headings form the steps.
+Follow a link to another Markdown file to read it in the same window.
+
+MCP tool: `exercise_open`
+
+For example, open the exercise on connecting two switches:
+
+```text
+exercise https://github.com/gregbell/unlab/blob/main/docs/exercises/connect-two-switches.md
+```
+
+To share an exercise, append its URL to `https://unlab.run/?exercise=`.
+URL-encode the exercise URL when it contains a query or a fragment.
+
+Type each command in the command bar or the named machine's terminal. When an
+exercise supplies setup or teardown commands, open the row to read the commands
+and confirm before they run. A step with checks counts toward progress. Select
+**Check** to run a check, or tick a manual check yourself.

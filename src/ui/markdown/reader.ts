@@ -61,10 +61,10 @@ class DocumentReader extends UnlabElement {
 		const page = this.book.pages.get(url.href);
 		if (!page) return;
 		event.preventDefault();
-		void this.#navigate(page, decodeURIComponent(fragment));
+		void this.navigate(page, decodeURIComponent(fragment));
 	}
 
-	async #navigate(page: BookPage, heading: string) {
+	async navigate(page: BookPage, heading: string) {
 		if (page !== this.#page) {
 			this.#page = page;
 			this.#parsed = undefined;
@@ -122,14 +122,14 @@ class DocumentReader extends UnlabElement {
 				<label>Chapter<select @change=${(event: Event) => {
 					if (!(event.target instanceof HTMLSelectElement)) return;
 					const next = this.book.pages.get(event.target.value);
-					if (next) void this.#navigate(next, "");
+					if (next) void this.navigate(next, "");
 				}}>
 					${this.book.chapters.map((chapter) => html`<option value=${chapter.href} .selected=${chapter === page}>${chapter.title}</option>`)}
 					${this.book.index ? html`<option value=${this.book.index.href} .selected=${this.book.index === page}>Index</option>` : nothing}
 					${!this.book.chapters.includes(page) && this.book.index !== page ? html`<option selected value=${page.href}>${page.title}</option>` : nothing}
 				</select></label>
 				<label>On this page<select @change=${(event: Event) => {
-					if (event.target instanceof HTMLSelectElement) void this.#navigate(page, event.target.value);
+					if (event.target instanceof HTMLSelectElement) void this.navigate(page, event.target.value);
 				}}>
 					<option value="" .selected=${activeIndex < 1}>Chapter start</option>
 					${outline.map((h) => html`<option value=${h.id} .selected=${this.#heading === h.id}>${h.title}</option>`)}

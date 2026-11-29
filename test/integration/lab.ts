@@ -30,7 +30,7 @@ import { Fabric, type MacEntry, type TapEvent } from "../../src/runtime/fabric.t
 import type { LinkTarget } from "../../src/runtime/machine-link.ts";
 import { createPump } from "../../src/runtime/pump.ts";
 import type { StormReading } from "../../src/runtime/storm.ts";
-import { DEFAULT_TTY_SIZE } from "../../src/runtime/vm.ts";
+import { DEFAULT_TTY_SIZE, type Vm } from "../../src/runtime/vm.ts";
 import { conditions, seededStreams } from "../support/conditions.ts";
 import { address, gib, named } from "../support/model.ts";
 import { imageBytes, type NodeVms, nodeVms } from "./node-vms.ts";
@@ -61,6 +61,7 @@ export interface TestMachine {
 	readonly name: string;
 	/** How long it took to be set up, kernel included. */
 	readonly bootMs: number;
+	readonly exerciseShell: Vm["exerciseShell"];
 	readonly macs: readonly string[];
 	/** Run a shell script as root. */
 	exec(cmd: string): Promise<ExecDone>;
@@ -300,6 +301,7 @@ function startMachine(
 				}
 				return done.stdout;
 			},
+			exerciseShell: vm.exerciseShell,
 			type: (data) => vm.write("console", data),
 			// biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences start with one.
 			console: () => printed.replace(/\x1b(?:\][^\x07]*\x07|\[[\d;?]*[a-zA-Z])/g, ""),

@@ -70,7 +70,7 @@ export const checkpoint = defineVerb({
 		const set = machine.sets.next;
 		deps.dispatch({ type: "cmd/checkpoint", machine: machine.name, name: checkpoint });
 		// As for power, a person sees it go on, and why it could not.
-		if (ctx.source !== "agent") {
+		if (ctx.source !== "agent" && !ctx.waitForCompletion) {
 			await deps.until((s) => (s.machines[machine.name]?.sets.next ?? 0) > set, ctx.signal);
 			return { kind: "visible", text: `saving ${checkpoint} of ${machine.name}`, data: null };
 		}

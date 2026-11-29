@@ -203,6 +203,7 @@ describe("the artboards, replayed", () => {
 			"checkpoint",
 			"restore",
 			"forget",
+			"exercise",
 			"help",
 		]);
 		expect(view.chosen).toBe(3);

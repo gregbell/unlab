@@ -36,7 +36,8 @@
 		"dompurify": "^3.5.0",
 		"lit": "^3.3.3",
 		"marked": "^18.3.0",
-		"unkernel": "0.2.0-261124-c08e977"
+		"unkernel": "0.2.0-261124-c08e977",
+		"yaml": "^2.9.1"
 	},
 	"private": true,
 	"devDependencies": {

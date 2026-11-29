@@ -19,7 +19,7 @@ import { NICS } from "../net/index.ts";
 import type { KernelLoader } from "./kernel.ts";
 import type { LinkTarget } from "./machine-link.ts";
 import { SYNC_MS } from "./power.ts";
-import type { CopyReport, FromVm, ToVm, VmConfig } from "./protocol.ts";
+import type { CopyReport, FromVm, ShellReply, ShellResult, ToVm, VmConfig } from "./protocol.ts";
 
 /** A kernel parked in Atomics.wait may never see `stop`, so the thread is dropped this long after asking. */
 export const STOP_GRACE_MS = 250;
@@ -66,6 +66,7 @@ export interface Vm {
 	closePty(pty: number): void;
 	/** Give the guest a new host table. */
 	reconfigure(hosts: readonly HostEntry[]): void;
+	exerciseShell(code: string, signal: AbortSignal): Promise<ShellResult>;
 	shareSsh(port: MessagePort): void;
 	/** Link the machine with a CLI, or unlink it. */
 	link(target: LinkTarget | null): void;
@@ -249,6 +250,27 @@ export function startVm(boot: VmBoot, sink: VmSink, deps: VmDeps): Vm {
 		},
 		reconfigure(hosts) {
 			post({ type: "reconfigure", name: identity.name, hosts });
+		},
+		async exerciseShell(code, signal) {
+			signal.throwIfAborted();
+			const { port1, port2 } = new MessageChannel();
+			const answer = Promise.withResolvers<ShellResult>();
+			const abort = () => {
+				port1.postMessage("abort");
+				answer.reject(signal.reason);
+			};
+			port1.onmessage = ({ data }: MessageEvent<ShellReply>) => {
+				if ("error" in data) answer.reject(new Error(data.error));
+				else answer.resolve(data);
+			};
+			signal.addEventListener("abort", abort, { once: true });
+			try {
+				post({ type: "exercise-shell", code, port: port2 }, [port2]);
+				return await answer.promise;
+			} finally {
+				port1.close();
+				signal.removeEventListener("abort", abort);
+			}
 		},
 		shareSsh(port) {
 			post({ type: "share-ssh", port }, [port]);

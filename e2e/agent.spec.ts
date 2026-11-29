@@ -24,6 +24,7 @@ test("an agent lists, asks to remove node2, and node2 goes once the person click
 		"checkpoint_remove",
 		"checkpoint_restore",
 		"checkpoint_save",
+		"exercise_open",
 		"file_write",
 		"lab_help",
 		"link_set",

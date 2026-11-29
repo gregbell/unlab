@@ -82,6 +82,7 @@ describe("initialState", () => {
 			webmcp: { kind: "absent" },
 			policies: {
 				lab_help: "run",
+				exercise_open: "ask",
 				machines_list: "run",
 				topology_read: "run",
 				switch_macs: "run",

@@ -4,6 +4,7 @@ import { cable, uncable } from "./cable.ts";
 import { capture } from "./capture.ts";
 import { checkpoint } from "./checkpoint.ts";
 import { exec } from "./exec.ts";
+import { exercise } from "./exercise.ts";
 import { focus } from "./focus.ts";
 import { forget } from "./forget.ts";
 import { helpFor } from "./help.ts";
@@ -109,5 +110,6 @@ export const VERBS: readonly AnyVerb[] = [
 	checkpoint,
 	restore,
 	forget,
+	exercise,
 	help,
 ];

@@ -109,6 +109,7 @@ export interface CaptureReads {
 
 /** What a command needs from the lab. The store satisfies it; tests pass a fake. */
 export interface CommandDeps {
+	openExercise?(url: string, signal: AbortSignal): Promise<{ readonly title: string }>;
 	state(): LabState;
 	dispatch(event: CommandEvent): void;
 	/** Resolves with the first state that satisfies the predicate; rejects when the signal aborts. */

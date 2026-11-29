@@ -44,6 +44,7 @@ describe("VERBS", () => {
 			["checkpoint", "<machine> <checkpoint>", "save a machine's disks as they are now"],
 			["restore", "<machine> <checkpoint>", "go back to a checkpoint and boot"],
 			["forget", "<machine> <checkpoint>", "delete a checkpoint"],
+			["exercise", "<url>", "open a Markdown exercise"],
 			["help", "[verb]", "list the verbs, or explain one"],
 		]);
 	});
@@ -80,6 +81,7 @@ describe("VERBS", () => {
 			["checkpoint", "checkpoint_save", "run", {}],
 			["restore", "checkpoint_restore", "ask", { consequentialHint: true }],
 			["forget", "checkpoint_remove", "ask", { consequentialHint: true }],
+			["exercise", "exercise_open", "ask", { untrustedContentHint: true }],
 			["help", "lab_help", "run", { readOnlyHint: true }],
 		]);
 		expect(registry.commands.filter((c) => c.danger).map((c) => c.name)).toEqual([

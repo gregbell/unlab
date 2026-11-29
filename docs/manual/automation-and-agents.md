@@ -37,7 +37,8 @@ the same settings.
 | **off**    | The lab hides the MCP tool from agents and refuses new calls to it.                                                       |
 
 By default, creating or removing machines, removing switches, and restoring or
-deleting checkpoints require approval. The other MCP tools default to **run**.
+deleting checkpoints, and opening exercises require approval. The other MCP
+tools default to **run**.
 
 Select **pause tools** to hide all MCP tools from both interfaces. Select
 **resume tools** to offer the enabled ones again. A call already waiting for

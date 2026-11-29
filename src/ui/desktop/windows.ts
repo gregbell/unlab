@@ -36,6 +36,7 @@ const utilityTitles = {
 	about: "About unLAB",
 	ssh: "SSH access",
 	manual: "Manual",
+	exercise: "Exercise",
 } as const;
 export type UtilityKind = keyof typeof utilityTitles;
 const utilitySize: Record<UtilityKind, [number, number]> = {
@@ -48,9 +49,17 @@ const utilitySize: Record<UtilityKind, [number, number]> = {
 	about: [465, 350],
 	ssh: [465, 440],
 	manual: [1130, 780],
+	exercise: [1130, 780],
 };
 /** A window the desktop opens for the session and does not keep across a reload. */
-type Utility = Box & { kind: UtilityKind; id: string; z: number; state: Item["state"]; resumeMax?: boolean };
+type Utility = Box & {
+	title?: string;
+	kind: UtilityKind;
+	id: string;
+	z: number;
+	state: Item["state"];
+	resumeMax?: boolean;
+};
 export type Win = Item | Utility;
 
 export const utilityTitle = (kind: UtilityKind) => utilityTitles[kind];
@@ -76,19 +85,21 @@ export const label = (w: Win) =>
 							? `Capture · ${w.on}`
 							: w.kind === "note"
 								? "Note"
-								: utilityTitles[w.kind];
+								: ((w.kind === "exercise" ? w.title : undefined) ?? utilityTitles[w.kind]);
 export const mark = (w: Win): Icon =>
-	w.kind === "welcome"
-		? "rack"
-		: w.kind === "inspector"
-			? "capture"
-			: w.kind === "switch-details"
-				? "switch"
-				: w.kind === "topology"
-					? "network"
-					: w.kind === "config" || w.kind === "spawn"
-						? "machine"
-						: w.kind;
+	w.kind === "exercise"
+		? "manual"
+		: w.kind === "welcome"
+			? "rack"
+			: w.kind === "inspector"
+				? "capture"
+				: w.kind === "switch-details"
+					? "switch"
+					: w.kind === "topology"
+						? "network"
+						: w.kind === "config" || w.kind === "spawn"
+							? "machine"
+							: w.kind;
 export const cap = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi));
 const rect = (b: Box) => `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
 const edges = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
@@ -336,7 +347,8 @@ export class WindowManager implements ReactiveController {
 			w.kind === "patch" ||
 			w.kind === "about" ||
 			w.kind === "ssh" ||
-			w.kind === "manual"
+			w.kind === "manual" ||
+			w.kind === "exercise"
 		)
 			this.dismiss(w.kind);
 		else if (w.kind === "console" || w.kind === "rack" || w.kind === "topology") {
@@ -354,7 +366,7 @@ export class WindowManager implements ReactiveController {
 	}
 
 	/** Opens the utility window, or brings it to the front. */
-	open(kind: UtilityKind): void {
+	open(kind: UtilityKind, title?: string): void {
 		let w = this.#utilities.find((w) => w.kind === kind);
 		if (!w) {
 			w = {
@@ -364,13 +376,14 @@ export class WindowManager implements ReactiveController {
 				z: 0,
 				state: "open",
 			};
-			if (kind === "welcome" || kind === "manual") {
+			if (kind === "welcome" || kind === "manual" || kind === "exercise") {
 				const area = this.area;
 				w.x = (area.w - w.w) / 2;
 				w.y = (area.h - w.h) / 2;
 			}
 			this.#utilities.push(w);
 		}
+		if (title) w.title = title;
 		this.raise(w);
 	}
 

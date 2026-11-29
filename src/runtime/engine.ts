@@ -25,7 +25,7 @@ import {
 import type { Clock } from "./clock.ts";
 import type { Fabric, FabricEvents } from "./fabric.ts";
 import type { LinkTarget } from "./machine-link.ts";
-import type { CopyJob, CopyReport } from "./protocol.ts";
+import type { CopyJob, CopyReport, ShellResult } from "./protocol.ts";
 import type { Screen, Screens } from "./screens.ts";
 import type { ShellEvent } from "./shell-tracker.ts";
 import { createSwitchboard, type RuntimeReads } from "./switchboard.ts";
@@ -50,6 +50,7 @@ export interface Engine {
 	readonly screens: Screens;
 	readonly capture: CaptureLog;
 	readonly reads: RuntimeReads;
+	exerciseShell(machine: MachineName, code: string, signal: AbortSignal): Promise<ShellResult>;
 	shareSsh(machine: MachineName, port: MessagePort): boolean;
 	/** Link every machine with a CLI, those that boot later too, or unlink them. */
 	link(target: LinkTarget | null): void;
@@ -709,6 +710,11 @@ export function createEngine(deps: EngineDeps): Engine {
 		screens,
 		capture,
 		reads: switchboard.reads,
+		async exerciseShell(machine, code, signal) {
+			const vm = readyVm(machine);
+			if (!vm) throw new Error(`${machine} is not ready.`);
+			return vm.exerciseShell(code, signal);
+		},
 		shareSsh(machine, port) {
 			const vm = readyVm(machine);
 			if (!vm) return false;

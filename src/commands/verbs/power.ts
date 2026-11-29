@@ -78,12 +78,17 @@ export async function whenSettled(
 	ctx: RunContext,
 	deps: CommandDeps,
 ): Promise<Result> {
-	const done = ctx.source === "agent" ? settled : changed;
+	const wait = ctx.source === "agent" || ctx.waitForCompletion;
+	const done = wait ? settled : changed;
 	const lab = await deps.until((s) => machines.every((m) => done(s, m)), ctx.signal);
 	const data = machines.map((m) => stateOf(lab, m));
 	const now = data.map(({ name, state, reason }) =>
 		reason === undefined ? `${name} ${state}` : `${name} ${state}: ${reason}`,
 	);
-	const text = ctx.source === "agent" ? now.join(", ") : doing;
+	if (ctx.waitForCompletion) {
+		const failed = data.find((m) => m.state === "failed" || m.state === "removed");
+		if (failed) return { kind: "failed", error: { message: failed.reason ?? `${failed.name} was ${failed.state}.` } };
+	}
+	const text = wait ? now.join(", ") : doing;
 	return { kind: "visible", text: [text, ...skippedPart(skipped)].join(" · "), data };
 }

@@ -30,6 +30,7 @@ function fakeModelContext() {
 
 const ALL_TOOLS: readonly ToolName[] = [
 	"lab_help",
+	"exercise_open",
 	"machines_list",
 	"topology_read",
 	"switch_macs",
@@ -150,6 +151,7 @@ describe("registration", () => {
 			"Explain the lab's verbs",
 			"List machines",
 			"Make a switch port a trunk",
+			"Open a Markdown exercise",
 			"Plug a NIC into a switch",
 			"Plug in or cut cables, and set their conditions",
 			"Power machines off",

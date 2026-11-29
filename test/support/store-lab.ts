@@ -87,6 +87,7 @@ export function storeLab(exec: ExecPort = NO_EXEC, files: FilePort = NO_FILES) {
 	};
 
 	return {
+		deps,
 		store,
 		registry,
 		effects,

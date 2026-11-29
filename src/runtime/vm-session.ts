@@ -151,6 +151,18 @@ export function createVmSession(host: VmHost): VmSession {
 	function run(m: Queued): void {
 		if (!vm) return;
 		switch (m.type) {
+			case "exercise-shell": {
+				const cancel = new AbortController();
+				m.port.onmessage = () => cancel.abort();
+				void vm
+					.exec("/bin/sh", ["-c", `exec 2>&1\n${m.code}`], { signal: cancel.signal, maxBuffer: 256 * 1024 })
+					.then(
+						({ exitCode, stdout, stderr }) => m.port.postMessage({ exitCode, output: stdout + stderr }),
+						(error: unknown) => m.port.postMessage({ error: error instanceof Error ? error.message : String(error) }),
+					)
+					.finally(() => m.port.close());
+				return;
+			}
 			case "share-ssh":
 				stopSharing?.();
 				stopSharing = shareGuestSsh(vm, m.port);

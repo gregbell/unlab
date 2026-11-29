@@ -198,6 +198,21 @@ export const spawn = defineVerb({
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/spawn", plan, at: deps.now() });
 		const names = plan.machines.map((m) => m.identity.name);
+		if (ctx.waitForCompletion) {
+			const settled = await deps.until(
+				(s) => names.every((name) => s.machines[name]?.life.phase !== "booting"),
+				ctx.signal,
+			);
+			for (const name of names) {
+				const life = settled.machines[name]?.life;
+				if (life?.phase !== "ready")
+					return {
+						kind: "failed",
+						error: { message: life?.phase === "failed" ? life.reason : `${name} did not become ready.` },
+					};
+			}
+			return { kind: "visible", text: `ready: ${andList(names)}`, data: { names } satisfies SpawnData };
+		}
 		await deps.until((s) => names.every((name) => s.machines[name] !== undefined), ctx.signal);
 		return { kind: "visible", text: `booting ${andList(names)}`, data: { names } satisfies SpawnData };
 	},
