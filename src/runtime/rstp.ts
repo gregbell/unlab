@@ -22,6 +22,7 @@ import {
 	DEFAULT_COST,
 	DEFAULT_PRIORITY,
 	type PathCost,
+	PORTS,
 	type PortNo,
 	type Tree,
 	type TreePort,
@@ -56,7 +57,6 @@ export const TX_HOLD = 1000;
 /** The most that a way to the root can cost, which is what a message has four bytes for. A dearer way costs this. */
 export const MOST_COST = 0xffff_ffff;
 const PORT_PRIORITY = 0x80;
-const PORTS = 8;
 /** What a message says three hellos after the last of it. */
 const INFO_HELLOS = 3;
 
@@ -175,7 +175,15 @@ export class Bridge {
 	#now = 0;
 	/** When the second that the ports' sent messages are counted in began. */
 	#secondAt = 0;
-	#stamp = "";
+	/** What `reading` returned after the last run, as its parts. The bridge's ID is none before the first run. */
+	readonly #told = {
+		id: "",
+		root: "",
+		cost: 0,
+		roles: PORTS.map((): Role => "disabled"),
+		/** Each port's state as `reading` has it, in the order discarding, learning, forwarding. */
+		states: new Uint8Array(PORTS.length),
+	};
 	/** Something was told to it since it last ran. */
 	pending = true;
 	/** When a timer of its next runs out, or infinity. */
@@ -190,7 +198,7 @@ export class Bridge {
 		this.#id = bridgeIdOf(priority, address);
 		this.#own = vector(this.#id, 0, this.#id, 0);
 		this.#root = this.#own;
-		this.#ports = Array.from({ length: PORTS }, (_, i) => new Port(i + 1, this.#own));
+		this.#ports = PORTS.map((no) => new Port(no, this.#own));
 	}
 
 	#port(no: number): Port {
@@ -304,10 +312,25 @@ export class Bridge {
 		}
 		for (const port of this.#ports) this.#transmit(port);
 		this.due = this.#next();
-		const stamp = JSON.stringify(this.reading());
-		if (stamp === this.#stamp) return;
-		this.#stamp = stamp;
-		this.version++;
+		if (this.#retell()) this.version++;
+	}
+
+	/** Whether what `reading` returns has changed since the last run, which it then remembers. */
+	#retell(): boolean {
+		const told = this.#told;
+		let changed = told.id !== this.#id || told.root !== this.#root.root || told.cost !== this.#root.cost;
+		told.id = this.#id;
+		told.root = this.#root.root;
+		told.cost = this.#root.cost;
+		for (let i = 0; i < this.#ports.length; i++) {
+			const port = this.#ports[i];
+			const state = port.forward ? 2 : port.learn ? 1 : 0;
+			// A port that is disabled is not in the reading, whatever its state.
+			if (told.roles[i] !== port.role || (port.role !== "disabled" && told.states[i] !== state)) changed = true;
+			told.roles[i] = port.role;
+			told.states[i] = state;
+		}
+		return changed;
 	}
 
 	/** 17.21 and 17.27: what the port holds, from its neighbour or its own bridge. */
