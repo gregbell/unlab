@@ -53,7 +53,7 @@ function share(name: string): Part {
 		fits: (value) => value > 0 && value <= 100,
 		parse(text) {
 			const read = /^(\d+(?:\.\d+)?)%?$/.exec(text);
-			return read ? number(read[1]) : null;
+			return read ? number(read[1] ?? "") : null;
 		},
 		written: (value) => `${value}%`,
 		text: (value) => `${name} ${value}%`,
@@ -80,8 +80,9 @@ const PARTS: Readonly<Record<ConditionPart, Part>> = {
 		parse(text) {
 			const read = /^(\d+(?:\.\d+)?)(ms|s)?$/i.exec(text);
 			if (!read) return null;
+			const [, amount = "", unit] = read;
 			// A second is a thousand of them, to the ms: 1.5s is 1500.
-			return read[2]?.toLowerCase() === "s" ? Math.round(number(read[1]) * 1e6) / 1e3 : number(read[1]);
+			return unit?.toLowerCase() === "s" ? Math.round(number(amount) * 1e6) / 1e3 : number(amount);
 		},
 		written: (value) => `${value}ms`,
 		text: (value) => `delay ${value} ms`,
@@ -94,8 +95,10 @@ const PARTS: Readonly<Record<ConditionPart, Part>> = {
 		parse(text) {
 			if (text === "0") return 0;
 			const read = /^(\d+(?:\.\d+)?)([kmg]?)bit(?:\/s)?$/i.exec(text);
-			const unit = read && RATE_UNITS.find(({ letter }) => letter === read[2].toLowerCase());
-			return read && unit ? Math.round(number(read[1]) * unit.bits * 1e3) / 1e3 : null;
+			if (!read) return null;
+			const [, amount = "", prefix = ""] = read;
+			const unit = RATE_UNITS.find(({ letter }) => letter === prefix.toLowerCase());
+			return unit ? Math.round(number(amount) * unit.bits * 1e3) / 1e3 : null;
 		},
 		written(value) {
 			const { count, unit } = rateIn(value, 1);

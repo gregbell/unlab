@@ -3,7 +3,7 @@
 // is the bridges' own, in an 802.3 frame with an LLC header and no tag, and no
 // switch sends one on. Pure byte poking, as the rest of this folder is.
 
-import { ETH_HDR } from "./frames.ts";
+import { byte, ETH_HDR } from "./frames.ts";
 
 /** 01:80:C2:00:00:00, which every bridge listens on and none forwards. */
 export const BRIDGE_GROUP = 0x0180_c200_0000;
@@ -40,7 +40,7 @@ export const bridgeText = (id: BridgeId): string => `${bridgePriority(id)}.${bri
 
 /** What the port that sent a message is in its switch's tree. Classic spanning tree sends only from designated ports, and says nothing. */
 export type BpduRole = "unknown" | "alternate" | "root" | "designated";
-const ROLES: readonly BpduRole[] = ["unknown", "alternate", "root", "designated"];
+const ROLES = ["unknown", "alternate", "root", "designated"] as const satisfies readonly BpduRole[];
 
 /** One message, with its times in seconds. */
 export interface Bpdu {
@@ -71,7 +71,7 @@ function putId(frame: Uint8Array, at: number, id: BridgeId): void {
 
 function idAt(frame: Uint8Array, at: number): BridgeId {
 	let id = "";
-	for (let i = 0; i < 8; i++) id += hex(frame[at + i], 2);
+	for (let i = 0; i < 8; i++) id += hex(byte(frame, at + i), 2);
 	return id as BridgeId;
 }
 
@@ -81,7 +81,7 @@ function put(frame: Uint8Array, at: number, bytes: number, value: number): void 
 
 function at(frame: Uint8Array, from: number, bytes: number): number {
 	let value = 0;
-	for (let i = 0; i < bytes; i++) value = value * 256 + frame[from + i];
+	for (let i = 0; i < bytes; i++) value = value * 256 + byte(frame, from + i);
 	return value;
 }
 
@@ -151,17 +151,17 @@ export function bpduText(bpdu: Bpdu): string {
 export function decodeBpdu(frame: Uint8Array): Bpdu | null {
 	if (!isForBridges(frame) || frame.length < BPDU + CONFIG_BYTES) return null;
 	if (LLC.some((byte, i) => frame[ETH_HDR + i] !== byte) || at(frame, BPDU, 2) !== 0) return null;
-	const type = frame[BPDU + 3];
-	const rapid = type === RAPID_TYPE && frame[BPDU + 2] >= RAPID_VERSION;
+	const type = byte(frame, BPDU + 3);
+	const rapid = type === RAPID_TYPE && byte(frame, BPDU + 2) >= RAPID_VERSION;
 	if (!rapid && type !== CONFIG_TYPE) return null;
-	const flags = frame[BPDU + 4];
+	const flags = byte(frame, BPDU + 4);
 	return {
 		rapid,
 		root: idAt(frame, BPDU + 5),
 		cost: at(frame, BPDU + 13, 4),
 		bridge: idAt(frame, BPDU + 17),
 		port: at(frame, BPDU + 25, 2),
-		role: rapid ? ROLES[(flags >> 2) & 3] : "designated",
+		role: rapid ? ROLES[((flags >> 2) & 3) as 0 | 1 | 2 | 3] : "designated",
 		proposal: rapid && (flags & 0x02) !== 0,
 		agreement: rapid && (flags & 0x40) !== 0,
 		learning: rapid && (flags & 0x10) !== 0,

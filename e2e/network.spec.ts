@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
 	consoleOf,
 	inspector,
@@ -10,10 +9,6 @@ import {
 	switchCapture,
 	switchDetails,
 } from "./lab.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 /** When set, the test also saves screenshots of the windows there, for comparing with the artboards. */
 const shots = process.env.UI_SHOTS;

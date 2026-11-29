@@ -11,6 +11,7 @@ playwright-report/
 coverage/
 .claude/worktrees/
 .vitest/
+*.tsbuildinfo
 
 # Built from the pinned Tailcat module and Go toolchain.
 public/tailcat/tailcat.wasm

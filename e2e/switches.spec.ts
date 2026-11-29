@@ -1,15 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
 	agentPanel,
 	counters,
 	countersSaid,
 	inspector,
 	learned,
+	listenBroadcasts,
 	macRows,
 	macTable,
 	openLab,
+	reaches,
 	root,
 	shell,
 	status,
@@ -21,10 +22,6 @@ import { call, finish, start } from "./webmcp.ts";
 
 /** When set, the tests also save screenshots of a lab with several switches there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 interface Port {
 	readonly port: number;
@@ -77,17 +74,8 @@ async function carried(page: Page, filter: string, from: string): Promise<string
 	return [...new Set(rows.filter((row) => row.from.name === from).map((row) => String(row.switch)))];
 }
 
-/** Keeps what broadcasts the machine's eth0 hears, from now on. */
-async function listen(page: Page, machine: number): Promise<void> {
-	await root(page, machine, "tcpdump -lnnei eth0 ether broadcast > /tmp/heard 2> /tmp/said < /dev/null &");
-	await root(page, machine, "for i in $(seq 100); do grep -q listening /tmp/said && exit 0; sleep 0.1; done; exit 1");
-}
-
 const heard = async (page: Page, machine: number, from: string) =>
 	(await root(page, machine, "cat /tmp/heard")).includes(`${from} > ff:ff:ff:ff:ff:ff`);
-
-const reaches = async (page: Page, machine: number | string, address: string) =>
-	(await shell(page, machine, `ping -c 1 -W 1 ${address}`)).exitCode === 0;
 
 const NODE1 = "52:54:00:88:00:0b";
 const NODE3 = "52:54:00:88:00:0d";
@@ -108,7 +96,7 @@ test("a broadcast stays on its switch, and each switch has its own MAC table and
 		"lan: 1 node3:eth0 up, 2 node4:eth0 up",
 	]);
 
-	for (const machine of [2, 3, 4]) await listen(page, machine);
+	for (const machine of [2, 3, 4]) await listenBroadcasts(page, machine);
 	await shell(page, 1, "ping -c 2 -W 1 10.88.0.99");
 	expect(await heard(page, 2, NODE1)).toBe(true);
 	expect(await heard(page, 3, NODE1)).toBe(false);

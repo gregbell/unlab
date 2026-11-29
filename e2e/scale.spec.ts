@@ -2,13 +2,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { type Browser, expect, type Page, type Route, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { configuration, inspector, rack, rackRow, shell, status, terminal, typed } from "./lab.ts";
 import { call, finish, start } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 async function openLab(page: Page): Promise<void> {
 	await page.goto("/");

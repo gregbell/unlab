@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { agentPanel, fromMenu, openWithTwoMachines, rackRow, root, status, terminal, typed } from "./lab.ts";
 import { call, finish, registered, start } from "./webmcp.ts";
 
@@ -7,10 +6,6 @@ import { call, finish, registered, start } from "./webmcp.ts";
 const shots = process.env.UI_SHOTS;
 
 /** The browser's own WebMCP, so every call here goes through it as an agent's would. */
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
-
 test("an agent lists, asks to remove node2, and node2 goes once the person clicks Remove node2", async ({ page }) => {
 	const errors: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));

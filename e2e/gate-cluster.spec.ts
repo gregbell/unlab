@@ -9,18 +9,12 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { ListedMachine, Topology } from "../src/commands/index.ts";
 import { decode } from "../src/net/index.ts";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { buildCli, freePort, TestCli } from "../test/support/cli.ts";
+import { freePort, TestCli } from "../test/support/cli.ts";
 import { inGuests, scenarioLines, waitsForMachines, wiringOf } from "../test/support/scenario.ts";
 import { shell, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
 
 const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 4173}`;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
-test.beforeAll(buildCli);
 
 let cli: TestCli;
 test.beforeEach(async () => {

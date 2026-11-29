@@ -1,13 +1,8 @@
 import { expect, type Locator, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { root, typed } from "./lab.ts";
 
 /** When set, the test also saves a screenshot of the storm there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 /** The state of the line drawn from the centre of one node's picture to the other's, or null when none is. */
 async function wire(topology: Locator, a: string, b: string): Promise<string | null> {

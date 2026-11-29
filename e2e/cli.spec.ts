@@ -6,17 +6,11 @@ import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { buildCli, freePort, type Session, TestCli } from "../test/support/cli.ts";
+import { freePort, type Session, TestCli } from "../test/support/cli.ts";
 import { linkSaid, openWithTwoMachines, status, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
 
 const ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 4173}`;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
-test.beforeAll(buildCli);
 
 let cli: TestCli;
 test.beforeEach(async () => {

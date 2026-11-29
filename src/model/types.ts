@@ -377,7 +377,7 @@ export type Machine = Identity & {
 	readonly hue: HueNo;
 	readonly spec: MachineSpec;
 	/** Tab order. The console is first and always present. */
-	readonly sessions: readonly SessionId[];
+	readonly sessions: readonly [SessionId, ...SessionId[]];
 	readonly activeSession: SessionId;
 	/** The next shell number; sh<k> is never reused on this machine. */
 	readonly nextShell: number;

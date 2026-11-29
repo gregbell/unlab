@@ -1,15 +1,10 @@
 import { createHash } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { fromMenu, openLab as openDesktop, rackRow, root, screen, shell, status, typed } from "./lab.ts";
 import { call, finish, start } from "./webmcp.ts";
 
 /** When set, the tests also save screenshots of an approval there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 async function openLab(page: Page, line = "spawn 1 alpine", ready = "1 of 1 ready"): Promise<void> {
 	await openDesktop(page);
@@ -130,14 +125,21 @@ for (const image of ["alpine", "debian"]) {
 		await expect(shows(page, "node1:sh1")).toContainText("half a sentence");
 		await keys(page, "node1:console", "echo typed-$((6*");
 		await expect(shows(page, "node1:console")).toContainText("echo typed-$((6*");
-		await page.waitForTimeout(500);
 
 		const shown = async () => ({
 			text: [await sessionText(page, "node1:console"), await sessionText(page, "node1:sh1")],
 			marks: await page.locator("unlab-terminal .gutter .rule").count(),
 			focused: await page.evaluate(() => document.activeElement?.closest(".dt-window")?.getAttribute("aria-label")),
 		});
-		const before = await shown();
+		// What the writes must leave alone, taken once two looks in a row agree.
+		let before = await shown();
+		await expect
+			.poll(async () => {
+				const last = JSON.stringify(before);
+				before = await shown();
+				return JSON.stringify(before) === last;
+			})
+			.toBe(true);
 		expect(before.text).toEqual([
 			expect.stringContaining("echo typed-$((6*"),
 			expect.stringContaining("half a sentence"),

@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { chromiumExecutable } from "../test/support/chromium.ts";
+
+test.use({ launchOptions: { executablePath: chromiumExecutable() } });
 
 test("a browser without WebMCP says so, and the panel says how to turn it on", async ({ page, context }) => {
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);

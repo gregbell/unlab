@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
+	askOnce,
 	heard,
 	inspector,
 	listen,
@@ -9,6 +9,8 @@ import {
 	openLab,
 	portRow,
 	rack,
+	reaches,
+	readCapture,
 	root,
 	shell,
 	status,
@@ -20,10 +22,6 @@ import { call, finish, start } from "./webmcp.ts";
 
 /** When set, the tests also save screenshots of cabled switches there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 interface End {
 	readonly kind: "nic" | "port";
@@ -85,9 +83,6 @@ async function storms(page: Page): Promise<Record<string, { rate: number; droppe
 	return Object.fromEntries(switches.flatMap(({ name, storm }) => (storm ? [[name, storm]] : [])));
 }
 
-const reaches = async (page: Page, machine: number | string, address: string) =>
-	(await shell(page, machine, `ping -c 1 -W 1 ${address}`)).exitCode === 0;
-
 /** `node2 at 3`, with `flushed` after it, for each address in the switch's MAC table, in its details window. */
 async function learned(page: Page, on: string): Promise<string[]> {
 	return (await macRows(page, on))
@@ -115,15 +110,6 @@ async function carried(page: Page): Promise<number> {
 	const text = (await (await inspector(page)).locator(".counters").textContent()) ?? "";
 	return Number(/^(\d+) in/.exec(text.trim())?.[1]);
 }
-
-async function read(page: Page, filter: string): Promise<readonly Row[]> {
-	const reply = (await call(page, "capture_read", { filter, limit: 1000 })) as { rows?: Row[]; error?: string };
-	if (!reply.rows) throw new Error(`${filter}: ${reply.error}`);
-	return reply.rows;
-}
-
-/** One ARP request for an address that nobody has, from the machine: a single broadcast. Returns what arping said. */
-const askOnce = (page: Page, machine: number) => root(page, machine, "arping -c 1 -w 1 -I eth0 10.88.0.99; true");
 
 /** The capture's event rows about a switch or a port, oldest first. No frame in these labs is DHCP, so the rows are alone. */
 async function events(page: Page, where: string): Promise<string[]> {
@@ -454,7 +440,7 @@ test("closing a loop is allowed: one broadcast then goes round, the switches are
 	expect(await askOnce(page, 1)).toContain("Sent 1 probe");
 	// node1 sent it once, and a second later the switches still carry it: the newest thousand frames are all that one.
 	expect((await sent()) - before).toBeLessThan(5);
-	const asked = await read(page, "arp 10.88.0.99");
+	const asked = await readCapture<Row>(page, "arp 10.88.0.99");
 	expect(asked.filter((row) => row.looped).length).toBeGreaterThan(900);
 	expect(asked.every((row) => row.info === asked[0].info && row.from.name === "node1")).toBe(true);
 	expect(asked.find((row) => row.looped)?.note).toMatch(/^looped · flooded to/);
@@ -677,8 +663,8 @@ test("a cable between switches is filtered by either of its ports, saves each fr
 	const each = [0, 1, 2, 3].flatMap((seq) => [`request ${seq}`, `reply ${seq}`]);
 
 	// Either port names the cable: the same frames, each as the switch at that end carried it.
-	const near = await read(page, "switch0:8 icmp");
-	const far = await read(page, "lan:7 icmp");
+	const near = await readCapture<Row>(page, "switch0:8 icmp");
+	const far = await readCapture<Row>(page, "lan:7 icmp");
 	expect(near.map((row) => `${row.switch} ${row.in} → ${row.out?.join(",")}`)).toEqual(
 		[0, 1, 2, 3].flatMap(() => ["switch0 1 → 8", "switch0 8 → 1"]),
 	);
@@ -687,7 +673,7 @@ test("a cable between switches is filtered by either of its ports, saves each fr
 	);
 	expect(far.map(({ info, len }) => [info, len])).toEqual(near.map(({ info, len }) => [info, len]));
 	// Both together are every hop, and a ping across one cable has two.
-	expect(await read(page, "icmp")).toHaveLength(16);
+	expect(await readCapture<Row>(page, "icmp")).toHaveLength(16);
 
 	for (const cable of ["switch0:8", "lan:7"]) {
 		await typed(page, `capture ${cable}`);

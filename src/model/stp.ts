@@ -158,7 +158,7 @@ function sameTree(a: Tree, b: Tree): boolean {
 		a.ports.length === b.ports.length &&
 		a.ports.every((port, i) => {
 			const other = b.ports[i];
-			return port.port === other.port && port.role === other.role && port.state === other.state;
+			return other !== undefined && port.port === other.port && port.role === other.role && port.state === other.state;
 		})
 	);
 }

@@ -5,6 +5,7 @@ const PORT = Number(process.env.E2E_PORT ?? 4173);
 
 export default defineConfig({
 	testDir: "e2e",
+	globalSetup: "./e2e/global-setup.ts",
 	timeout: 120_000,
 	expect: { timeout: 30_000 },
 	fullyParallel: false,
@@ -23,7 +24,8 @@ export default defineConfig({
 			use: {
 				...devices["Desktop Chrome"],
 				viewport: { width: 1440, height: 900 },
-				launchOptions: { executablePath: chromiumExecutable() },
+				// The lab registers its tools with WebMCP. The specs of a browser without it turn this off.
+				launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
 			},
 		},
 	],

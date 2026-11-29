@@ -197,10 +197,13 @@ function readCable(saved: unknown, switches: LabState["switches"], at: string): 
 	if (!record(saved)) return invalid(at);
 	if (typeof saved.cut !== "boolean") return invalid(`${at}.cut`);
 	if (!Array.isArray(saved.ends) || saved.ends.length !== 2) return invalid(`${at}.ends`);
-	const [a, b] = saved.ends.map(
-		(end: unknown, i) => readPort(end, switches, `${at}.ends[${i}]`) ?? invalid(`${at}.ends[${i}]`),
-	);
-	return { ends: [a, b], link: saved.cut ? "cut" : "up", ...readConditions(saved.conditions, `${at}.conditions`) };
+	const ends = saved.ends as readonly unknown[];
+	const end = (i: 0 | 1) => readPort(ends[i], switches, `${at}.ends[${i}]`) ?? invalid(`${at}.ends[${i}]`);
+	return {
+		ends: [end(0), end(1)],
+		link: saved.cut ? "cut" : "up",
+		...readConditions(saved.conditions, `${at}.conditions`),
+	};
 }
 
 function readCables(saved: unknown, switches: LabState["switches"], at: string): readonly SwitchCable[] {

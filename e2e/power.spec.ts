@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
 	configuration,
 	consoleOf,
@@ -21,10 +20,6 @@ import { call, finish, start } from "./webmcp.ts";
 
 /** When set, the tests also save screenshots of machines that are off there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 /** A machine's row in the Rack manager, which says the state it is in while it is not ready. */
 const rail = rackRow;

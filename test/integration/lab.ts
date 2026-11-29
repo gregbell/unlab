@@ -25,12 +25,12 @@ import {
 	type NicNo,
 	nodeMac,
 } from "../../src/net/index.ts";
-import { nodeClock } from "../../src/runtime/clock.ts";
 import { Fabric, type MacEntry, type TapEvent } from "../../src/runtime/fabric.ts";
 import type { LinkTarget } from "../../src/runtime/machine-link.ts";
 import { createPump } from "../../src/runtime/pump.ts";
 import type { StormReading } from "../../src/runtime/storm.ts";
 import { DEFAULT_TTY_SIZE } from "../../src/runtime/vm.ts";
+import { nodeClock } from "../support/clock.ts";
 import { conditions, seededStreams } from "../support/conditions.ts";
 import { address, gib, named } from "../support/model.ts";
 import { imageBytes, type NodeVms, nodeVms } from "./node-vms.ts";
