@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
 	inspector,
 	macTable,
@@ -20,10 +19,6 @@ import { call } from "./webmcp.ts";
 
 /** When set, the tests also save screenshots of named machines there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 const LONG = `long-${"x".repeat(56)}-1`;
 

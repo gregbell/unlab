@@ -1,12 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { portRow, shell, status, switchDetails, typed } from "./lab.ts";
+import { portRow, reaches, readCapture, status, switchDetails, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 type Carried =
 	| { readonly mode: "access"; readonly vlan: number }
@@ -30,9 +25,6 @@ const ready = (page: Page, said: string) => status(page, said, 90_000);
 const bar = (page: Page) => page.locator("unlab-command-bar");
 const full = (page: Page) => page.locator("unlab-capture[mode=full]");
 
-const reaches = async (page: Page, machine: number, address: string) =>
-	(await shell(page, machine, `ping -c 1 -W 1 ${address}`)).exitCode === 0;
-
 /** `switch0:1 vlan 10`, `lan:8 trunk all native 1`, for each port that something is in. */
 async function carried(page: Page, ...ports: readonly string[]): Promise<string[]> {
 	const { switches } = ((await call(page, "topology_read", {})) as { data: Topology }).data;
@@ -43,12 +35,6 @@ async function carried(page: Page, ...ports: readonly string[]): Promise<string[
 		if (vlan.mode === "access") return `${name} vlan ${vlan.vlan}`;
 		return `${name} trunk ${vlan.allowed === "all" ? "all" : vlan.allowed.join(",")} native ${vlan.native}`;
 	});
-}
-
-async function read(page: Page, filter: string): Promise<readonly Row[]> {
-	const reply = (await call(page, "capture_read", { filter, limit: 1000 })) as { rows?: Row[]; error?: string };
-	if (!reply.rows) throw new Error(`${filter}: ${reply.error}`);
-	return reply.rows;
 }
 
 /** What a line that cannot run says, in the bar and from its tool. */
@@ -105,7 +91,7 @@ test("a port goes in a VLAN by its number or by its NIC, from the bar and its to
 	expect(await reaches(page, 1, "node2")).toBe(true);
 	expect(await reaches(page, 2, "node1")).toBe(true);
 	// The machines send and get frames with no tag: the capture has them in VLAN 10, tagged nowhere.
-	const pings = await read(page, "vlan 10 icmp");
+	const pings = await readCapture<Row>(page, "vlan 10 icmp");
 	expect(pings.length).toBeGreaterThanOrEqual(4);
 	expect(pings.every((row) => row.vlan === 10 && row.tagged === undefined && row.note?.startsWith("vlan 10"))).toBe(
 		true,
@@ -166,12 +152,12 @@ test("two VLANs cross one trunk, tagged in the capture and its file, each machin
 	expect(await reaches(page, 2, "node3")).toBe(false);
 
 	// The trunk's rows have each frame's tag, and its file has the tag on each frame as it crossed.
-	const trunked = await read(page, "switch0:8 icmp");
+	const trunked = await readCapture<Row>(page, "switch0:8 icmp");
 	expect(trunked.length).toBeGreaterThanOrEqual(4);
 	expect(
 		[...new Set(trunked.map((row) => `${row.vlan} ${row.tagged?.join(",")} ${row.note?.split(" · ")[0]}`))].sort(),
 	).toEqual(["10 8 802.1Q vlan 10 on switch0 port 8", "20 8 802.1Q vlan 20 on switch0 port 8"]);
-	expect((await read(page, "vlan 20 icmp")).every((row) => row.vlan === 20)).toBe(true);
+	expect((await readCapture<Row>(page, "vlan 20 icmp")).every((row) => row.vlan === 20)).toBe(true);
 	await typed(page, "capture switch0:8 icmp");
 	const file = await saved(page);
 	expect(file.length).toBe(trunked.length);

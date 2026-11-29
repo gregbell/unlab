@@ -2,12 +2,7 @@ import { appendFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import type { MachineName } from "../src/model/index.ts";
 import type { UnlabApp } from "../src/ui/app/app.ts";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { rackRow, root, status, typed } from "./lab.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 async function openLab(page: Page): Promise<void> {
 	await page.goto("/");

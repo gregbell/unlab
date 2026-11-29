@@ -1,11 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { KERNEL } from "../scripts/kernel.ts";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import { configuration, openLab, ready, shell, status, typed } from "./lab.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 test("every machine boots the unLAB kernel from the lab's own site, fetched once, and none the package's", async ({
 	page,

@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
 import {
 	agentPanel,
 	configuration,
@@ -16,10 +15,6 @@ import {
 	typed,
 } from "./lab.ts";
 import { call, finish, start } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 const bar = (page: Page) => page.locator("unlab-command-bar");
 

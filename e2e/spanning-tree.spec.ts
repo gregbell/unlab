@@ -1,12 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { portRow, root, shell, status, switchDetails, typed } from "./lab.ts";
+import { askOnce, listenBroadcasts, portRow, reaches, readCapture, root, status, switchDetails, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 interface ListedPort {
 	readonly port: number;
@@ -67,29 +62,10 @@ async function farEnd(page: Page, at: string): Promise<string> {
 	return `${to?.switch}:${to?.port}`;
 }
 
-const reaches = async (page: Page, machine: number, address: string) =>
-	(await shell(page, machine, `ping -c 1 -W 1 ${address}`)).exitCode === 0;
-
-/** One ARP request for an address that nobody has, from the machine: a single broadcast. */
-const askOnce = (page: Page, machine: number, address = "10.88.0.99") =>
-	root(page, machine, `arping -c 1 -w 1 -I eth0 ${address}; true`);
-
-/** Keeps what broadcasts the machine's eth0 hears, from now on. */
-async function listen(page: Page, machine: number): Promise<void> {
-	await root(page, machine, "tcpdump -lnnei eth0 ether broadcast > /tmp/heard 2> /tmp/said < /dev/null &");
-	await root(page, machine, "for i in $(seq 100); do grep -q listening /tmp/said && exit 0; sleep 0.1; done; exit 1");
-}
-
 /** How many of the broadcasts that the machine has heard ask for the address. */
 const heard = async (page: Page, machine: number, address: string) =>
 	(await root(page, machine, "cat /tmp/heard")).split("\n").filter((line) => line.includes(`who-has ${address} `))
 		.length;
-
-async function read(page: Page, filter: string): Promise<readonly Row[]> {
-	const reply = (await call(page, "capture_read", { filter, limit: 1000 })) as { rows?: Row[]; error?: string };
-	if (!reply.rows) throw new Error(`${filter}: ${reply.error}`);
-	return reply.rows;
-}
 
 /** What a line that cannot run says, in the bar and from its tool. */
 async function refused(page: Page, line: string, tool: string, input: object, sentence: string): Promise<void> {
@@ -174,12 +150,12 @@ test("spanning tree is off on a new switch, where a loop storms: turned on, it e
 	await expect(column).toContainText("alternate port · blocked");
 
 	// One broadcast now reaches each machine once, and is carried once by each switch.
-	for (const machine of [2, 3]) await listen(page, machine);
+	for (const machine of [2, 3]) await listenBroadcasts(page, machine);
 	expect(await askOnce(page, 1, "10.88.0.98")).toContain("Sent 1 probe");
 	await expect.poll(() => heard(page, 2, "10.88.0.98")).toBe(1);
 	await page.waitForTimeout(500);
 	expect([await heard(page, 2, "10.88.0.98"), await heard(page, 3, "10.88.0.98")]).toEqual([1, 1]);
-	const rows = await read(page, "arp 10.88.0.98");
+	const rows = await readCapture<Row>(page, "arp 10.88.0.98");
 	expect(rows.map((row) => [row.switch, Boolean(row.looped)]).sort()).toEqual([
 		["lan", false],
 		["switch0", false],
@@ -212,7 +188,11 @@ test("spanning tree is off on a new switch, where a loop storms: turned on, it e
 	await askOnce(page, 1, "10.88.0.97");
 	await page.waitForTimeout(500);
 	expect(await storming(page)).toEqual([]);
-	expect((await read(page, "arp 10.88.0.97")).map((row) => row.switch).sort()).toEqual(["lan", "switch0", "wan"]);
+	expect((await readCapture<Row>(page, "arp 10.88.0.97")).map((row) => row.switch).sort()).toEqual([
+		"lan",
+		"switch0",
+		"wan",
+	]);
 	expect(await reaches(page, 1, "node3")).toBe(true);
 	expect(errors).toEqual([]);
 });

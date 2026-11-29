@@ -1,14 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
-import { chromiumExecutable } from "../test/support/chromium.ts";
-import { crash, inspector, learned, root, shell, status, typed } from "./lab.ts";
+import { crash, inspector, learned, reaches, root, shell, status, typed } from "./lab.ts";
 import { call } from "./webmcp.ts";
 
 /** When set, the tests also save screenshots of cables that were moved there. */
 const shots = process.env.UI_SHOTS;
-
-test.use({
-	launchOptions: { executablePath: chromiumExecutable(), args: ["--enable-features=WebMCP"] },
-});
 
 interface Topology {
 	readonly switches: readonly {
@@ -49,9 +44,6 @@ async function wiring(page: Page): Promise<string[]> {
 	const loose = unplugged.map(({ machine, nic }) => `${machine}:${nic}`);
 	return loose.length === 0 ? listed : [...listed, `unplugged: ${loose.join(", ")}`];
 }
-
-const reaches = async (page: Page, machine: number | string, address: string) =>
-	(await shell(page, machine, `ping -c 1 -W 1 ${address}`)).exitCode === 0;
 
 /** What its machine would lose if it stopped. */
 const life = (page: Page, machine: number) =>

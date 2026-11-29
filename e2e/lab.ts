@@ -203,3 +203,24 @@ export const listen = (page: Page): Promise<void> =>
 /** What the page has told a screen reader since `listen`, one announcement a line. */
 export const heard = (page: Page): Promise<string> =>
 	page.evaluate(() => (window as unknown as { said: string[] }).said.join("\n"));
+
+/** Whether one ping from the machine is answered, with ping's own options before the address. */
+export const reaches = async (page: Page, machine: number | string, address: string, options = "") =>
+	(await shell(page, machine, `ping -c 1 -W 1 ${options ? `${options} ` : ""}${address}`)).exitCode === 0;
+
+/** One ARP request for an address that nobody has, from the machine: a single broadcast. Returns what arping said. */
+export const askOnce = (page: Page, machine: number, address = "10.88.0.99") =>
+	root(page, machine, `arping -c 1 -w 1 -I eth0 ${address}; true`);
+
+/** Keeps what broadcasts the machine's eth0 hears in /tmp/heard, from now on. */
+export async function listenBroadcasts(page: Page, machine: number): Promise<void> {
+	await root(page, machine, "tcpdump -lnnei eth0 ether broadcast > /tmp/heard 2> /tmp/said < /dev/null &");
+	await root(page, machine, "for i in $(seq 100); do grep -q listening /tmp/said && exit 0; sleep 0.1; done; exit 1");
+}
+
+/** The capture's rows that a filter keeps, from capture_read, typed as the fields that a spec reads of them. */
+export async function readCapture<Row>(page: Page, filter: string): Promise<readonly Row[]> {
+	const reply = (await call(page, "capture_read", { filter, limit: 1000 })) as { rows?: Row[]; error?: string };
+	if (!reply.rows) throw new Error(`${filter}: ${reply.error}`);
+	return reply.rows;
+}
