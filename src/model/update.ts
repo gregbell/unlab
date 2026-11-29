@@ -1,30 +1,24 @@
 import { cable, linkCables, storm, uncable } from "./cables.ts";
+import {
+	checkpointProgress,
+	checkpointSaved,
+	checkpointUnsaved,
+	forget,
+	restore,
+	restored,
+	saveCheckpoint,
+} from "./checkpoints.ts";
 import { setConditions, settleConditions } from "./conditions.ts";
 import { parseSessionId } from "./identity.ts";
 import {
 	bootStopped,
-	checkpointProgress,
-	checkpointSaved,
-	checkpointUnsaved,
 	expireBoots,
 	fail,
-	forget,
 	halted,
-	link,
-	machineList,
 	nicLost,
-	openShell,
-	plug,
 	power,
 	ready,
 	remove,
-	restore,
-	restored,
-	saveCheckpoint,
-	selectTab,
-	sessionEnded,
-	sessionOpened,
-	sessionShell,
 	spawn,
 	stage,
 	stopped,
@@ -41,9 +35,11 @@ import {
 	toggleMaximise,
 	visiblePanes,
 } from "./panes.ts";
+import { openShell, selectTab, sessionEnded, sessionOpened, sessionShell } from "./sessions.ts";
 import { later, patch, step } from "./step.ts";
 import { setCost, setPriority, setStp, settleStp, tree } from "./stp.ts";
 import { addSwitch, removeSwitch } from "./switches.ts";
+import { machineList } from "./topology.ts";
 import {
 	type AgentCall,
 	type AgentState,
@@ -65,6 +61,7 @@ import {
 	type WebMcp,
 } from "./types.ts";
 import { settleVlans, setVlan } from "./vlans.ts";
+import { link, plug } from "./wiring.ts";
 
 /**
  * Every tool runs at once except spawn, which takes the browser's memory and
@@ -285,18 +282,26 @@ function reduce(state: LabState, event: LabEvent): Step {
 /**
  * What must hold after every change, kept in one place. Each machine has a
  * pane and no pane outlives its machine. The keyboard is on a visible pane
- * whenever there is one. A port that nothing is in is in VLAN 1,
- * and the switches treat each cable's frames as the lab has its conditions.
- * A switch takes part in the spanning tree only while it is there and told to.
+ * whenever there is one. The switches are as `settleSwitches` keeps them.
  * The clock runs fast only while something boots.
  */
 function settle(before: LabState, reduced: Step): Step {
-	const vlans = settleVlans(before, reduced.state);
-	const stp = settleStp(before, vlans.state);
-	const state = settleKeyboard(followMachines(stp.state));
-	const effects = [...reduced.effects, ...vlans.effects, ...stp.effects, ...settleConditions(before, state)];
+	const switches = settleSwitches(before, reduced.state);
+	const state = settleKeyboard(followMachines(switches.state));
+	const effects = [...reduced.effects, ...switches.effects];
 	const hz = clockHz(state);
 	return hz === clockHz(before) ? step(state, effects) : step(state, [...effects, { type: "clock", hz }]);
+}
+
+/**
+ * A port that nothing is in is in VLAN 1 and costs 20000, and the switches treat each cable's frames as the lab has
+ * its conditions. A switch takes part in the spanning tree only while it is there and told to. The runtime is told of
+ * each setting that changed, so a saved lab that opens is told of all it has.
+ */
+export function settleSwitches(before: LabState, after: LabState): Step {
+	const vlans = settleVlans(before, after);
+	const stp = settleStp(before, vlans.state);
+	return step(stp.state, [...vlans.effects, ...stp.effects, ...settleConditions(before, stp.state)]);
 }
 
 function followMachines(state: LabState): LabState {

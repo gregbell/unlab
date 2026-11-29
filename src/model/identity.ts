@@ -126,3 +126,9 @@ export function parseSessionId(text: string): SessionAddress | null {
 export function sessionLabel(session: SessionId): string {
 	return session.slice(session.indexOf(":") + 1);
 }
+
+/** `node1`, `node1 and node2`, `node1, node2 and node3`. */
+export function andList(words: readonly (string | number)[]): string {
+	if (words.length < 2) return words.join("");
+	return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}

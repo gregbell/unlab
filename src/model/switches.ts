@@ -1,7 +1,7 @@
 import { storm, uncableAll } from "./cables.ts";
 import { parseSwitchName } from "./identity.ts";
-import { nameHolder, unplugAll } from "./machines.ts";
 import { andThen, step } from "./step.ts";
+import { nameHolder } from "./topology.ts";
 import {
 	type Cause,
 	DEFAULT_SWITCH,
@@ -14,6 +14,7 @@ import {
 	type SwitchPlan,
 	type SwitchPlanError,
 } from "./types.ts";
+import { unplugAll } from "./wiring.ts";
 
 /** The name to show a switch's ports with, or null in a lab that has only that switch. */
 export function switchLabel({ switches }: Pick<LabState, "switches">, on: SwitchName): SwitchName | null {

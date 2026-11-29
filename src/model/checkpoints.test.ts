@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { port0 } from "../../test/support/ports.ts";
-import { disksOf } from "./disks.ts";
-import { savingOf, takenPorts } from "./machines.ts";
+import { disksOf, unusedDiskSets } from "./disks.ts";
 import {
 	bootEvent,
 	checkpoint,
@@ -24,6 +23,7 @@ import {
 	spawnEvent,
 	WIDE,
 } from "./testkit.ts";
+import { savingOf, takenPorts } from "./topology.ts";
 import type { LabState, RuntimeEvent } from "./types.ts";
 import { initialState, update } from "./update.ts";
 import { restoreWorkspace, saveWorkspace } from "./workspace.ts";
@@ -277,4 +277,13 @@ test("a checkpoint's name is spelled as a machine's is, and may be a word", () =
 	for (const name of ["", "Before", "1st", "a-", "a b", "a.b", "a".repeat(64)]) {
 		expect(() => checkpointed(name)).toThrow("no checkpoint's name");
 	}
+});
+
+test("a set of disks is unused once its machine is gone, or it is neither live nor a checkpoint's, and no later one is", () => {
+	let s = run(labWith(2), checkpoint("node1", "a"), isSaved("node1", 1), checkpoint("node1", "b"), isSaved("node1", 2));
+	s = run(s, { type: "cmd/forget", machine: "node1", set: 2 }, remove("node2"), hasStopped("node2"));
+	expect(s.rail).toEqual(["node1"]);
+	const unused = unusedDiskSets(s);
+	expect([0, 1, 2, 3].map((set) => unused(1, set))).toEqual([false, false, true, false]);
+	expect([unused(2, 0), unused(2, 5), unused(3, 0)]).toEqual([true, true, false]);
 });

@@ -267,6 +267,7 @@ export interface Saving {
 
 /** The most a guest kernel can address. */
 export const MAX_MEM_MIB = 4096;
+export const MAX_CPUS = 16;
 
 export interface NicSpec {
 	readonly net: SwitchName | "none";

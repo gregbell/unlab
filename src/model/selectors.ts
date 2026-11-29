@@ -5,6 +5,9 @@
 import { ip4str, LAB_SUBNET, type NameBook, nicName, subnetStr } from "../net/index.ts";
 import { conditionWords, hasConditions } from "./conditions.ts";
 import { nicLabel } from "./identity.ts";
+import { keyboardHolder } from "./panes.ts";
+import { costOf, treePortAt } from "./stp.ts";
+import { portLabel, portName } from "./switches.ts";
 import {
 	addressOf,
 	type HeldPort,
@@ -14,10 +17,7 @@ import {
 	nameBook,
 	nicPortsOf,
 	plugsOf,
-} from "./machines.ts";
-import { keyboardHolder } from "./panes.ts";
-import { costOf, treePortAt } from "./stp.ts";
-import { portLabel, portName } from "./switches.ts";
+} from "./topology.ts";
 import {
 	AGENT_IDLE_MS,
 	DEFAULT_COST,

@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { port0 } from "../../test/support/ports.ts";
+import { labEvent, labIntents } from "./lab-arbitrary.ts";
 import { addressText } from "./selectors.ts";
 import {
 	address,
@@ -17,7 +20,7 @@ import {
 	WIDE,
 	withSwitches,
 } from "./testkit.ts";
-import { DEFAULT_SWITCH } from "./types.ts";
+import { DEFAULT_SWITCH, MAX_CPUS, MAX_MEM_MIB } from "./types.ts";
 import { initialState } from "./update.ts";
 import { restoreWorkspace, saveWorkspace } from "./workspace.ts";
 
@@ -413,4 +416,104 @@ test("a lab saved with a switch panel and a dock restores, and saves again witho
 		order: ["node1", "node2"],
 	});
 	expect(restoreWorkspace(initialState(IMAGES, WIDE), JSON.stringify(again)).state.rail).toEqual(["node1", "node2"]);
+});
+
+describe("a lab the app saved", () => {
+	const reopen = (saved: string) => saveWorkspace(restoreWorkspace(initialState(IMAGES, WIDE), saved).state);
+	/** As saved, but for the set that each restore cut short by a reload writes to, which is a new one each time. */
+	const opened = (saved: string) => {
+		const lab = JSON.parse(saved);
+		for (const node of lab.nodes) if (node.restore !== undefined) node.sets.next = undefined;
+		return lab;
+	};
+
+	test("opens again whatever was done in it, and opens the same each time after", () => {
+		fc.assert(
+			fc.property(labIntents, (intents) => {
+				let s = emptyLab();
+				for (const intent of intents) {
+					const event = labEvent(intent, s);
+					if (event) s = run(s, event);
+				}
+				const saved = saveWorkspace(s);
+				const once = reopen(saved);
+				expect(opened(reopen(once))).toEqual(opened(once));
+			}),
+			{ numRuns: 300 },
+		);
+	});
+
+	test.each(Array.from({ length: 11 }, (_, i) => i + 1))(
+		"by version %i opens, and opens the same each time after",
+		(version) => {
+			const saved = readFileSync(
+				new URL(`../../test/fixtures/saved-labs/version-${version}.json`, import.meta.url),
+				"utf8",
+			);
+			const once = reopen(saved);
+			expect(JSON.parse(once)).toMatchObject({ version: 12 });
+			expect(opened(reopen(once))).toEqual(opened(once));
+		},
+	);
+});
+
+describe("a saved lab that no spawn could have made", () => {
+	const open = (raw: string) => () => restoreWorkspace(initialState(IMAGES, WIDE), raw);
+	const two = () => {
+		let s = emptyLab();
+		s = run(s, spawnEvent(s, 1, { net: ["switch0", "switch0"], addr: ["10.1.0.1/24", "10.2.0.1/24"], gateway: false }));
+		return JSON.parse(saveWorkspace(run(s, spawnEvent(s, 1, { addr: ["10.1.0.2/24"], gateway: false }))));
+	};
+	const changed = (change: (lab: ReturnType<typeof two>) => void) => {
+		const lab = two();
+		change(lab);
+		return JSON.stringify(lab);
+	};
+
+	test("opens when it is as a spawn made it", () => {
+		expect(open(JSON.stringify(two()))().state.rail).toEqual(["node1", "node2"]);
+	});
+
+	test("is refused, and the refusal says which machine and which of its fields", () => {
+		const refusals: [string, (lab: ReturnType<typeof two>) => void][] = [
+			["nodes[1].memMiB", (lab) => (lab.nodes[1].memMiB = MAX_MEM_MIB + 1)],
+			["nodes[0].cpus", (lab) => (lab.nodes[0].cpus = MAX_CPUS + 1)],
+			["nodes[1].nics[0].address", (lab) => (lab.nodes[1].nics[0].address = "10.1.0.1/24")],
+			["nodes[0].nics[1].address", (lab) => (lab.nodes[0].nics[1].address = "10.1.0.9/16")],
+			[
+				"nodes[1].nics[0].address",
+				(lab) => {
+					lab.nodes[1].nics[0].address = "10.0.2.20/24";
+					lab.nodes[1].gateway = true;
+				},
+			],
+		];
+		for (const [at, change] of refusals) expect(open(changed(change)), at).toThrow(`could not be read (${at})`);
+	});
+});
+
+test("a saved lab that cannot be read is refused, and the refusal says where in it", () => {
+	const lab = JSON.parse(saveWorkspace(labWith(1)));
+	const refusals: [string, string][] = [
+		["not JSON", "{"],
+		["version", JSON.stringify({ ...lab, version: 13 })],
+		[
+			"nodes[0].nics[0].port.port",
+			JSON.stringify({
+				...lab,
+				nodes: [{ ...lab.nodes[0], nics: [{ ...lab.nodes[0].nics[0], port: { switch: "switch0", port: 9 } }] }],
+			}),
+		],
+		[
+			"vlans[0].trunk.native",
+			JSON.stringify({ ...lab, vlans: [{ port: port0(1), trunk: { allowed: "all", native: 0 } }] }),
+		],
+		["nodes[0].sets.checkpoints", JSON.stringify({ ...lab, nodes: [{ ...lab.nodes[0], sets: { live: 0, next: 1 } }] })],
+		["nextN", JSON.stringify({ ...lab, nextN: 1 })],
+	];
+	for (const [at, raw] of refusals) {
+		expect(() => restoreWorkspace(initialState(IMAGES, WIDE), raw), at).toThrow(
+			`The saved Unlab workspace could not be read (${at}). Its disks and settings have been kept.`,
+		);
+	}
 });

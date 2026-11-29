@@ -1,9 +1,11 @@
 // Shared by the model's tests. Every fixture is built through `update`, the way the app builds state.
 
 import { isAddressFault, parseAddress } from "../net/index.ts";
+import { planRestore } from "./checkpoints.ts";
 import { parseGiB } from "./disks.ts";
 import { isNameFault, parseCheckpointName, parseChosenName, parseSwitchName } from "./identity.ts";
-import { isPlanError, planBoot, planLink, planPlug, planRestore, planSpawn } from "./machines.ts";
+import { planBoot, planSpawn } from "./machines.ts";
+import { isPlanError } from "./topology.ts";
 import {
 	type Address,
 	type AgentCall,
@@ -28,6 +30,7 @@ import {
 	type SwitchName,
 } from "./types.ts";
 import { initialState, update } from "./update.ts";
+import { planLink, planPlug } from "./wiring.ts";
 
 export const IMAGES: readonly ImageInfo[] = [
 	{ name: "alpine", label: "alpine 3.24" },

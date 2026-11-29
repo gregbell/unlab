@@ -3,20 +3,7 @@ import { conditions } from "../../test/support/conditions.ts";
 import { port0 } from "../../test/support/ports.ts";
 import { nameOf } from "../net/index.ts";
 import { identity } from "./identity.ts";
-import {
-	ACCEPTS,
-	hostsFor,
-	isPlanError,
-	lowestFreePorts,
-	machineList,
-	memoryGiven,
-	nameBook,
-	nextHues,
-	planBoot,
-	planLink,
-	planSpawn,
-	takenPorts,
-} from "./machines.ts";
+import { memoryGiven, nextHues, planBoot, planSpawn } from "./machines.ts";
 import { addressText } from "./selectors.ts";
 import {
 	address,
@@ -46,6 +33,7 @@ import {
 	WIDE,
 	withSwitches,
 } from "./testkit.ts";
+import { ACCEPTS, hostsFor, isPlanError, lowestFreePorts, machineList, nameBook, takenPorts } from "./topology.ts";
 import {
 	BOOT_TIMEOUT_MS,
 	type BridgePriority,
@@ -61,6 +49,7 @@ import {
 	type VlanId,
 } from "./types.ts";
 import { initialState, update } from "./update.ts";
+import { planLink } from "./wiring.ts";
 import { restoreWorkspace, saveWorkspace } from "./workspace.ts";
 
 const ALPINE = spawnRequest();
