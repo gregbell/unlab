@@ -59,7 +59,10 @@ it("previews setup and confirms third-party checks before updating step progress
 	expect(actions.runCheck).toHaveBeenCalledOnce();
 	await page.getByRole("checkbox", { name: "Mark as passed: I read the output" }).click();
 	await expect.element(page.getByText("1 of 1 steps complete")).toBeVisible();
-	expect(view.querySelector("details.exercise-step")?.hasAttribute("open")).toBe(false);
+	await expect.element(page.getByRole("checkbox", { name: "Mark as passed: I read the output" })).toBeVisible();
+	const heading = view.querySelector('h2[data-heading="connect"]');
+	expect(heading?.textContent).toBe("Connect");
+	expect(heading?.closest("details")).toBeNull();
 });
 
 it("opens a relative Markdown link through the same reader", async () => {
@@ -87,4 +90,22 @@ it("lists each level-two heading in order and opens teardown without running it"
 	);
 	await expect.element(page.getByText("0 of 1 steps complete")).toBeVisible();
 	expect(actions.runBlock).not.toHaveBeenCalled();
+});
+
+it.each([900, 390])("keeps Source below the scrollable article at %i pixels wide", async (width) => {
+	const { view } = open();
+	view.style.width = `${width}px`;
+	view.style.height = "360px";
+	view.exercise = parseExercise(`# Reading\n\n## First\n\n${"A paragraph.\n\n".repeat(32)}## Last\n\nDone.`, source);
+	await view.updateComplete;
+	const article = view.querySelector("article");
+	const footer = view.querySelector("footer");
+	if (!article || !footer) throw new Error("Missing reader panes");
+	const before = footer.getBoundingClientRect();
+	expect(before.bottom).toBe(view.getBoundingClientRect().bottom);
+	await page.getByRole("button", { name: "Last", exact: true }).click();
+	expect(article.scrollTop).toBeGreaterThan(0);
+	expect(footer.getBoundingClientRect().top).toBe(before.top);
+	expect(footer.getBoundingClientRect().left).toBe(view.getBoundingClientRect().left);
+	expect(footer.querySelector("a")?.href).toBe(source);
 });

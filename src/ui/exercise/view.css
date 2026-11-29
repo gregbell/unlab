@@ -8,28 +8,25 @@
 		min-height: 0;
 		container-type: inline-size;
 		color: var(--text);
-		font: var(--fs-ui) / 1.55 var(--font);
+		font: 12px / 1.7 var(--font);
 	}
 
 	.exercise-layout {
 		display: grid;
-		grid-template-columns: 185px minmax(0, 1fr);
+		grid-template-columns: 195px minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr) auto;
+		overflow: hidden;
 		height: 100%;
 		min-height: 0;
 	}
 
-	.exercise-layout > nav,
-	.exercise-layout > article {
-		overflow: auto;
-		overscroll-behavior: contain;
-		scrollbar-width: thin;
+	.exercise-layout > nav[hidden] {
+		display: none;
 	}
 
-	.exercise-layout > nav {
-		padding: 20px 12px;
-		border-right: 1px solid var(--line);
-		background: var(--mantle);
-		overflow-wrap: anywhere;
+	.exercise-layout > nav[hidden] + article {
+		grid-column: 1 / -1;
+		grid-row: 1 / -2;
 	}
 
 	.exercise-layout nav p,
@@ -51,18 +48,11 @@
 		accent-color: var(--ok);
 	}
 
-	.exercise-layout nav h2 {
-		margin: 20px 6px 6px;
-		color: var(--text-3);
-		font-size: var(--fs-status);
-		font-weight: 500;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-	}
-
 	.exercise-layout nav button {
 		width: 100%;
-		padding: 5px 6px;
+		padding: 5px 8px;
+		font: inherit;
+		line-height: 1.6;
 		border: 0;
 		border-radius: var(--r-control);
 		background: transparent;
@@ -87,19 +77,8 @@
 		color: var(--hue-1);
 	}
 
-	.exercise-layout article {
-		padding: 24px 26px 40px;
-	}
-
-	.exercise-layout .markdown-content {
-		max-width: 76ch;
-		margin: 0 auto;
-		overflow-wrap: anywhere;
-	}
-
-	.exercise-layout .exercise-meta,
-	.exercise-layout h1 {
-		margin: 0 0 0.5em;
+	.exercise-layout :is(ol, progress) + .reader-label {
+		margin-top: 16px;
 	}
 
 	.exercise-layout .markdown-content img {
@@ -110,23 +89,16 @@
 		cursor: pointer;
 	}
 
-	.exercise-step,
 	.exercise-lifecycle {
 		margin-block: 12px;
 		border: 1px solid var(--line);
 		border-radius: var(--r-panel);
 	}
 
-	.exercise-step[data-current] {
-		border-color: var(--hue-1);
-	}
-
-	.exercise-step > summary,
 	.exercise-lifecycle > summary {
 		padding: 10px 12px;
 	}
 
-	.exercise-step > summary h2,
 	.exercise-lifecycle > summary h2 {
 		display: inline;
 		margin: 0;
@@ -198,15 +170,32 @@
 	}
 
 	.exercise-layout footer {
-		margin-top: 24px;
-		padding-block-start: 10px;
+		grid-column: 1 / -1;
+		display: flex;
+		align-items: baseline;
+		gap: 1em;
+		min-width: 0;
+		padding: 5px 12px;
 		border-top: 1px solid var(--line);
+	}
+
+	.exercise-source {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	@container (max-width: 750px) {
+		.exercise-layout {
+			grid-template-columns: 170px minmax(0, 1fr);
+		}
 	}
 
 	@container (max-width: 540px) {
 		.exercise-layout {
 			grid-template-columns: minmax(0, 1fr);
-			grid-template-rows: auto minmax(0, 1fr);
+			grid-template-rows: auto minmax(0, 1fr) auto;
 		}
 
 		.exercise-layout > nav {

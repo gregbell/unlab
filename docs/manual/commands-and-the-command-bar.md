@@ -144,7 +144,9 @@ exercise <url>
 Give the URL of a Markdown file. For a file on GitHub, you can use the page URL
 or the raw URL. The browser fetches the file without credentials. The
 **Exercise** window opens when the file loads. Its headings form the steps.
-Follow a link to another Markdown file to read it in the same window.
+Select a step in the sidebar to jump to its heading. The **Source** link at the
+bottom stays visible as you scroll. Follow a link to another Markdown file to
+read it in the same window.
 
 MCP tool: `exercise_open`
 

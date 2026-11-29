@@ -3,6 +3,7 @@ import { keyed } from "lit/directives/keyed.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { UnlabElement } from "../base/index.ts";
 import "../markdown/markdown.css";
+import "../markdown/reader.css";
 import "./view.css";
 import {
 	type ExerciseBlock,
@@ -49,7 +50,8 @@ export class UnlabExercise extends UnlabElement {
 	#busy?: Activity;
 	#session = new AbortController();
 	#navigationError = "";
-	#currentStep?: ExerciseStep;
+	#reading = "";
+	#position = -1;
 
 	protected override willUpdate(changed: PropertyValues<this>) {
 		if (!changed.has("exercise")) return;
@@ -60,15 +62,11 @@ export class UnlabExercise extends UnlabElement {
 		this.#pending = undefined;
 		this.#busy = undefined;
 		this.#navigationError = "";
+		this.#reading = "";
+		this.#position = -1;
 	}
 
 	protected override updated(changed: PropertyValues<this>) {
-		const current = this.exercise?.steps.find((step) => checksOf(step).length && !this.#complete(step));
-		if (current !== this.#currentStep) {
-			const section = this.querySelector<HTMLDetailsElement>(".exercise-step[data-current]");
-			if (section) section.open = true;
-			this.#currentStep = current;
-		}
 		if (changed.has("exercise") && this.exercise) this.#goTo(new URL(this.exercise.source).hash);
 	}
 
@@ -103,7 +101,33 @@ export class UnlabExercise extends UnlabElement {
 		}
 		target.tabIndex = -1;
 		target.focus({ preventScroll: true });
-		target.scrollIntoView({ block: "nearest" });
+		const article = target.closest("article");
+		if (!article) return;
+		article.scrollTop += target.getBoundingClientRect().top - article.getBoundingClientRect().top - 24;
+		this.#position = article.scrollTop;
+		this.#setReading(target.closest<HTMLElement>(".exercise-step")?.dataset.step ?? id);
+	}
+
+	#setReading(heading: string) {
+		if (heading === this.#reading) return;
+		this.#reading = heading;
+		this.requestUpdate();
+	}
+
+	#scroll(event: Event) {
+		const article = event.currentTarget;
+		if (!(article instanceof HTMLElement) || article.scrollTop === this.#position) return;
+		this.#position = article.scrollTop;
+		const atEnd = article.scrollTop + article.clientHeight >= article.scrollHeight - 1;
+		const top = article.getBoundingClientRect().top + 40;
+		let heading = "";
+		for (const node of article.querySelectorAll<HTMLElement>(
+			".exercise-step > h2, .exercise-lifecycle > summary[data-heading]",
+		)) {
+			if (!atEnd && node.getBoundingClientRect().top > top) break;
+			heading = node.dataset.heading ?? "";
+		}
+		this.#setReading(heading);
 	}
 
 	async #follow(event: MouseEvent) {
@@ -248,38 +272,35 @@ export class UnlabExercise extends UnlabElement {
 		return keyed(
 			doc,
 			html`<div class="exercise-layout" @click=${this.#follow}>
-			<nav aria-label="Exercise navigation">
-				<strong>${doc.title}</strong>
+			<nav ?hidden=${!sections.length && !doc.manualLinks.length} class="reader-chapters" aria-label="Exercise navigation">
 				${counted.length ? html`<p role="status">${passed} of ${counted.length} steps complete</p><progress max=${counted.length} value=${passed} aria-label="Steps complete"></progress>` : nothing}
 				${
 					sections.length
-						? html`<h2>Steps</h2><ol role="list">${sections.map(
+						? html`<h2 class="reader-label">Steps</h2><ol role="list">${sections.map(
 								(
 									step,
-								) => html`<li><button aria-current=${current === step ? "step" : nothing} @click=${() => this.#goTo(`#${encodeURIComponent(step.id)}`)}>
-					<span aria-hidden="true" class="exercise-nav-icon">${step === doc.teardown ? "↶" : this.#complete(step) ? "✓" : step === current ? "◌" : "○"}</span> ${step.title}</button></li>`,
+								) => html`<li><button aria-current=${this.#reading === step.id ? "location" : nothing} @click=${() => this.#goTo(`#${encodeURIComponent(step.id)}`)}>
+					${step === doc.teardown || checksOf(step).length ? html`<span class="exercise-nav-icon" aria-hidden="true">${step === doc.teardown ? "↶" : this.#complete(step) ? "✓" : step === current ? "◌" : "○"}</span>` : nothing} ${step.title}</button></li>`,
 							)}</ol>`
 						: nothing
 				}
-				${doc.manualLinks.length ? html`<h2>From the Manual</h2><ul role="list">${doc.manualLinks.map((link) => html`<li><button @click=${() => this.actions.openManual(link.chapter, link.anchor)}>${link.text}</button></li>`)}</ul>` : nothing}
+				${doc.manualLinks.length ? html`<h2 class="reader-label">From the Manual</h2><ul role="list">${doc.manualLinks.map((link) => html`<li><button @click=${() => this.actions.openManual(link.chapter, link.anchor)}>${link.text}</button></li>`)}</ul>` : nothing}
 			</nav>
-			<article aria-label=${doc.title}><div class="markdown-content">
-				<p class="exercise-meta">${["Exercise", doc.level, doc.minutes === undefined ? undefined : `${doc.minutes} min`].filter(Boolean).join(" · ")}</p>
+			<article class="reader-article" @scroll=${this.#scroll} aria-label=${doc.title}><div class="markdown-content">
+				${doc.level || doc.minutes !== undefined ? html`<p class="exercise-meta">${[doc.level, doc.minutes === undefined ? undefined : `${doc.minutes} min`].filter(Boolean).join(" · ")}</p>` : nothing}
 				<h1>${doc.title}</h1>
 				${doc.intro.map((block) => this.#block(block))}
 				${doc.setup === undefined ? nothing : this.#lifecycle("setup", doc.setup, "Setup")}
 				${doc.steps.map(
 					(
 						step,
-					) => html`<details class="exercise-step" ?data-current=${step === current} ?open=${!this.#complete(step)}>
-					<summary data-heading=${step.id}><h2>${step.title}</h2>${this.#complete(step) ? html`<span class="exercise-state">Complete</span>` : nothing}</summary>
-					<div class="exercise-section">${step.blocks.map((block) => this.#block(block))}</div>
-				</details>`,
+					) => html`<section class="exercise-step" data-step=${step.id}><h2 data-heading=${step.id}>${step.title}</h2>
+					${step.blocks.map((block) => this.#block(block))}</section>`,
 				)}
 				${doc.teardown ? this.#lifecycle("teardown", doc.teardown.code, doc.teardown.title, doc.teardown.blocks, doc.teardown.id) : nothing}
-				<footer>Source <a class="exercise-source" href=${doc.source} target="_blank" rel="noopener noreferrer">${doc.source}</a></footer>
 				${this.#navigationError ? html`<p role="alert">${this.#navigationError}</p>` : nothing}
 			</div></article>
+			<footer>Source <a class="exercise-source" title=${doc.source} href=${doc.source} target="_blank" rel="noopener noreferrer">${doc.source}</a></footer>
 		</div>`,
 		);
 	}
