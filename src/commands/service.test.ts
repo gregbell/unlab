@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../test/support/store-lab.ts";
 import { createCommandService, isLineError } from "./index.ts";
-import { storeLab } from "./testing/store.ts";
 
 function service() {
 	const lab = storeLab();

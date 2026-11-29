@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import { completeLine, type JsonSchema, type ToolFace } from "../index.ts";
-import { storeLab } from "../testing/store.ts";
 
 const lab = storeLab();
 const commands = lab.registry.commands;

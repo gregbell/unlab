@@ -1,9 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import type { FileOutcome, FilePort, GuestFile } from "../define.ts";
 import { completeLine, isLineError, type ParsedLine } from "../index.ts";
 import { NO_EXEC } from "../testing/lab.ts";
-import { storeLab } from "../testing/store.ts";
 import { MAX_TEXT_BYTES } from "./write.ts";
 
 const WRITTEN: FileOutcome = { kind: "written", path: "/etc/motd", owner: "root:root", mode: "644" };

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { NAMES, ping } from "../../../test/support/frames.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import type { PortNo } from "../../model/index.ts";
 import { type CapturedFrame, PCAP_TYPE } from "../../net/index.ts";
-import { storeLab } from "../testing/store.ts";
 import { MAX_PCAP_BYTES, narrowerThan, type PcapData } from "./pcap.ts";
 
 const carried = (on: string, bytes: Uint8Array, t: number, from = 1 as PortNo, to = 2 as PortNo): CapturedFrame => ({

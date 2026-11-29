@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { storeLab } from "../testing/store.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
 
 describe("focus", () => {
 	it("moves the keyboard to a machine or a session, and can promote or maximise its pane", async () => {

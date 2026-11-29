@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import type { MachineName } from "../../model/index.ts";
 import { grantApproval } from "../approval.ts";
 import { completeLine, type Topology } from "../index.ts";
-import { storeLab } from "../testing/store.ts";
 import { isLineError } from "../types.ts";
 
 type Lab = ReturnType<typeof storeLab>;

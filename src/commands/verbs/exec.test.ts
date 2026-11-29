@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { manualExec, storeLab } from "../../../test/support/store-lab.ts";
 import { completeLine, type Result } from "../index.ts";
-import { manualExec, storeLab } from "../testing/store.ts";
 
 const PING = "ping -c 1 -W 1 10.88.0.13";
 const LOSS = "1 packets transmitted, 0 packets received, 100% packet loss";

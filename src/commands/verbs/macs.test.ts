@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import type { PortNo } from "../../model/index.ts";
-import { storeLab } from "../testing/store.ts";
 
 describe("macs", () => {
 	it("reports every switch when none is named, and says when one has learned nothing", async () => {

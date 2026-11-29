@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { storeLab } from "../../../test/support/store-lab.ts";
 import { createRegistry } from "../index.ts";
 import { fakeDeps, labWith } from "../testing/lab.ts";
-import { storeLab } from "../testing/store.ts";
 import { ls } from "./ls.ts";
 
 describe("ls", () => {
