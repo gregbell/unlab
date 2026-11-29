@@ -64,7 +64,7 @@ function validItem(v: unknown): v is Item {
 		(v.kind === "console" && typeof v.session === "string" && !!parseSessionId(v.session))
 	);
 }
-export function loadLayout(key: string, defaults: () => Layout): Layout {
+export function loadLayout(key: string, defaults: () => Layout): { source: "saved" | "default"; layout: Layout } {
 	try {
 		const v: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
 		if (
@@ -74,9 +74,9 @@ export function loadLayout(key: string, defaults: () => Layout): Layout {
 			v.items.filter((i) => i.kind === "rack").length === 1 &&
 			new Set(v.items.map((i) => i.id)).size === v.items.length
 		)
-			return { items: v.items };
+			return { source: "saved", layout: { items: v.items } };
 	} catch {}
-	return defaults();
+	return { source: "default", layout: defaults() };
 }
 export function alignWithLab(layout: Layout, lab: LabState) {
 	layout.items = layout.items.filter((i) =>

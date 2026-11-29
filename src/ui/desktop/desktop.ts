@@ -107,7 +107,7 @@ class Desktop extends UnlabElement {
 		const name = selectFocused(this.#lab) ?? this.#lab.rail[0];
 		if (name) {
 			this.#picked = { kind: "machine", name };
-			if (!this.#windows.saved) this.#openConsoles(name);
+			if (!this.#windows.hasOwnLayout) this.#openConsoles(name);
 		}
 		let previous = this.#lab;
 		let log = previous.log;

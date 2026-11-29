@@ -19,6 +19,7 @@ import {
 	firstDesktop,
 	type Item,
 	item,
+	type Layout,
 	loadLayout,
 	type Point,
 	resized,
@@ -122,7 +123,8 @@ export class WindowManager implements ReactiveController {
 	readonly #host: WindowsHost;
 	/** Gives the lab's keyboard to the session, as a press in its terminal does. */
 	readonly #focus: (session: SessionId) => void;
-	readonly #layout = loadLayout(LAYOUT, firstDesktop);
+	readonly #layout: Layout;
+	#hasOwnLayout: boolean;
 	readonly #restoring = new WeakSet<Win>();
 	#utilities: Utility[] = [];
 	#unsaved = false;
@@ -139,6 +141,9 @@ export class WindowManager implements ReactiveController {
 	#snap: "left" | "right" | "full" | null = null;
 
 	constructor(host: WindowsHost, focus: (session: SessionId) => void) {
+		const loaded = loadLayout(LAYOUT, firstDesktop);
+		this.#layout = loaded.layout;
+		this.#hasOwnLayout = loaded.source === "saved";
 		this.#host = host;
 		this.#focus = focus;
 		this.#observer = new ResizeObserver(() => host.requestUpdate());
@@ -235,14 +240,9 @@ export class WindowManager implements ReactiveController {
 		return { w: el?.clientWidth ?? innerWidth, h: el?.clientHeight ?? innerHeight - 110 };
 	}
 
-	/** Whether the lab has a desktop of its own saved. */
-	get saved(): boolean {
-		try {
-			return localStorage.getItem(LAYOUT) !== null;
-		} catch (error) {
-			if (!storageUnavailable(error)) throw error;
-			return false;
-		}
+	/** Whether this desktop has adopted a layout, even if its latest save failed. */
+	get hasOwnLayout(): boolean {
+		return this.#hasOwnLayout;
 	}
 
 	/** Some window is flying to or from the dock. */
@@ -289,6 +289,7 @@ export class WindowManager implements ReactiveController {
 
 	save(): void {
 		const snapshot = JSON.stringify(this.#layout);
+		this.#hasOwnLayout = true;
 		let unsaved = false;
 		try {
 			localStorage.setItem(LAYOUT, snapshot);

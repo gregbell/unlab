@@ -538,6 +538,11 @@ describe("the desktop's windows", () => {
 		} finally {
 			setItem.mockRestore();
 		}
+		await userEvent.click(page.getByRole("button", { name: "Retry save" }));
+		unmountAll();
+		await desktop();
+		expect(shown("node1 · terminal")).toBe(false);
+		expect(shown("node2 · terminal")).toBe(true);
 	});
 
 	it("says how many machines there are and what they are given in the status bar", async () => {
