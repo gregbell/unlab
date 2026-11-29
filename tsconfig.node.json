@@ -1,0 +1,11 @@
+{
+	// Code that runs in Node.js and never in a page: no DOM to lean on.
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["esnext"],
+		"types": ["node"]
+	},
+	"include": ["cli", "scripts", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"],
+	// It reads a kernel with WebAssembly, whose types only the DOM's libraries have.
+	"exclude": ["cli/dist", "scripts/kernel-report.ts", "scripts/kernel-report.test.ts"]
+}

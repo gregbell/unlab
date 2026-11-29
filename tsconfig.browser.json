@@ -1,0 +1,15 @@
+{
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["esnext", "dom", "dom.iterable"],
+		"types": ["vite/client"]
+	},
+	"include": ["src"],
+	"exclude": [
+		"src/runtime/vm-worker.ts",
+		"src/runtime/disk-worker.ts",
+		"src/runtime/alarm-worker.ts",
+		"src/link/clock-worker.ts",
+		"src/**/*.test.ts"
+	]
+}

@@ -21,9 +21,9 @@ import {
 	saveWorkspace,
 } from "../../src/model/index.ts";
 import type { NicNo } from "../../src/net/index.ts";
-import { nodeClock } from "../../src/runtime/clock.ts";
 import { createEngine } from "../../src/runtime/engine.ts";
 import { Fabric, type TapEvent } from "../../src/runtime/fabric.ts";
+import { nodeClock } from "../support/clock.ts";
 import { seededStreams } from "../support/conditions.ts";
 import { fakeScreens } from "../support/screens.ts";
 import { imageBytes, nodeVms } from "./node-vms.ts";
