@@ -18,6 +18,7 @@ import { keysOf } from "./record.ts";
 import { parseCost, parsePriority } from "./stp.ts";
 import { addressed, machineList, plugsOf, samePort } from "./topology.ts";
 import {
+	type AgentState,
 	type Checkpoint,
 	type ConditionPart,
 	type Conditions,
@@ -50,7 +51,23 @@ import {
 import { settleSwitches } from "./update.ts";
 import { parseVlanId, vlanList } from "./vlans.ts";
 
-export function saveWorkspace(state: LabState): string {
+/** The slices that the saved workspace is made from. Typed so that saveWorkspace can read nothing else. */
+const SAVED = [
+	"nextN",
+	"machines",
+	"rail",
+	"switches",
+	"switchCables",
+	"portVlans",
+	"stp",
+	"priorities",
+	"portCosts",
+	"panes",
+	"keyboard",
+] as const;
+type Saved = Pick<LabState, (typeof SAVED)[number]> & { readonly agent: Pick<AgentState, "policies" | "paused"> };
+
+export function saveWorkspace(state: Saved): string {
 	const nodes = machineList(state)
 		.filter((m) => m.life.phase !== "removing")
 		.map((m) => {
@@ -103,6 +120,22 @@ export function saveWorkspace(state: LabState): string {
 		policies: state.agent.policies,
 		paused: state.agent.paused,
 	});
+}
+
+/** saveWorkspace, made again only once a slice that it saves has changed, so a tick of the clock costs nothing. */
+export function workspaceSaver(): (state: LabState) => string {
+	let last: { readonly state: Saved; readonly text: string } | null = null;
+	return (state) => {
+		const before = last?.state;
+		const same =
+			before !== undefined &&
+			SAVED.every((key) => before[key] === state[key]) &&
+			before.agent.policies === state.agent.policies &&
+			before.agent.paused === state.agent.paused;
+		if (last && same) return last.text;
+		last = { state, text: saveWorkspace(state) };
+		return last.text;
+	};
 }
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

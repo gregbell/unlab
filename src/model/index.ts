@@ -104,4 +104,4 @@ export * from "./types.ts";
 export { clockHz, DEFAULT_POLICIES, initialState, update } from "./update.ts";
 export { carries, parseVlanId, sameVlan, vlanList, vlanOf, vlanText } from "./vlans.ts";
 export { planLink, planPlug } from "./wiring.ts";
-export { restoreWorkspace, saveWorkspace } from "./workspace.ts";
+export { restoreWorkspace, saveWorkspace, workspaceSaver } from "./workspace.ts";

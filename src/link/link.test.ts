@@ -224,6 +224,25 @@ test("machines are told as they come and change", async () => {
 	expect(socket.said).toHaveLength(before);
 });
 
+test("a tick of the lab's clock serializes neither the machines nor the tools again", async () => {
+	const { link, lab, linked } = rig();
+	link.set(true);
+	const socket = await linked(["tools"]);
+	await lab.lab(1);
+	const before = socket.said.length;
+	const stringify = vi.spyOn(JSON, "stringify");
+	try {
+		for (let i = 1; i <= 3; i++) lab.store.dispatchRuntime({ type: "tick", now: lab.store.state.now + 1000 });
+		expect(stringify).not.toHaveBeenCalled();
+		await lab.run("poweroff node1");
+		expect(stringify).toHaveBeenCalled();
+	} finally {
+		stringify.mockRestore();
+	}
+	expect(socket.said.length).toBeGreaterThan(before);
+	expect(socket.last("machines")?.machines[0]?.state).not.toBe("ready");
+});
+
 describe("a line from the CLI", () => {
 	let r: ReturnType<typeof rig>;
 	let socket: FakeSocket;
