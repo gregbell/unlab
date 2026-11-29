@@ -5,7 +5,14 @@ import "../styles/index.css";
 import { ContextProvider } from "@lit/context";
 import { ReactiveElement } from "lit";
 import type { CaptureView } from "../../capture/index.ts";
-import { completeLine, createRegistry, parseLine, type Registry, VERBS } from "../../commands/index.ts";
+import {
+	completeLine,
+	createCommandService,
+	createRegistry,
+	parseLine,
+	type Registry,
+	VERBS,
+} from "../../commands/index.ts";
 import {
 	type AgentCall,
 	type AgentEvent,
@@ -233,6 +240,8 @@ export interface MountOptions<E extends HTMLElement> {
 	/** What `services.agent.tryCall` is. Defaults to null, as where a page cannot call tools. */
 	readonly tryCall?: AgentService["tryCall"];
 	readonly shareStart?: Parameters<typeof createShareService>[1];
+	/** Lines run through `services.commands.run` reach the store as the app's do, as well as going into `runs`. */
+	readonly liveCommands?: boolean;
 	/** Runs before the element connects: <unlab-app> takes its services here. */
 	readonly prepare?: (element: E, services: AppServices) => void;
 }
@@ -278,7 +287,7 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 	const registry = createRegistry(
 		{
 			state: () => store.state,
-			dispatch: () => {},
+			dispatch: options.liveCommands ? (event) => store.dispatchCommand(event) : () => {},
 			until: (predicate, signal) => store.until(predicate, signal),
 			now: () => store.state.now,
 			carried: (port) => carried.get(portName(port)),
@@ -290,6 +299,7 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 		},
 		VERBS,
 	);
+	const live = createCommandService({ registry, store, openBar: (line) => confirms.push(line) });
 	const services: AppServices = {
 		store,
 		commands: {
@@ -298,6 +308,7 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 			complete: (line, caret) => completeLine(registry, line, caret, store.state),
 			run: async (line, source) => {
 				runs.push({ line, source });
+				if (options.liveCommands) return live.run(line, source);
 				return { kind: "visible", text: "", data: null };
 			},
 			confirmInBar: (line) => {
