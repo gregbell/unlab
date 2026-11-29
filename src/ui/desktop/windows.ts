@@ -330,7 +330,7 @@ export class WindowManager implements ReactiveController {
 
 	maximise(w: Win): void {
 		const was = w.state;
-		this.raise(w);
+		this.raise(w, this.typing === w.id);
 		w.state = was === "max" ? "open" : "max";
 		this.changed();
 	}
