@@ -1,5 +1,6 @@
-// Ethernet / ARP / IPv4 helpers. Pure byte poking, no dependencies, so the
-// same code runs on the main thread, in a Web Worker and in Node.
+// Ethernet, ARP and IPv4 helpers, and the ICMP, UDP and TCP headers after
+// IPv4's. Pure byte poking, no dependencies, so the same code runs on the main
+// thread, in a Web Worker and in Node.
 
 export const ETH_HDR = 14;
 /** The longest frame Ethernet carries, without its checksum: 1,500 bytes after the header. A tag adds `TAG_BYTES`. */
@@ -148,13 +149,14 @@ export function arpAddrs(f: Uint8Array): { op: number; spa: number; tpa: number 
 }
 
 /** IPv4 source/destination/protocol, or null if this is not an IPv4 frame. */
-export function ipAddrs(f: Uint8Array): { proto: number; src: number; dst: number; ihl: number } | null {
+export function ipAddrs(f: Uint8Array): { proto: number; src: number; dst: number; ihl: number; ttl: number } | null {
 	if (!isIpv4(f)) return null;
 	return {
 		proto: f[ETH_HDR + 9],
 		src: u32(f, IPV4_SRC),
 		dst: u32(f, IPV4_DST),
 		ihl: ipHeaderLength(f),
+		ttl: f[ETH_HDR + 8],
 	};
 }
 
@@ -164,6 +166,52 @@ export function l4Ports(f: Uint8Array, ip: { proto: number; ihl: number }): { sp
 	const o = ETH_HDR + ip.ihl;
 	if (f.length < o + 4) return null;
 	return { sport: u16(f, o), dport: u16(f, o + 2) };
+}
+
+export type Transport =
+	| {
+			readonly proto: typeof IP_ICMP;
+			readonly type: number;
+			readonly code: number;
+			readonly id: number;
+			readonly seq: number;
+	  }
+	| { readonly proto: typeof IP_UDP; readonly sport: number; readonly dport: number; readonly length: number }
+	| {
+			readonly proto: typeof IP_TCP;
+			readonly sport: number;
+			readonly dport: number;
+			readonly flags: number;
+			readonly seq: number;
+	  };
+
+/** The ICMP, UDP or TCP header after the IPv4 one, or null for another protocol or a header cut short. */
+export function transport(f: Uint8Array, ip: { proto: number; ihl: number }): Transport | null {
+	const o = ETH_HDR + ip.ihl;
+	if (ip.proto === IP_ICMP && f.length >= o + 8) {
+		return { proto: IP_ICMP, type: f[o], code: f[o + 1], id: u16(f, o + 4), seq: u16(f, o + 6) };
+	}
+	if (ip.proto === IP_UDP && f.length >= o + 8) {
+		return { proto: IP_UDP, sport: u16(f, o), dport: u16(f, o + 2), length: u16(f, o + 4) };
+	}
+	if (ip.proto === IP_TCP && f.length >= o + 14) {
+		return { proto: IP_TCP, sport: u16(f, o), dport: u16(f, o + 2), flags: f[o + 13], seq: u32(f, o + 4) };
+	}
+	return null;
+}
+
+export type AddressSpan =
+	| { readonly kind: "mac"; readonly start: number; readonly end: number }
+	| { readonly kind: "ip"; readonly start: number; readonly end: number; readonly ip: number };
+
+/** The bytes of each MAC and IPv4 address in the frame: Ethernet's two MACs, then ARP's MACs and addresses or IPv4's addresses. */
+export function addressSpans(f: Uint8Array): AddressSpan[] {
+	const mac = (start: number): AddressSpan => ({ kind: "mac", start, end: start + 6 });
+	const ip = (start: number): AddressSpan => ({ kind: "ip", start, end: start + 4, ip: u32(f, start) });
+	const spans = [ETH_DST, ETH_SRC].filter((at) => f.length >= at + 6).map(mac);
+	if (isArp(f)) spans.push(mac(ARP_SENDER_MAC), ip(ARP_SENDER_IP), mac(ARP_TARGET_MAC), ip(ARP_TARGET_IP));
+	else if (isIpv4(f)) spans.push(ip(IPV4_SRC), ip(IPV4_DST));
+	return spans;
 }
 
 /** To a DHCP server, whichever one is listening. */
