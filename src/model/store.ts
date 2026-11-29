@@ -12,8 +12,8 @@ import { update } from "./update.ts";
 
 export interface ReadStore {
 	readonly state: LabState;
-	/** `listener` runs after each event that changed the state. Returns the unsubscribe. */
-	subscribe(listener: () => void): () => void;
+	/** Observes state changes. `commit` bypasses frame batching for transitions that must not be skipped. */
+	subscribe(listener: () => void, delivery?: "scheduled" | "commit"): () => void;
 	/**
 	 * Resolves with the first state for which `predicate` holds, now or after a
 	 * later commit. Rejects with the signal's reason on abort. This is how a
@@ -51,12 +51,16 @@ export function createStore(initial: LabState, runEffect: (effect: Effect) => vo
 	let draining = false;
 	let flushScheduled = false;
 	const queue: LabEvent[] = [];
-	const listeners = new Set<{ readonly listener: () => void }>();
+	const listeners = {
+		scheduled: new Set<{ readonly listener: () => void }>(),
+		commit: new Set<{ readonly listener: () => void }>(),
+	};
 	const waiters = new Set<() => void>();
 
-	function tell(errors: unknown[]): void {
-		for (const entry of [...listeners]) {
-			if (!listeners.has(entry)) continue;
+	function tell(errors: unknown[], delivery: "scheduled" | "commit"): void {
+		const subscriptions = listeners[delivery];
+		for (const entry of [...subscriptions]) {
+			if (!subscriptions.has(entry)) continue;
 			try {
 				entry.listener();
 			} catch (error) {
@@ -68,13 +72,13 @@ export function createStore(initial: LabState, runEffect: (effect: Effect) => vo
 	function flush(): void {
 		flushScheduled = false;
 		const errors: unknown[] = [];
-		tell(errors);
+		tell(errors, "scheduled");
 		raise(errors);
 	}
 
 	function notify(errors: unknown[]): void {
 		if (!schedule) {
-			tell(errors);
+			tell(errors, "scheduled");
 			return;
 		}
 		if (flushScheduled) return;
@@ -91,6 +95,7 @@ export function createStore(initial: LabState, runEffect: (effect: Effect) => vo
 		const step = update(state, event);
 		if (step.state !== state) {
 			state = step.state;
+			tell(errors, "commit");
 			notify(errors);
 			for (const check of [...waiters]) check();
 		}
@@ -120,11 +125,11 @@ export function createStore(initial: LabState, runEffect: (effect: Effect) => vo
 		get state() {
 			return state;
 		},
-		subscribe(listener) {
+		subscribe(listener, delivery = "scheduled") {
 			const entry = { listener };
-			listeners.add(entry);
+			listeners[delivery].add(entry);
 			return () => {
-				listeners.delete(entry);
+				listeners[delivery].delete(entry);
 			};
 		},
 		until(predicate, signal) {

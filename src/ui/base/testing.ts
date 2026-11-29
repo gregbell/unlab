@@ -147,6 +147,7 @@ export interface MountOptions<E extends HTMLElement> {
 	readonly shareStart?: Parameters<typeof createShareService>[1];
 	/** Lines run through `services.commands.run` reach the store as the app's do, as well as going into `runs`. */
 	readonly liveCommands?: boolean;
+	readonly schedule?: (flush: () => void) => void;
 	/** Runs before the element connects: <unlab-app> takes its services here. */
 	readonly prepare?: (element: E, services: AppServices) => void;
 }
@@ -174,7 +175,7 @@ export async function mount<K extends keyof HTMLElementTagNameMap>(
 	tag: K,
 	options: MountOptions<HTMLElementTagNameMap[K]> = {},
 ): Promise<Mounted<HTMLElementTagNameMap[K]>> {
-	const store = createStore(options.state ?? lab(), (effect) => options.onEffect?.(effect));
+	const store = createStore(options.state ?? lab(), (effect) => options.onEffect?.(effect), options.schedule);
 	const runs: Mounted<HTMLElement>["runs"] = [];
 	const confirms: string[] = [];
 	const answers: Mounted<HTMLElement>["answers"] = [];

@@ -508,7 +508,9 @@ export type CliLink =
 	| { readonly kind: "linked" };
 
 /** The window a command asks the desktop to bring to the front once it has run: the focused machine's terminal, maximized or not, or the packet inspector. */
-export type WindowAsk = { readonly kind: "terminal"; readonly max: boolean } | { readonly kind: "inspector" };
+export type WindowAsk =
+	| { readonly kind: "terminal"; readonly session: SessionId; readonly max: boolean }
+	| { readonly kind: "inspector" };
 
 export interface LogEntry {
 	readonly id: number;
