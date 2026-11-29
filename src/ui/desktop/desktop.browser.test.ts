@@ -83,9 +83,9 @@ const arrowDownPrevented = () => {
 	(document.activeElement ?? window).dispatchEvent(event);
 	return event.defaultPrevented;
 };
-const pointer = (type: string, target: EventTarget, x: number, y: number) =>
+const pointer = (type: string, target: EventTarget, x: number, y: number, pointerId = 1) =>
 	target.dispatchEvent(
-		new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerType: "mouse" }),
+		new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerId, pointerType: "mouse" }),
 	);
 
 /** Presses the title's left end and drags it by (dx, dy), or to (x, y) on the screen. */
@@ -245,6 +245,75 @@ describe("the desktop's windows", () => {
 		pointer("pointerup", window, r.left + 52, r.top + 32);
 		await settle();
 		expect(boxOf("Rack manager")).toEqual({ ...before, w: before.w + 50, h: before.h + 30 });
+	});
+
+	it("keeps a title drag with its initiating pointer through foreign events", async () => {
+		const { settle } = await desktop();
+		const before = boxOf("Rack manager");
+		const title = titleOf("Rack manager");
+		const r = title.getBoundingClientRect();
+		const x = r.left + 40, y = r.top + 8;
+		pointer("pointerdown", title, x, y, 1);
+		pointer("pointermove", window, x + 30, y + 20, 1);
+		pointer("pointerdown", titleOf("Topology"), x + 50, y + 40, 2);
+		pointer("pointermove", window, x + 200, y + 150, 2);
+		pointer("pointerup", window, x + 200, y + 150, 2);
+		pointer("pointercancel", window, x + 200, y + 150, 2);
+		await settle();
+		expect(boxOf("Rack manager")).toEqual({ ...before, x: before.x + 30, y: before.y + 20 });
+		pointer("pointermove", window, x + 60, y + 40, 1);
+		pointer("pointerup", window, x + 60, y + 40, 1);
+		await settle();
+		expect(boxOf("Rack manager")).toEqual({ ...before, x: before.x + 60, y: before.y + 40 });
+	});
+
+	it("keeps a title snap out of a foreign resize and its release", async () => {
+		const { settle } = await desktop();
+		const title = titleOf("Rack manager");
+		const r = title.getBoundingClientRect();
+		const x = r.left + 40, y = r.top + 8;
+		pointer("pointerdown", title, x, y, 1);
+		pointer("pointermove", window, x, 20, 1);
+		await settle();
+		expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe("full");
+		const topology = boxOf("Topology");
+		const corner = win("Topology")?.querySelector('[data-edge="se"]');
+		if (!corner) throw new Error("no corner");
+		const edge = corner.getBoundingClientRect();
+		pointer("pointerdown", corner, edge.left + 2, edge.top + 2, 2);
+		pointer("pointermove", window, edge.left + 70, edge.top + 50, 2);
+		pointer("pointerup", window, edge.left + 70, edge.top + 50, 2);
+		await settle();
+		expect(boxOf("Topology")).toEqual(topology);
+		expect(win("Topology")?.dataset.max).toBe("false");
+		expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe("full");
+		pointer("pointerup", window, x, 20, 1);
+		await settle();
+		expect(win("Rack manager")?.dataset.max).toBe("true");
+		expect(win("Topology")?.dataset.max).toBe("false");
+		expect(document.querySelector(".dt-snap")).toBeNull();
+	});
+
+	it("discards a detached gesture before reconnecting", async () => {
+		const { element, settle } = await desktop();
+		const before = boxOf("Rack manager");
+		const title = titleOf("Rack manager");
+		const r = title.getBoundingClientRect();
+		const x = r.left + 40, y = r.top + 8;
+		pointer("pointerdown", title, x, y, 1);
+		pointer("pointermove", window, x, 20, 1);
+		await settle();
+		expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe("full");
+		element.remove();
+		pointer("pointerup", window, x, 20, 1);
+		document.body.append(element);
+		await settle();
+		expect(document.querySelector(".dt-snap")).toBeNull();
+		pointer("pointermove", window, x + 100, y + 100, 1);
+		pointer("pointerup", window, x + 100, y + 100, 1);
+		await settle();
+		expect(win("Rack manager")?.dataset.max).toBe("false");
+		expect(boxOf("Rack manager")).toEqual({ ...before, x: before.x, y: 0 });
 	});
 
 	it("maximizes a window dragged to the top of the screen, and fills the left half with one dragged to the left edge", async () => {
