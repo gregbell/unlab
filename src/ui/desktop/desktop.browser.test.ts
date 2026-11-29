@@ -21,6 +21,7 @@ import {
 	mount,
 	ready,
 	remove,
+	removeSwitch,
 	type Step,
 	spawn,
 	stopped,
@@ -77,6 +78,11 @@ const menuItems = (menu: string) =>
 const focused = () => document.activeElement?.textContent?.replace("›", "").trim();
 const key = (k: string, options: KeyboardEventInit = {}) =>
 	(document.activeElement ?? window).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...options }));
+const arrowDownPrevented = () => {
+	const event = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+	(document.activeElement ?? window).dispatchEvent(event);
+	return event.defaultPrevented;
+};
 const pointer = (type: string, target: EventTarget, x: number, y: number) =>
 	target.dispatchEvent(
 		new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerType: "mouse" }),
@@ -378,6 +384,48 @@ describe("the context menus", () => {
 		expect(page.getByRole("menuitem", { name: "Delete switch…" }).element()).toHaveProperty("disabled", true);
 		await userEvent.click(page.getByRole("menuitem", { name: "Switch details" }));
 		expect(active()).toBe("switch0 · Switch details");
+	});
+
+	it("releases keys when an open machine menu loses its machine", async () => {
+		const { store, settle } = await desktop();
+		await contextOn(row("node1"));
+		expect(arrowDownPrevented()).toBe(true);
+		send(store, remove(store.state.rail[0]), stopped(store.state.rail[0]));
+		await settle();
+		expect(document.querySelector(".dt-context")).toBeNull();
+		expect(arrowDownPrevented()).toBe(false);
+	});
+
+	it("releases keys when an open switch menu loses its switch", async () => {
+		const { store, settle } = await desktop(lab(addSwitch(switchNamed("lan"))));
+		await contextOn(row("lan"));
+		expect(arrowDownPrevented()).toBe(true);
+		send(store, removeSwitch(switchNamed("lan")));
+		await settle();
+		expect(document.querySelector(".dt-context")).toBeNull();
+		expect(arrowDownPrevented()).toBe(false);
+	});
+
+	it("releases keys when an open window menu loses its window", async () => {
+		const { store, settle } = await desktop();
+		await contextOn(titleOf("node1 · terminal"));
+		expect(arrowDownPrevented()).toBe(true);
+		send(store, remove(store.state.rail[0]), stopped(store.state.rail[0]));
+		await settle();
+		expect(document.querySelector(".dt-context")).toBeNull();
+		expect(arrowDownPrevented()).toBe(false);
+	});
+
+	it("releases keys when an open utility window menu loses its window", async () => {
+		const { store, settle } = await desktop();
+		store.dispatchUi({ type: "ui/agent-panel", open: true });
+		await settle();
+		await contextOn(titleOf("WebMCP"));
+		expect(arrowDownPrevented()).toBe(true);
+		store.dispatchUi({ type: "ui/agent-panel", open: false });
+		await settle();
+		expect(document.querySelector(".dt-context")).toBeNull();
+		expect(arrowDownPrevented()).toBe(false);
 	});
 
 	it("offers a window's actions on its title", async () => {

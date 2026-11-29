@@ -5,7 +5,7 @@ import type { DesktopActions } from "./actions.ts";
 import { type Icon, icon } from "./icons.ts";
 import type { Point } from "./layout.ts";
 import type { Device } from "./topology.ts";
-import { cap, label, mark, utilityTitle, type WindowManager, type WindowsHost } from "./windows.ts";
+import { cap, label, mark, utilityTitle, visible, type WindowManager, type WindowsHost } from "./windows.ts";
 
 type ContextTarget = Device | { kind: "window"; id: string } | { kind: "desktop" };
 /** The lab menu, or one of its submenus. */
@@ -76,10 +76,18 @@ export class MenuController implements ReactiveController {
 		return this.#context?.anchor.dataset.deviceActions === name;
 	}
 
-	/** Closes a switch's actions once the switch is gone. */
-	follow(lab: LabState): void {
-		if (this.#context?.target.kind === "switch" && !lab.switches.includes(this.#context.target.name))
-			this.closeContext();
+	#liveContext() {
+		const context = this.#context;
+		if (!context) return null;
+		const target = context.target;
+		const live =
+			target.kind === "desktop" ||
+			(target.kind === "machine" && !!this.#lab.machines[target.name]) ||
+			(target.kind === "switch" && this.#lab.switches.includes(target.name)) ||
+			(target.kind === "window" && this.#windows.windows.some((w) => w.id === target.id && visible(w)));
+		if (live) return context;
+		this.closeContext();
+		return null;
 	}
 
 	openLauncher(m: Launcher, keyboard = true): void {
@@ -245,7 +253,7 @@ export class MenuController implements ReactiveController {
 	};
 
 	readonly #keys = (e: KeyboardEvent) => {
-		if (this.#context) {
+		if (this.#liveContext()) {
 			this.#contextKeys(e);
 			return;
 		}
@@ -337,8 +345,9 @@ export class MenuController implements ReactiveController {
 
 	/** The context menu while it is open. */
 	contextView(): TemplateResult | typeof nothing {
-		if (!this.#context) return nothing;
-		const { target, position, anchor } = this.#context;
+		const context = this.#liveContext();
+		if (!context) return nothing;
+		const { target, position, anchor } = context;
 		const lab = this.#lab;
 		const desk = this.#desk;
 		const action = (name: string, glyph: ReturnType<typeof icon>, fn: () => void, disabled = false) =>
