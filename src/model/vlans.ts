@@ -2,8 +2,9 @@
 // otherwise, and is again once nothing is in it, so whatever is plugged in
 // next starts there too. `settleVlans` keeps that after every change.
 
+import { heldSettings, isHeld, type PortSetting, settlePortSetting } from "./port-settings.ts";
 import { step } from "./step.ts";
-import { heldPorts, samePort, type Wiring } from "./topology.ts";
+import { samePort } from "./topology.ts";
 import {
 	DEFAULT_PORT_VLAN,
 	DEFAULT_VLAN,
@@ -64,19 +65,17 @@ const isDefault = (vlan: PortVlan): boolean => vlan.mode === "access" && vlan.vl
 
 /** Ignored unless something is in the port. */
 export function setVlan(state: LabState, port: PortRef, vlan: PortVlan): Step {
-	const held = heldPorts(state, port.switch).some((other) => other.port === port.port);
-	if (!held || sameVlan(vlanOf(state, port), vlan)) return step(state);
+	if (!isHeld(state, port) || sameVlan(vlanOf(state, port), vlan)) return step(state);
 	const others = state.portVlans.filter((other) => !samePort(other.port, port));
 	return step({ ...state, portVlans: isDefault(vlan) ? others : [...others, { port, vlan }] });
 }
 
-/** Those that something is in, on switches that are there. */
-export function heldVlans(state: Wiring & Pick<LabState, "switches">, vlans: readonly VlanPort[]): readonly VlanPort[] {
-	return vlans.filter(
-		({ port }) =>
-			state.switches.includes(port.switch) && heldPorts(state, port.switch).some((held) => held.port === port.port),
-	);
-}
+const VLAN: PortSetting<VlanPort, PortVlan> = {
+	value: ({ vlan }) => vlan,
+	none: DEFAULT_PORT_VLAN,
+	same: sameVlan,
+	effect: (port, vlan) => ({ type: "port/vlan", port, vlan }),
+};
 
 /**
  * After every change: a port that nothing is in any more is in VLAN 1 again,
@@ -90,19 +89,9 @@ export function settleVlans(before: LabState, after: LabState): Step {
 		before.switchCables === after.switchCables &&
 		before.switches === after.switches;
 	if (unchanged || (before.portVlans.length === 0 && after.portVlans.length === 0)) return step(after);
-	const kept = heldVlans(after, after.portVlans);
+	const kept = heldSettings(after, after.portVlans);
 	const state = kept.length === after.portVlans.length ? after : { ...after, portVlans: kept };
-	const effects: Effect[] = [];
-	for (const { port } of before.portVlans) {
-		if (state.switches.includes(port.switch) && !kept.some((now) => samePort(now.port, port))) {
-			effects.push({ type: "port/vlan", port, vlan: DEFAULT_PORT_VLAN });
-		}
-	}
-	for (const { port, vlan } of kept) {
-		const was = vlanOf(before, port);
-		if (!sameVlan(was, vlan)) effects.push({ type: "port/vlan", port, vlan });
-	}
-	return step(state, effects);
+	return step(state, settlePortSetting(VLAN, before.portVlans, kept, state.switches));
 }
 
 /** The effects that put a saved lab's ports back as they were, once their cables are in. */

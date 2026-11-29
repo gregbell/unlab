@@ -14,7 +14,8 @@ import { FIRST_SETS, MAX_EXTRA_DISKS, parseGiB } from "./disks.ts";
 import { identity, isNameFault, parseCheckpointName, parseMachineName, parseSwitchName } from "./identity.ts";
 import { type BootNode, bootMachines } from "./machines.ts";
 import { addPanes, focusPane, keyboardHolder, parkPane, toggleMaximise } from "./panes.ts";
-import { heldCosts, parseCost, parsePriority, stpEffects } from "./stp.ts";
+import { heldSettings } from "./port-settings.ts";
+import { parseCost, parsePriority, stpEffects } from "./stp.ts";
 import { machineList, plugsOf, samePort } from "./topology.ts";
 import {
 	type Checkpoint,
@@ -42,7 +43,7 @@ import {
 	type VlanId,
 	type VlanPort,
 } from "./types.ts";
-import { heldVlans, parseVlanId, vlanEffects, vlanList } from "./vlans.ts";
+import { parseVlanId, vlanEffects, vlanList } from "./vlans.ts";
 
 export function saveWorkspace(state: LabState): string {
 	const nodes = machineList(state)
@@ -422,8 +423,8 @@ export function restoreWorkspace(base: LabState, raw: string | null): Step {
 	// A machine that failed holds no port, so the one it held is in VLAN 1 and costs 20000.
 	const state = {
 		...booted.state,
-		portVlans: heldVlans(booted.state, vlans),
-		portCosts: heldCosts(booted.state, costs),
+		portVlans: heldSettings(booted.state, vlans),
+		portCosts: heldSettings(booted.state, costs),
 	};
 	// The spanning tree first, so no cable carries a frame before its switches have agreed on it. Then the cables, what
 	// their ports carry and how they treat frames, so a machine's first frame crosses them.
