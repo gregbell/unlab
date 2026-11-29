@@ -210,8 +210,6 @@ export async function prompt({ sshConfig, input, output, errors }: PromptOptions
 			ended.resolve();
 		},
 	);
-	const status = await request<Status>({ type: "status" });
-	if (status.linked) out(machinesLine(status.machines));
 	open();
 	next();
 	await ended.promise;
