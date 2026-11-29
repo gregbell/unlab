@@ -500,6 +500,51 @@ describe("the desktop's windows", () => {
 		expect(document.querySelector('[role="alert"]')).toBeNull();
 	});
 
+	it.each([
+		["missing", null],
+		["malformed", "{"],
+		["rejected", '{"items":[]}'],
+	])("opens default consoles for a %s saved layout", async (_case, saved) => {
+		if (saved !== null) localStorage.setItem(LAYOUT, saved);
+		await desktop();
+		expect(shownWindows()).toContain("node1 · terminal");
+		expect(shownWindows()).toContain("node2 · terminal");
+	});
+
+	it("keeps intentionally closed consoles from a valid saved layout closed", async () => {
+		await desktop();
+		await userEvent.click(page.getByRole("button", { name: "Close node1 · terminal" }));
+		await userEvent.click(page.getByRole("button", { name: "Close node2 · terminal" }));
+		unmountAll();
+		await desktop();
+		expect(shown("node1 · terminal")).toBe(false);
+		expect(shown("node2 · terminal")).toBe(false);
+	});
+
+	it("keeps a closed console closed on reconnect when saving is denied", async () => {
+		const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+			throw new DOMException("Storage blocked", "SecurityError");
+		});
+		try {
+			const { element, settle } = await desktop();
+			await userEvent.click(page.getByRole("button", { name: "Close node1 · terminal" }));
+			const parent = element.parentElement;
+			if (!parent) throw new Error("no desktop host");
+			element.remove();
+			parent.append(element);
+			await settle();
+			expect(shown("node1 · terminal")).toBe(false);
+			expect(shown("node2 · terminal")).toBe(true);
+		} finally {
+			setItem.mockRestore();
+		}
+		await userEvent.click(page.getByRole("button", { name: "Retry save" }));
+		unmountAll();
+		await desktop();
+		expect(shown("node1 · terminal")).toBe(false);
+		expect(shown("node2 · terminal")).toBe(true);
+	});
+
 	it("says how many machines there are and what they are given in the status bar", async () => {
 		await desktop();
 		const status = document.querySelector('[aria-label="Lab status"]');
