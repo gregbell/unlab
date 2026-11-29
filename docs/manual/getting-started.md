@@ -39,22 +39,24 @@ A ping sends a request to the other machine and waits for a reply.
 
 ## Cutting and reconnecting a cable
 
-Cut the cable to `node2` to see what happens to the ping.
+Now break the network on purpose. A cut cable stays plugged into its port, but
+carries no traffic.
 
-1. In **Rack manager**, select `switch0`. Under **Ports**, find the row for
-   `node2`. Its cable reads `up`.
+1. In **Rack manager**, select `switch0`. Under **Ports**, find `node2`'s row.
+   Its cable reads `up`.
 2. Select **Cut cable** in that row. The port still names `node2`, and its state
    changes to `cut`.
-3. Open the terminal for `node1` from the rack. Enter
-   `ping -c 1 -W 2 10.88.0.12` to send one request to the same address and wait
-   up to two seconds. With the cable cut, the summary reads:
+3. Open the terminal for `node1` from the rack and send one ping with a
+   two-second timeout: `ping -c 1 -W 2 10.88.0.12`. After about two seconds, the
+   summary reads:
 
    ```text
    1 packets transmitted, 0 packets received, 100% packet loss
    ```
 
-4. Select `switch0` in the rack again. Choose **Reconnect** in the same port
-   row. It reads `up`. Repeat the shell command on `node1`. The reply returns:
+4. Select `switch0` in the rack again, then choose **Reconnect** in the same
+   port row. It reads `up` again. Repeat the shell command on `node1`, and the
+   reply returns:
 
    ```text
    1 packets transmitted, 1 packets received, 0% packet loss

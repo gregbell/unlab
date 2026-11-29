@@ -41,14 +41,28 @@ example states its own prerequisites.
 
 ## Voice
 
-- Address the reader as "you". Write present tense, active voice, short
-  sentences.
-- Speak for the product. State a recommendation directly: "Save a checkpoint
-  before you change a disk."
+- Address the reader as "you". Write in the present tense and active voice. Vary
+  sentence length so the prose reads naturally, not like a list of identical
+  declarative sentences.
+- Speak for the product like someone showing you their home lab: direct,
+  concrete, and hands-on. Let personality come from concrete actions and
+  consequences ("cut a cable while a ping is running"), not from slogans,
+  boasts, or rhetorical sales questions.
+- State a recommendation directly: "Save a checkpoint before a risky change."
 - Say what a feature is good for, and when to choose something else.
-- Explain why only when the reason changes what the reader does.
-- Describe the product as it is today. Plain, exact verbs; no marketing, no
-  trendy wording, and no "simply", "just", or "easy".
+- You may open a subject section with a sentence of motivation, or include a
+  sentence or two of mechanism when it helps explain what the feature does or
+  why a limit exists. Keep full Linux and networking lessons in the Exercises.
+- Describe the product as it is today. Prefer exact verbs; vivid phrasing is
+  fine only when it is as accurate as the plain wording. Never drop a technical
+  qualifier (`can`, `of a cable`, `on the switches in the loop`) to make a
+  sentence punchier.
+- No marketing, no trendy wording, and no "simply", "just", or "easy".
+- Never use em-dashes (`—`) or en-dashes (`–`). Use commas, colons, parentheses,
+  or separate sentences instead.
+- Use metaphor sparingly: at most one brief comparison per section, never in
+  place of a glossary term, and never inside numbered steps, command entries,
+  tables, or warnings. Command entries, tables, and warnings stay plain.
 
 ## Chapter shape
 
@@ -66,7 +80,8 @@ example states its own prerequisites.
 - Each topic has one owning chapter. Other chapters link to it rather than
   repeat it. Link liberally.
 - Keep sections short. Split a section as soon as it covers two jobs.
-- Start every section with a one-sentence summary.
+- Start every section with one sentence saying what the section covers or why
+  the reader would use it.
 
 A chapter holds two kinds of section.
 
