@@ -24,6 +24,7 @@ import {
 } from "unkernel";
 import { type Device, type DiskCopy, SHUTDOWN_MS } from "../model/index.ts";
 import { defaultName } from "../net/index.ts";
+import { exerciseShell } from "./exercise-shell.ts";
 import { GatewayBackend } from "./gateway.ts";
 import { execAsRoot, hostsScript, setupScript } from "./guest.ts";
 import type { LiveCopy } from "./live-copy.ts";
@@ -151,6 +152,17 @@ export function createVmSession(host: VmHost): VmSession {
 	function run(m: Queued): void {
 		if (!vm) return;
 		switch (m.type) {
+			case "exercise-shell": {
+				const cancel = new AbortController();
+				m.port.onmessage = () => cancel.abort();
+				void exerciseShell(vm, m.code, cancel.signal)
+					.then(
+						(result) => m.port.postMessage(result),
+						(error: unknown) => m.port.postMessage({ error: error instanceof Error ? error.message : String(error) }),
+					)
+					.finally(() => m.port.close());
+				return;
+			}
 			case "share-ssh":
 				stopSharing?.();
 				stopSharing = shareGuestSsh(vm, m.port);

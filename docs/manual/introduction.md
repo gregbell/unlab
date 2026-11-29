@@ -41,6 +41,10 @@ The [Exercises](../exercises/) give you questions to investigate. In
 [Connect two switches](../exercises/connect-two-switches.md), you move one
 machine to a second switch and watch which ports carry the ping and its reply.
 
+Use the
+[exercise command](commands-and-the-command-bar.md#exercise-open-an-exercise) to
+read an exercise from its URL in a lab window.
+
 ## Conventions
 
 Bold text shows the words you see on screen. Select the logo at the top left of
@@ -62,3 +66,45 @@ Each command entry starts with a synopsis showing which arguments you can use.
 | `[name]`       | A name is optional. Leave out the square brackets.           |
 | `up \| down`   | Type one of the two words. Leave out the bar.                |
 | `-- <command>` | Type the two hyphens, a space, and the shell command to run. |
+
+## Writing an exercise
+
+Start with a Markdown file. The first `#` heading names the exercise. Each `##`
+heading appears in the sidebar, including the final teardown heading. With no
+title the window shows the file name. For a worked example, see
+[Pull the cable](../exercises/pull-the-cable.md).
+
+On a code fence, write `lab` for commands to type in the command bar or
+`sh client` for commands to type in the terminal on a machine named `client`.
+Use an ordinary code fence for output. For a folded hint, put its text in
+`<details>` with a `<summary>` label.
+
+For setup, add one `lab setup` fence before the first step. For teardown, place
+a `lab teardown` fence in the final section. Write one lab command per line in
+both. Setup checks names and capacity before creating equipment. A command
+failure stops the remaining lines.
+
+Inside a step, write a Markdown task item for each check. Indent a shell command
+under the item to check its exit code. Add a `text expect` fence beneath the
+command to match output. A lab command used as a check needs that fence. Write
+the expected lines in order, use `…` for omitted text, and leave out any
+intervening lines. The reader can tick an item with no command by hand. Every
+check starts unchecked, including items written as `[x]`.
+
+The reader selects **Check** to run a command. Shell checks run in a separate
+shell, with a ten-second limit. Checks from outside the repository's main branch
+ask for confirmation before the first run. The step is complete when all its
+checks pass. Sections without checks and the teardown section do not count
+toward progress.
+
+To show a level and estimated time above the title, begin the file with YAML:
+
+```yaml
+---
+level: beginner
+minutes: 20
+---
+```
+
+Use `beginner`, `intermediate`, or `advanced` for the level and a whole number
+of minutes. Either field can stand alone.

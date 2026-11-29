@@ -212,6 +212,7 @@ describe("<unlab-command-bar> CmdOpen: just opened", () => {
 			"checkpoint",
 			"restore",
 			"forget",
+			"exercise",
 			"help",
 		]);
 		const listbox = the('[role="listbox"]');

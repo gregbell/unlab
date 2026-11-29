@@ -6,3 +6,5 @@ import "./app/app.ts";
 export { download } from "./base/download.ts";
 export type { AppServices, TerminalHost } from "./services.ts";
 export { createShareService } from "./share-ssh/service.ts";
+
+export const exerciseReader = () => import("./exercise/index.ts");

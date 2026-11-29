@@ -5,7 +5,7 @@ import "./ui/index.ts";
 
 import { detectModelContext, startAgent } from "./agent/index.ts";
 import { createCaptureLog, followLab } from "./capture/index.ts";
-import { createCommandService, createRegistry, VERBS } from "./commands/index.ts";
+import { type CommandDeps, createCommandService, createRegistry, VERBS } from "./commands/index.ts";
 import { browserDeps, linkAsked, startLink } from "./link/index.ts";
 import {
 	clockHz,
@@ -22,7 +22,7 @@ import {
 	workspaceSaver,
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, type Engine, startTailcat, sweepDisks } from "./runtime/index.ts";
-import { type AppServices, createShareService, download, type TerminalHost } from "./ui/index.ts";
+import { type AppServices, createShareService, download, exerciseReader, type TerminalHost } from "./ui/index.ts";
 
 interface Manifest extends DistroManifest {
 	readonly distros: readonly {
@@ -159,21 +159,38 @@ async function main(): Promise<void> {
 
 	const engine = runtime;
 	const switches = { ...engine.reads, now };
-	const registry = createRegistry(
-		{
-			state: () => store.state,
-			dispatch: (event) => store.dispatchCommand(event),
-			until: (predicate, signal) => store.until(predicate, signal),
-			now,
-			carried: engine.reads.carried,
-			switches,
-			capture,
-			download,
-			exec: engine.exec,
-			files: engine.files,
-		},
-		VERBS,
-	);
+	let opening: AbortController | undefined;
+	async function openExercise(url: string, signal: AbortSignal) {
+		opening?.abort();
+		opening = new AbortController();
+		const request = AbortSignal.any([signal, opening.signal]);
+		const { loadExercise, createExerciseExecution } = await exerciseReader();
+		const exercise = await loadExercise(url, request);
+		request.throwIfAborted();
+		const desktop = app.querySelector("unlab-desktop");
+		if (!desktop) throw new Error("The lab desktop is closed.");
+		desktop.showExercise(exercise, {
+			...createExerciseExecution(deps, registry, engine.exerciseShell),
+			openExercise: async (href, signal) => {
+				await openExercise(href, signal);
+			},
+		});
+		return exercise;
+	}
+	const deps: CommandDeps = {
+		state: () => store.state,
+		dispatch: (event) => store.dispatchCommand(event),
+		until: (predicate, signal) => store.until(predicate, signal),
+		now,
+		carried: engine.reads.carried,
+		switches,
+		capture,
+		download,
+		exec: engine.exec,
+		files: engine.files,
+		openExercise,
+	};
+	const registry = createRegistry(deps, VERBS);
 	const commands = createCommandService({ registry, store });
 
 	const agent = startAgent({
@@ -230,6 +247,12 @@ async function main(): Promise<void> {
 	};
 	app.services = services;
 	document.body.append(app);
+	const exerciseUrl = new URL(location.href).searchParams.get("exercise");
+	if (exerciseUrl !== null) {
+		await app.updateComplete;
+		await app.querySelector("unlab-desktop")?.updateComplete;
+		app.querySelector("unlab-command-bar")?.openExercise(exerciseUrl);
+	}
 	window.addEventListener("pagehide", () => {
 		save();
 		share.dispose();

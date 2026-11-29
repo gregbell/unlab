@@ -54,7 +54,15 @@ export interface CopyJob {
 	readonly why: "save" | "restore";
 }
 
+export interface ShellResult {
+	readonly exitCode: number | null;
+	readonly output: string;
+}
+
+export type ShellReply = ShellResult | { readonly error: string };
+
 export type ToVm =
+	| { type: "exercise-shell"; code: string; port: MessagePort }
 	| { type: "share-ssh"; port: MessagePort }
 	| { type: "boot"; cfg: VmConfig }
 	| { type: "frame"; nic: NicNo; frame: Uint8Array }

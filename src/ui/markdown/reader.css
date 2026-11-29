@@ -27,9 +27,9 @@
 		overflow: hidden;
 	}
 
-	unlab-document-reader .reader-chapters,
+	:is(unlab-document-reader, unlab-exercise) .reader-chapters,
 	unlab-document-reader .reader-outline,
-	unlab-document-reader .reader-article {
+	:is(unlab-document-reader, unlab-exercise) .reader-article {
 		min-width: 0;
 		min-height: 0;
 		overflow: auto;
@@ -38,7 +38,7 @@
 		scrollbar-color: var(--line-strong) transparent;
 	}
 
-	unlab-document-reader .reader-chapters {
+	:is(unlab-document-reader, unlab-exercise) .reader-chapters {
 		display: flex;
 		flex-direction: column;
 		padding: 22px 8px 16px;
@@ -46,7 +46,7 @@
 		font-size: 11px;
 	}
 
-	unlab-document-reader .reader-label {
+	:is(unlab-document-reader, unlab-exercise) .reader-label {
 		margin: 0 8px 12px;
 		color: var(--text-3);
 		font-size: 10px;
@@ -96,12 +96,12 @@
 		padding-top: 6px;
 	}
 
-	unlab-document-reader .reader-article {
+	:is(unlab-document-reader, unlab-exercise) .reader-article {
 		padding: 24px 28px 56px;
 		scroll-padding-top: 24px;
 	}
 
-	unlab-document-reader .markdown-content {
+	:is(unlab-document-reader, unlab-exercise) .markdown-content {
 		max-width: 76ch;
 		margin-inline: auto;
 	}

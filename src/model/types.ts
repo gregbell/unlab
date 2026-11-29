@@ -435,6 +435,7 @@ export interface CaptureUi {
 export type Policy = "run" | "ask" | "off";
 export type ToolName =
 	| "lab_help"
+	| "exercise_open"
 	| "machines_list"
 	| "topology_read"
 	| "switch_macs"

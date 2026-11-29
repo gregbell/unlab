@@ -10,6 +10,8 @@ import {
 	selectFocused,
 } from "../../model/index.ts";
 import { Select, UnlabElement } from "../base/index.ts";
+import type { ExerciseDocument } from "../exercise/format.ts";
+import type { ExerciseActions } from "../exercise/view.ts";
 import type { SpawnChoice } from "../spawn-form/form.ts";
 import type { DesktopActions, Launch, Ping } from "./actions.ts";
 import type { PatchRequest } from "./forms.ts";
@@ -61,6 +63,27 @@ class Desktop extends UnlabElement {
 	#patchRequest: PatchRequest = { source: "", destination: "" };
 	/** The window Patch cable was opened over, which takes focus again once the cable is patched. */
 	#patchOrigin = "";
+	#exercise?: { document: ExerciseDocument; actions: ExerciseActions };
+
+	showExercise(document: ExerciseDocument, actions: Omit<ExerciseActions, "openManual">) {
+		this.#exercise = {
+			document,
+			actions: { ...actions, openManual: (chapter, anchor) => void this.#openManual(chapter, anchor) },
+		};
+		this.#windows.open("exercise", `Exercise · ${document.title}`);
+	}
+
+	async #openManual(chapter: string, anchor: string) {
+		try {
+			await import("../manual/manual.ts");
+			this.#windows.open("manual");
+			await this.updateComplete;
+			await this.querySelector("unlab-manual")?.navigate(chapter, anchor);
+		} catch {
+			this.#tell("Could not open the Manual");
+		}
+	}
+
 	#notice = "";
 	#toast = 0;
 	#clean = new AbortController();
@@ -345,6 +368,10 @@ class Desktop extends UnlabElement {
 				return html`<unlab-machine-wizard .initialChoice=${this.#windows.spawnChoice}></unlab-machine-wizard>`;
 			case "ssh":
 				return html`<unlab-ssh-guide></unlab-ssh-guide>`;
+			case "exercise":
+				return this.#exercise
+					? html`<unlab-exercise .exercise=${this.#exercise.document} .actions=${this.#exercise.actions}></unlab-exercise>`
+					: nothing;
 			case "manual":
 				return html`<unlab-manual></unlab-manual>`;
 			case "about":

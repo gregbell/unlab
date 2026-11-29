@@ -458,7 +458,9 @@
 			[data-kind="capture"],
 			[data-kind="inspector"],
 			[data-kind="console"],
-			[data-kind="manual"]
+			[data-kind="manual"],
+			[data-kind="exercise"],
+			[data-kind="exercise"]
 		)
 		.dt-interior {
 		display: flex;
@@ -482,7 +484,9 @@
 	.dt-interior unlab-agent-panel {
 		height: 100%;
 	}
-	.dt-interior unlab-manual {
+	.dt-interior unlab-exercise,
+	.dt-interior unlab-manual,
+	.dt-interior unlab-exercise {
 		flex: 1;
 		min-height: 0;
 		min-width: 0;

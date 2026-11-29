@@ -101,6 +101,13 @@ export class UnlabCommandBar extends UnlabElement {
 		new Select(this, (s) => (this.#bar.open ? s : null));
 	}
 
+	openExercise(url: string) {
+		const text = `exercise ${url}`;
+		this.#step({ kind: "open" });
+		this.#step({ kind: "edit", text, caret: text.length });
+		this.#step({ kind: "enter", keepOpen: false });
+	}
+
 	get #input(): HTMLInputElement | null {
 		return this.querySelector(`#${INPUT}`);
 	}

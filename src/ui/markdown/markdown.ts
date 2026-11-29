@@ -38,7 +38,10 @@ function markAlerts(body: DocumentFragment): void {
 }
 
 export function parseMarkdown(source: string): ParsedMarkdown {
-	const html = marked.parse(source, { async: false });
+	return sanitizeMarkdown(marked.parse(source, { async: false }));
+}
+
+export function sanitizeMarkdown(html: string, usedSlugs = new Set<string>(), allowHints = false): ParsedMarkdown {
 	const body = DOMPurify.sanitize(html, {
 		RETURN_DOM_FRAGMENT: true,
 		ALLOWED_TAGS: [
@@ -68,13 +71,13 @@ export function parseMarkdown(source: string): ParsedMarkdown {
 			"hr",
 			"br",
 			"img",
+			...(allowHints ? ["details", "summary"] : []),
 		],
 		ALLOWED_ATTR: ["href", "title", "src", "alt", "align", "start"],
 		ALLOW_DATA_ATTR: false,
 		ALLOW_ARIA_ATTR: false,
 	});
 	const headings: MarkdownHeading[] = [];
-	const usedSlugs = new Set<string>();
 
 	for (const element of body.querySelectorAll(headingSelector)) {
 		const title = element.textContent?.trim() ?? "";

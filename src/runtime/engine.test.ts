@@ -85,6 +85,7 @@ function fakeVms() {
 			openPty: (pty, cols, rows) => sent.push(["openPty", pty, cols, rows]),
 			closePty: (pty) => sent.push(["closePty", pty]),
 			reconfigure: (hosts) => sent.push(["reconfigure", hosts]),
+			exerciseShell: async () => ({ exitCode: 0, output: "" }),
 			shareSsh: () => {},
 			link: (target) => sent.push(["link", target]),
 			checkpoint: (copy) => sent.push(["checkpoint", copy]),
