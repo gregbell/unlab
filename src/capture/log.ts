@@ -9,7 +9,6 @@ import type { CableDrop, Cause, DeadCable, MachineName, PortNo, PortRef, SwitchN
 import {
 	arpAddrs,
 	type CaptureFilter,
-	ETH_ARP,
 	type Flood,
 	MATCH_ALL,
 	type NameBook,
@@ -399,8 +398,7 @@ export function createCaptureLog(opts: CaptureOptions): CaptureLog {
 			for (let m = to; m; m &= m - 1) counters.delivered++;
 			if (flood) counters.flooded++;
 
-			const arp = frame.length >= 42 && frame[12] === ETH_ARP >> 8 && frame[13] === (ETH_ARP & 255);
-			const addrs = arp ? arpAddrs(frame) : null;
+			const addrs = arpAddrs(frame);
 			if (addrs) arpTick++;
 			if (addrs?.op === 2) {
 				const question = questions.get(arpKey(addrs.tpa, addrs.spa));

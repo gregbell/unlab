@@ -21,7 +21,28 @@
 
 import { parseIp4 } from "./address.ts";
 import { isForBridges } from "./bpdu.ts";
-import { ETH_ARP, ETH_HDR, ETH_IPV4, ETH_IPV6, IP_ICMP, IP_TCP, IP_UDP } from "./frames.ts";
+import {
+	ARP_SENDER_IP,
+	ARP_TARGET_IP,
+	ETH_ARP,
+	ETH_DST,
+	ETH_HDR,
+	ETH_IPV6,
+	ETH_SRC,
+	ethertype,
+	IP_ICMP,
+	IP_TCP,
+	IP_UDP,
+	IPV4_DST,
+	IPV4_SRC,
+	ipHeaderLength,
+	ipProto,
+	isArp,
+	isIpv4,
+	macEquals,
+	u16,
+	u32,
+} from "./frames.ts";
 import {
 	type MachineName,
 	type NameBook,
@@ -111,34 +132,22 @@ interface Term {
 	readonly place?: FilterPlace;
 }
 
-const ethertype = (f: Uint8Array): number => (f.length < ETH_HDR ? -1 : (f[12] << 8) | f[13]);
-const isIpv4 = (f: Uint8Array): boolean =>
-	f.length >= ETH_HDR + 20 && ethertype(f) === ETH_IPV4 && f[ETH_HDR] >> 4 === 4;
-const isArp = (f: Uint8Array): boolean => f.length >= ETH_HDR + 28 && ethertype(f) === ETH_ARP;
-const ipProto = (f: Uint8Array): number => (isIpv4(f) ? f[ETH_HDR + 9] : -1);
-const u32 = (f: Uint8Array, o: number): number => ((f[o] << 24) | (f[o + 1] << 16) | (f[o + 2] << 8) | f[o + 3]) >>> 0;
-
 function l4Uses(f: Uint8Array, proto: number, ...ports: number[]): boolean {
 	if (ipProto(f) !== proto) return false;
-	const o = ETH_HDR + (f[ETH_HDR] & 15) * 4;
+	const o = ETH_HDR + ipHeaderLength(f);
 	if (f.length < o + 4) return false;
-	const sport = (f[o] << 8) | f[o + 1];
-	const dport = (f[o + 2] << 8) | f[o + 3];
-	return ports.includes(sport) || ports.includes(dport);
+	return ports.includes(u16(f, o)) || ports.includes(u16(f, o + 2));
 }
 
 /** Whether either of the IPv4 addresses the frame is about passes. */
 function someIp(f: Uint8Array, test: (ip: number) => boolean): boolean {
-	if (isIpv4(f)) return test(u32(f, ETH_HDR + 12)) || test(u32(f, ETH_HDR + 16));
-	if (isArp(f)) return test(u32(f, 28)) || test(u32(f, 38));
+	if (isIpv4(f)) return test(u32(f, IPV4_SRC)) || test(u32(f, IPV4_DST));
+	if (isArp(f)) return test(u32(f, ARP_SENDER_IP)) || test(u32(f, ARP_TARGET_IP));
 	return false;
 }
 
-function macAt(f: Uint8Array, off: number, mac: Uint8Array): boolean {
-	for (let i = 0; i < 6; i++) if (f[off + i] !== mac[i]) return false;
-	return true;
-}
-const hasMac = (f: Uint8Array, mac: Uint8Array): boolean => f.length >= 12 && (macAt(f, 0, mac) || macAt(f, 6, mac));
+const hasMac = (f: Uint8Array, mac: Uint8Array): boolean =>
+	f.length >= 12 && (macEquals(f, ETH_DST, mac) || macEquals(f, ETH_SRC, mac));
 
 /** Whether the NIC at either end passes. */
 function someNic(f: Uint8Array, test: (at: NodeNic) => boolean): boolean {

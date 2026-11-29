@@ -5,18 +5,23 @@
 import type { FrameEntry, RowNames } from "../../capture/index.ts";
 import { type DropReason, PORTS, type PortNo, type PortRef, portText } from "../../model/index.ts";
 import {
+	ARP_SENDER_MAC,
+	ARP_TARGET_MAC,
+	addressSpans,
 	arpAddrs,
 	type Bpdu,
 	BROADCAST_MAC,
 	bpduState,
 	bridgeText,
 	decodeBpdu,
-	ETH_ARP,
-	ETH_HDR,
-	ETH_IPV4,
-	ETH_IPV6,
+	dstMac,
+	ETH_DST,
+	ETH_SRC,
+	ETHERTYPES,
 	ethertype,
+	ICMP_TYPES,
 	IP_ICMP,
+	IP_PROTOCOLS,
 	IP_TCP,
 	IP_UDP,
 	ip4str,
@@ -28,6 +33,9 @@ import {
 	nicLabel,
 	nicOfMac,
 	onWire,
+	srcMac,
+	tcpFlagText,
+	transport,
 } from "../../net/index.ts";
 
 /** Machine n, and how to write it: its name, or `node2:eth1` where the name alone does not say which NIC. */
@@ -85,27 +93,6 @@ export interface LabNames extends RowNames {
 	carries(port: PortRef, vlan: number): boolean;
 }
 
-const ICMP_TYPES: Readonly<Record<number, string>> = {
-	0: "echo reply",
-	3: "destination unreachable",
-	5: "redirect",
-	8: "echo request",
-	11: "time exceeded",
-};
-
-const ETHERTYPES: Readonly<Record<number, string>> = { [ETH_ARP]: "ARP", [ETH_IPV4]: "IPv4", [ETH_IPV6]: "IPv6" };
-const IP_PROTOCOLS: Readonly<Record<number, string>> = { [IP_ICMP]: "ICMP", [IP_TCP]: "TCP", [IP_UDP]: "UDP" };
-const TCP_FLAGS: readonly (readonly [number, string])[] = [
-	[0x02, "S"],
-	[0x10, "."],
-	[0x08, "P"],
-	[0x01, "F"],
-	[0x04, "R"],
-	[0x20, "U"],
-];
-
-const u16 = (f: Uint8Array, o: number): number => (f[o] << 8) | f[o + 1];
-const u32 = (f: Uint8Array, o: number): number => ((f[o] << 24) | (f[o + 1] << 16) | (f[o + 2] << 8) | f[o + 3]) >>> 0;
 const hex = (n: number, width: number): string => n.toString(16).padStart(width, "0");
 
 const field = (label: string, value: string | number, who: Who = null): DetailField => ({
@@ -134,40 +121,16 @@ function macWho(e: FrameEntry, off: number, names: LabNames): Who {
 	return at && { kind: "machine", ...at };
 }
 
-/** Byte ranges that are a machine's MAC or IPv4 address, by where the protocol puts them. */
-function addressSpans(e: FrameEntry): { readonly start: number; readonly end: number; readonly n: number }[] {
-	const f = e.bytes;
-	const spans: { start: number; end: number; n: number }[] = [];
-	const mac = (off: number) => {
-		const at = nicOfMac(f, off);
-		if (at) spans.push({ start: off, end: off + 6, n: at.n });
-	};
-	const ip = (off: number) => {
-		const at = e.names.addresses.get(u32(f, off));
-		if (at) spans.push({ start: off, end: off + 4, n: at.n });
-	};
-	mac(0);
-	mac(6);
-	if (arpAddrs(f)) {
-		mac(22);
-		ip(28);
-		mac(32);
-		ip(38);
-	} else if (ipAddrs(f)) {
-		ip(ETH_HDR + 12);
-		ip(ETH_HDR + 16);
-	}
-	return spans;
-}
-
 /** `f` is the frame as it was on the wire: with a tag after its addresses, it is longer than `e.bytes` by the tag. */
 function dump(e: FrameEntry, f: Uint8Array): DumpRow[] {
 	const tag = f.length - e.bytes.length;
 	const owner: (number | null)[] = new Array(f.length).fill(null);
 	const starts = new Set<number>();
-	for (const span of addressSpans(e)) {
+	for (const span of addressSpans(e.bytes)) {
+		const n = span.kind === "mac" ? nicOfMac(e.bytes, span.start)?.n : e.names.addresses.get(span.ip)?.n;
+		if (n === undefined) continue;
 		const start = span.start < 12 ? span.start : span.start + tag;
-		owner.fill(span.n, start, start + span.end - span.start);
+		owner.fill(n, start, start + span.end - span.start);
 		starts.add(start);
 	}
 	const rows: DumpRow[] = [];
@@ -214,8 +177,8 @@ function groups(e: FrameEntry, names: LabNames): DetailGroup[] {
 		{
 			title: "ethernet II",
 			fields: [
-				field("destination", macStr(f, 0), isGroupMac(f) ? { kind: "everyone" } : macWho(e, 0, names)),
-				field("source", macStr(f, 6), macWho(e, 6, names)),
+				field("destination", dstMac(f), isGroupMac(f) ? { kind: "everyone" } : macWho(e, ETH_DST, names)),
+				field("source", srcMac(f), macWho(e, ETH_SRC, names)),
 				bpdu
 					? field("length", type)
 					: field("type", `0x${hex(Math.max(type, 0), 4)}${ETHERTYPES[type] ? ` ${ETHERTYPES[type]}` : ""}`),
@@ -240,9 +203,9 @@ function groups(e: FrameEntry, names: LabNames): DetailGroup[] {
 		out.push({
 			title: arp.op === 1 ? "arp request" : arp.op === 2 ? "arp reply" : `arp opcode ${arp.op}`,
 			fields: [
-				field("sender mac", macStr(f, 22), macWho(e, 22, names)),
+				field("sender mac", macStr(f, ARP_SENDER_MAC), macWho(e, ARP_SENDER_MAC, names)),
 				field("sender ip", ip4str(arp.spa), ipWho(arp.spa, e)),
-				field("target mac", macStr(f, 32), macWho(e, 32, names)),
+				field("target mac", macStr(f, ARP_TARGET_MAC), macWho(e, ARP_TARGET_MAC, names)),
 				field("target ip", ip4str(arp.tpa), ipWho(arp.tpa, e)),
 			],
 		});
@@ -256,36 +219,30 @@ function groups(e: FrameEntry, names: LabNames): DetailGroup[] {
 		fields: [
 			field("source", ip4str(ip.src), ipWho(ip.src, e)),
 			field("destination", ip4str(ip.dst), ipWho(ip.dst, e)),
-			field("ttl", f[ETH_HDR + 8]),
+			field("ttl", ip.ttl),
 			field("protocol", `${ip.proto}${IP_PROTOCOLS[ip.proto] ? ` ${IP_PROTOCOLS[ip.proto]}` : ""}`),
 		],
 	});
-	const o = ETH_HDR + ip.ihl;
-	if (ip.proto === IP_ICMP && f.length >= o + 8) {
-		const kind = ICMP_TYPES[f[o]];
+	const l4 = transport(f, ip);
+	if (l4?.proto === IP_ICMP) {
+		const kind = ICMP_TYPES[l4.type];
 		out.push({
 			title: kind ? `icmp ${kind}` : "icmp",
-			fields: [field("type", f[o]), field("code", f[o + 1]), field("id", u16(f, o + 4)), field("seq", u16(f, o + 6))],
+			fields: [field("type", l4.type), field("code", l4.code), field("id", l4.id), field("seq", l4.seq)],
 		});
-	} else if (ip.proto === IP_UDP && f.length >= o + 8) {
+	} else if (l4?.proto === IP_UDP) {
 		out.push({
 			title: "udp",
-			fields: [
-				field("source port", u16(f, o)),
-				field("destination port", u16(f, o + 2)),
-				field("length", u16(f, o + 4)),
-			],
+			fields: [field("source port", l4.sport), field("destination port", l4.dport), field("length", l4.length)],
 		});
-	} else if (ip.proto === IP_TCP && f.length >= o + 14) {
-		const bits = f[o + 13];
-		const flags = TCP_FLAGS.filter(([bit]) => bits & bit).map(([, letter]) => letter);
+	} else if (l4?.proto === IP_TCP) {
 		out.push({
 			title: "tcp",
 			fields: [
-				field("source port", u16(f, o)),
-				field("destination port", u16(f, o + 2)),
-				field("flags", `[${flags.join("") || "."}]`),
-				field("seq", u32(f, o + 4)),
+				field("source port", l4.sport),
+				field("destination port", l4.dport),
+				field("flags", `[${tcpFlagText(l4.flags)}]`),
+				field("seq", l4.seq),
 			],
 		});
 	}
@@ -321,7 +278,7 @@ function destination(e: FrameEntry, names: LabNames): Words {
 	const f = e.bytes;
 	const ip = ipAddrs(f);
 	const byIp = ip ? e.names.addresses.get(ip.dst) : undefined;
-	return [macNamed(e, 0, names) ?? (byIp ? named(byIp.n, e) : macStr(f, 0))];
+	return [macNamed(e, ETH_DST, names) ?? (byIp ? named(byIp.n, e) : dstMac(f))];
 }
 
 const DROPPED: Readonly<Record<DropReason, string>> = {
@@ -381,7 +338,7 @@ function switched(e: FrameEntry, names: LabNames): Words[] {
 	const first =
 		e.flood === "group"
 			? sentence(
-					`${macStr(f, 0) === BROADCAST_MAC ? "Broadcast" : "Multicast"}, so sent out every live port`,
+					`${dstMac(f) === BROADCAST_MAC ? "Broadcast" : "Multicast"}, so sent out every live port`,
 					...(delivered.length ? [": delivered to ", ...reached, "."] : [", but no other port was up."]),
 				)
 			: sentence(
