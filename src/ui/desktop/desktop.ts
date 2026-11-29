@@ -1286,11 +1286,13 @@ class Desktop extends UnlabElement {
 		const ref = w.kind === "console" ? parseSessionId(w.session) : null;
 		return ref ? (this.lab.machines[ref.machine]?.hue ?? nothing) : nothing;
 	}
-	private frame(w: Win) {
+	private frame(w: Win, welcome?: Utility) {
+		const behindWelcome = welcome && w.z < welcome.z && (w.kind === "rack" || w.kind === "topology");
+		const shown = visible(w) && !behindWelcome;
 		const ref = w.kind === "console" ? parseSessionId(w.session) : null,
 			m = ref && this.lab.machines[ref.machine],
 			title = w.kind === "console" ? (m?.name ?? w.session) : w.kind === "capture" ? "Packet capture" : label(w);
-		return html`<section class="dt-window" tabindex="-1" aria-label=${label(w)} data-window=${w.id} data-kind=${w.kind} data-active=${this.active === w.id} data-max=${w.state === "max"} data-hue=${m?.hue ?? nothing} ?hidden=${!visible(w) && !this.flights.has(w.id)} ?inert=${!visible(w)} style=${`${rect(this.box(w))};z-index:${this.flights.has(w.id) ? Math.max(...this.windows.map((w) => w.z)) + 1 : w.z}`} @pointerdown=${(e: PointerEvent) => this.handleDown(e, w)}>
+		return html`<section class="dt-window" tabindex="-1" aria-label=${label(w)} data-window=${w.id} data-kind=${w.kind} data-active=${this.active === w.id} data-max=${w.state === "max"} data-hue=${m?.hue ?? nothing} ?hidden=${!shown && !this.flights.has(w.id)} ?inert=${!shown} style=${`${rect(this.box(w))};z-index:${this.flights.has(w.id) ? Math.max(...this.windows.map((w) => w.z)) + 1 : w.z}`} @pointerdown=${(e: PointerEvent) => this.handleDown(e, w)}>
 		<header class="dt-title" tabindex="0" @dblclick=${(e: MouseEvent) => {
 			if (e.target instanceof Element && !e.target.closest("button")) this.maximise(w);
 		}}>${icon(mark(w))}<b>${title}</b>${ref ? html`<span class="dt-session">${ref.shell ? `terminal ${ref.shell}` : "terminal"}</span>` : nothing}
@@ -1300,11 +1302,12 @@ class Desktop extends UnlabElement {
 	}
 	override render() {
 		const minimized = this.windows.filter((w) => w.state === "mini");
+		const welcome = this.utilities.find((w) => w.kind === "welcome" && visible(w));
 		return html`<header class="dt-panel"><div class="dt-launcher"><button class="dt-logo" aria-label="Lab menu" aria-haspopup="menu" aria-expanded=${!!this.menu} @click=${() => this.openMenu(this.menu ? null : "main")} title="unLAB menu">${launcherMark}</button>${this.menuView()}</div><unlab-command-bar idle-placeholder="Command palette"></unlab-command-bar>${this.status()}</header>
 		<main class="dt-work" tabindex="-1" @contextmenu=${this.openContext} aria-label="Lab desktop" data-docked=${minimized.length > 0} data-animating=${this.flights.size > 0}>${this.snap ? html`<div class="dt-snap" data-side=${this.snap}></div>` : nothing}${repeat(
 			this.windows,
 			(w) => w.id,
-			(w) => this.frame(w),
+			(w) => this.frame(w, welcome),
 		)}</main>
 		<nav class="dt-dock" aria-label="Minimized windows" ?hidden=${!minimized.length}>${minimized.map(
 			(w) =>

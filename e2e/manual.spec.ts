@@ -7,6 +7,26 @@ async function openManual(page: Page) {
 	return page.getByRole("region", { name: "Manual", exact: true });
 }
 
+test("opening the Manual from Welcome keeps the equipment windows hidden", async ({ page }) => {
+	await page.goto("/");
+	const rack = page.getByRole("region", { name: "Rack manager", exact: true });
+	const topology = page.getByRole("region", { name: "Topology", exact: true });
+	await expect(page.getByRole("region", { name: "Welcome to unLAB" })).toBeVisible();
+	await expect(rack).toBeHidden();
+	await expect(topology).toBeHidden();
+	const manual = await openManual(page);
+	await expect(manual.getByRole("heading", { name: "Introduction", exact: true })).toBeVisible();
+	await expect(rack).toBeHidden();
+	await expect(topology).toBeHidden();
+	await page.getByRole("button", { name: "Lab menu" }).click();
+	await page.getByRole("menuitem", { name: "Rack manager", exact: true }).click();
+	await expect(rack).toBeVisible();
+	await expect(topology).toBeHidden();
+	await openManual(page);
+	await expect(rack).toBeVisible();
+	await expect(topology).toBeHidden();
+});
+
 test("read a chapter, follow the index to a command, and resume from the dock", async ({ page }) => {
 	await page.goto("/");
 	const manual = await openManual(page);

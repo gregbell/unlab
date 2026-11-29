@@ -316,10 +316,6 @@
 	.dt-work[data-animating="true"] {
 		overflow: visible;
 	}
-	.dt-work:has(> [data-kind="welcome"][data-active="true"]:not([hidden]))
-		> :is([data-kind="rack"], [data-kind="topology"]) {
-		display: none;
-	}
 	.dt-window {
 		position: absolute;
 		display: flex;
