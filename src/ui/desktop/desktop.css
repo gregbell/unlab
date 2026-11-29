@@ -266,7 +266,8 @@
 	}
 	.dt-entry:nth-child(3),
 	.dt-entry:nth-child(6),
-	.dt-entry:nth-child(8) {
+	.dt-entry:nth-child(8),
+	.dt-entry:nth-child(11) {
 		border-top: 1px solid var(--dt-divider);
 		padding-top: 3px;
 		margin-top: 3px;
@@ -448,7 +449,8 @@
 			[data-kind="topology"],
 			[data-kind="capture"],
 			[data-kind="inspector"],
-			[data-kind="console"]
+			[data-kind="console"],
+			[data-kind="manual"]
 		)
 		.dt-interior {
 		display: flex;
@@ -471,6 +473,11 @@
 	}
 	.dt-interior unlab-agent-panel {
 		height: 100%;
+	}
+	.dt-interior unlab-manual {
+		flex: 1;
+		min-height: 0;
+		min-width: 0;
 	}
 	.dt-rackbar,
 	.dt-rackfoot {

@@ -70,6 +70,7 @@ const utilityTitles = {
 	patch: "Patch cable",
 	about: "About unLAB",
 	ssh: "SSH access",
+	manual: "Manual",
 } as const;
 type UtilityKind = keyof typeof utilityTitles;
 const utilitySize: Record<UtilityKind, [number, number]> = {
@@ -81,6 +82,7 @@ const utilitySize: Record<UtilityKind, [number, number]> = {
 	patch: [420, 245],
 	about: [465, 350],
 	ssh: [465, 440],
+	manual: [1130, 780],
 };
 type Utility = Box & { kind: UtilityKind; id: string; z: number; state: Item["state"]; resumeMax?: boolean };
 type Win = Item | Utility;
@@ -488,7 +490,8 @@ class Desktop extends UnlabElement {
 			w.kind === "switch" ||
 			w.kind === "patch" ||
 			w.kind === "about" ||
-			w.kind === "ssh"
+			w.kind === "ssh" ||
+			w.kind === "manual"
 		)
 			this.dismissUtility(w.kind);
 		else if (w.kind === "console" || w.kind === "rack" || w.kind === "topology") {
@@ -514,7 +517,7 @@ class Desktop extends UnlabElement {
 				z: 0,
 				state: "open",
 			};
-			if (kind === "welcome") {
+			if (kind === "welcome" || kind === "manual") {
 				const area = this.area;
 				w.x = (area.w - w.w) / 2;
 				w.y = (area.h - w.h) / 2;
@@ -887,6 +890,12 @@ class Desktop extends UnlabElement {
 		} else if (action === "agent") {
 			this.app.store.dispatchUi({ type: "ui/agent-panel", open: true });
 			this.utility("agent");
+		} else if (action === "manual") {
+			this.utility("manual");
+			void import("../manual/manual.ts").catch(() => {
+				this.dismissUtility("manual");
+				this.tell("Could not open the Manual");
+			});
 		} else {
 			if (action === "patch") this.patchOrigin = this.active;
 			this.utility(action);
@@ -913,6 +922,7 @@ class Desktop extends UnlabElement {
 			["note", "New note", "note"],
 			["agent", utilityTitles.agent, "agent"],
 			["ssh", utilityTitles.ssh, "ssh"],
+			["manual", utilityTitles.manual, "manual"],
 			["about", utilityTitles.about, "about"],
 		] as const;
 		if (!this.menu) return nothing;
@@ -1234,6 +1244,8 @@ class Desktop extends UnlabElement {
 				return html`<unlab-machine-wizard .initialChoice=${this.initialChoice}></unlab-machine-wizard>`;
 			case "ssh":
 				return this.sshGuide();
+			case "manual":
+				return html`<unlab-manual></unlab-manual>`;
 			case "about":
 				return this.about();
 			case "agent":
