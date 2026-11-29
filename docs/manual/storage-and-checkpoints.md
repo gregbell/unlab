@@ -28,16 +28,16 @@ button. It shows the Linux device name beside the size of each disk.
 | Third additional disk  | `/dev/wde` |
 | Fourth additional disk | `/dev/wdf` |
 
-To try a new filesystem, you need room for one more machine and the name `files`
-must be free among both machines and switches. This example uses the `lab` image
-because it includes the disk utilities.
+This example creates a machine with one additional disk, then formats and mounts
+that disk. It uses the `lab` image because that image includes the disk
+utilities.
 
 1. In the lab menu, choose **Add machines…**. Set **Machines** to one, choose
-   the `lab` image, and enter `files` in **Hostname**.
+   the `lab` image, and enter `storage` in **Hostname**.
 2. Under **Storage**, select **+ Disk**. The first additional disk appears as
    `/dev/wdc`, with a size of 1 GiB. Under **Network**, choose **Unplugged** for
    `eth0`. This machine can work with its disks offline.
-3. Select **Review**, then **Boot 1 machine**. Select `files` in **Rack
+3. Select **Review**, then **Boot 1 machine**. Select `storage` in **Rack
    manager**. Under **Storage**, check that `/dev/wdc` has a capacity of 1 GiB.
 4. When the machine is ready, open its terminal. Enter
    `lsblk -ndo NAME,SIZE /dev/wdc` to check the disk against the configuration.
@@ -51,11 +51,11 @@ because it includes the disk utilities.
    > Formatting a disk deletes its files. Continue only if `/dev/wdc` is the
    > blank 1 GiB disk you added.
 
-5. In the terminal on `files`, enter `sudo mkfs.ext4 -q /dev/wdc` to create an
+5. In the terminal on `storage`, enter `sudo mkfs.ext4 -q /dev/wdc` to create an
    ext4 filesystem.
 
    ```text
-   files ~ ⇒
+   storage ~ ⇒
    ```
 
    The shell prompt returns when the format finishes. Its text can vary.
@@ -74,11 +74,11 @@ because it includes the disk utilities.
    it only the first time.
 
 To create the same machine from the command bar, use
-[`spawn`](machines.md#spawn-create-machines) with `--extra-disk`. With the name
-`files` available, enter `spawn 1 lab --name files --no-net --extra-disk 1`.
+[`spawn`](machines.md#spawn-create-machines) with `--extra-disk`: enter
+`spawn 1 lab --name storage --no-net --extra-disk 1`.
 
 ```text
-booting files
+booting storage
 ```
 
 ## Browser storage
