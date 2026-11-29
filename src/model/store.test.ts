@@ -46,6 +46,26 @@ describe("dispatch", () => {
 });
 
 describe("subscribers", () => {
+	test("commit subscribers preserve reentrant transitions while render subscribers batch", () => {
+		const pending: (() => void)[] = [];
+		const store = createStore(emptyLab(), noEffects, (flush) => pending.push(flush));
+		const commits: number[] = [],
+			renders: number[] = [];
+		const stop = store.subscribe(() => {
+			commits.push(store.state.now);
+			if (store.state.now === 1) store.dispatchRuntime({ type: "tick", now: 2 });
+		}, "commit");
+		store.subscribe(() => renders.push(store.state.now));
+		store.dispatchRuntime({ type: "tick", now: 1 });
+		expect(commits).toEqual([1, 2]);
+		expect(renders).toEqual([]);
+		for (const flush of pending.splice(0)) flush();
+		expect(commits).toEqual([1, 2]);
+		expect(renders).toEqual([2]);
+		stop();
+		store.dispatchRuntime({ type: "tick", now: 3 });
+		expect(commits).toEqual([1, 2]);
+	});
 	test("are told synchronously after each commit, before the effects run, and see the new state", () => {
 		const order: string[] = [];
 		const store = createStore(emptyLab(), (effect) => order.push(effect.type));

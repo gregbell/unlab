@@ -16,7 +16,7 @@ export const sh = defineVerb({
 		return { machine: m.name, session };
 	},
 	describe: (plan) => `open ${plan.session}, another shell on ${plan.machine}, and move the keyboard to it`,
-	window: () => ({ kind: "terminal", max: false }),
+	window: (plan) => ({ kind: "terminal", session: plan.session, max: false }),
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/shell", machine: plan.machine });
 		deps.dispatch({ type: "cmd/focus", target: plan.session, mode: "plain" });

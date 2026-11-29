@@ -38,10 +38,10 @@ describe("focus", () => {
 			await lab.run(line);
 			return lab.store.state.log.at(-1)?.window;
 		};
-		expect(await asked("focus node2")).toEqual({ kind: "terminal", max: false });
-		expect(await asked("focus node1 --main")).toEqual({ kind: "terminal", max: false });
-		expect(await asked("focus node1 --max")).toEqual({ kind: "terminal", max: true });
-		expect(await asked("sh node1")).toEqual({ kind: "terminal", max: false });
+		expect(await asked("focus node2")).toEqual({ kind: "terminal", session: "node2:console", max: false });
+		expect(await asked("focus node1 --main")).toEqual({ kind: "terminal", session: "node1:console", max: false });
+		expect(await asked("focus node1 --max")).toEqual({ kind: "terminal", session: "node1:console", max: true });
+		expect(await asked("sh node1")).toEqual({ kind: "terminal", session: "node1:sh1", max: false });
 		expect(await asked("capture node1")).toEqual({ kind: "inspector" });
 		expect(await asked("ls")).toBeNull();
 	});

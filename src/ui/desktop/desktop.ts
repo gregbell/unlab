@@ -113,7 +113,7 @@ class Desktop extends UnlabElement {
 			const before = previous;
 			previous = this.#lab;
 			this.#follow(before, previous);
-		});
+		}, "commit");
 		if (this.#lab.view === "spawn") this.#launch("spawn");
 		else if (this.#lab.rail.length === 0) this.#windows.open("welcome");
 		if (this.#lab.agentPanel) this.#windows.open("agent");
@@ -164,13 +164,11 @@ class Desktop extends UnlabElement {
 		const command = next.log.at(-1);
 		const asked = before.log !== next.log && command?.outcome === "ok" ? command.window : null;
 		if (asked?.kind === "inspector") this.#windows.open("inspector");
-		if (asked?.kind === "terminal" && command?.source !== "button") {
-			const n = selectFocused(next),
-				session = n && next.machines[n]?.activeSession;
-			if (session) {
-				const w = this.#windows.showSession(session);
-				if (asked.max) this.#windows.maximise(w);
-			}
+		if (asked?.kind === "terminal" && command?.source !== "button" && next.sessions[asked.session]) {
+			const focused = selectFocused(next);
+			const keyboard = focused !== null && next.machines[focused]?.activeSession === asked.session;
+			const w = this.#windows.showSession(asked.session, keyboard);
+			if (asked.max) this.#windows.maximise(w);
 		}
 		if (next.view !== before.view) {
 			if (next.view === "spawn") {

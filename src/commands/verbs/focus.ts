@@ -26,7 +26,7 @@ export const focus = defineVerb({
 	},
 	example: { target: "node2", mode: "max" },
 	plan({ target: { target, machine, session }, mode }) {
-		return { target, machine: machine.name, session, mode };
+		return { target, machine: machine.name, session: session ?? machine.activeSession, mode };
 	},
 	describe(plan) {
 		switch (plan.mode) {
@@ -38,14 +38,11 @@ export const focus = defineVerb({
 				return `maximise ${plan.machine}, or restore it if it is maximised, and move the keyboard to ${plan.target}`;
 		}
 	},
-	window: (plan) => ({ kind: "terminal", max: plan.mode === "max" }),
+	window: (plan) => ({ kind: "terminal", session: plan.session, max: plan.mode === "max" }),
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/focus", target: plan.target, mode: plan.mode });
 		const { machine, session } = plan;
-		await deps.until(
-			(s) => holder(s) === machine && (session === null || s.machines[machine]?.activeSession === session),
-			ctx.signal,
-		);
+		await deps.until((s) => holder(s) === machine && s.machines[machine]?.activeSession === session, ctx.signal);
 		return { kind: "visible", text: `focused ${plan.target}`, data: null };
 	},
 });
