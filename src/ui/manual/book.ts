@@ -18,7 +18,7 @@ for (const [file, markdown] of Object.entries(sources)) {
 		href,
 		markdown,
 		title: /^# (.+)$/m.exec(markdown)?.[1] ?? name,
-		source: { path: directory + name, href: `${REPO_URL}/edit/main/${directory}${name}`, label: "Edit on GitHub" },
+		editLink: { href: `${REPO_URL}/edit/main/${directory}${name}`, label: "Edit on GitHub" },
 	});
 }
 

@@ -8,7 +8,7 @@ export interface BookPage {
 	href: string;
 	title: string;
 	markdown: string;
-	source?: { path: string; href: string; label: string };
+	editLink?: { href: string; label: string };
 }
 
 export interface Book {
@@ -163,11 +163,8 @@ class DocumentReader extends UnlabElement {
 					)}</ul>
 				</nav>
 				${
-					page.source
-						? html`<section class="reader-source" aria-label="Source"><h2 class="reader-label">Source</h2>
-					<p>${page.source.path}</p>
-					<a href=${page.source.href} target="_blank" rel="noopener noreferrer">${page.source.label}</a>
-				</section>`
+					page.editLink
+						? html`<a class="reader-edit" href=${page.editLink.href} target="_blank" rel="noopener noreferrer">${page.editLink.label}</a>`
 						: nothing
 				}
 			</aside>
