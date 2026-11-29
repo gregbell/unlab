@@ -2,7 +2,17 @@ import "./desktop.ts";
 import type { LitElement } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { type LabEvent, type LabState, type Store, selectFocused } from "../../model/index.ts";
+import { conditions } from "../../../test/support/conditions.ts";
+import {
+	AGENT_IDLE_MS,
+	DEFAULT_SWITCH,
+	type LabEvent,
+	type LabState,
+	NOTHING_CARRIED,
+	type PortNo,
+	type Store,
+	selectFocused,
+} from "../../model/index.ts";
 import {
 	addSwitch,
 	lab,
@@ -521,13 +531,20 @@ describe("the desktop as the lab changes", () => {
 });
 
 describe("an idle lab", () => {
-	it("leaves the topology, the closed command bar and a machine's SSH share as they are while its clock ticks", async () => {
+	it("draws nothing again as its clock ticks, though the status bar counts packets each second", async () => {
 		const { store, settle } = await desktop();
 		const node1 = document.querySelector<HTMLElement>('.dt-row[data-machine="node1"] .dt-device');
 		if (!node1) throw new Error("no node1 row");
 		await userEvent.click(node1);
 		expect(active()).toBe("node1 · Configuration");
-		const parts = ["unlab-topology", "unlab-command-bar", "unlab-share-ssh"].map((tag) => {
+		const parts = [
+			"unlab-desktop",
+			"unlab-topology",
+			"unlab-command-bar",
+			"unlab-share-ssh",
+			"unlab-rack",
+			"unlab-machine-config",
+		].map((tag) => {
 			const element = document.querySelector<LitElement>(tag);
 			if (!element) throw new Error(`no ${tag}`);
 			return vi.spyOn(element, "render");
@@ -539,9 +556,56 @@ describe("an idle lab", () => {
 		}
 		await new Promise((done) => setTimeout(done, 1200));
 		await settle();
-		expect(renders()).toEqual([0, 0, 0]);
+		expect(renders()).toEqual([0, 0, 0, 0, 0, 0]);
 		send(store, link("down", "node1"));
 		await settle();
-		expect(renders()[0]).toBeGreaterThan(0);
+		expect(renders()[1]).toBeGreaterThan(0);
+	});
+});
+
+describe("windows that show what the lab does not keep", () => {
+	it("count again each second what a cable with conditions has carried, in Switch details", async () => {
+		const impaired: LabEvent = {
+			type: "cmd/conditions",
+			changes: [{ port: { switch: DEFAULT_SWITCH, port: 1 as PortNo }, conditions: conditions({ delay: 50 }) }],
+		};
+		const mounted = await desktop(lab(spawn(2), ready(), impaired));
+		mounted.carried.set("switch0:1", { ...NOTHING_CARRIED, delivered: 3 });
+		const device = document.querySelector<HTMLElement>('.dt-row[data-switch="switch0"] .dt-device');
+		if (!device) throw new Error("no switch0 row");
+		await userEvent.click(device);
+		const carried = () =>
+			[...document.querySelectorAll('[aria-label="Ports on switch0"] td')].find((cell) =>
+				cell.textContent?.includes("delivered"),
+			)?.textContent;
+		await expect.poll(carried).toBe("delay 50 ms · 3 delivered · 0 dropped");
+		mounted.carried.set("switch0:1", { ...NOTHING_CARRIED, delivered: 7 });
+		await expect.poll(carried, { timeout: 2500 }).toBe("delay 50 ms · 7 delivered · 0 dropped");
+	});
+
+	it("say in SSH access that an agent works through the CLI, until it has been idle a while", async () => {
+		const { store, settle } = await desktop();
+		store.dispatchLink({ type: "cli/link", cli: { kind: "linked" } });
+		store.dispatchAgent({
+			type: "agent/call",
+			call: {
+				id: 1,
+				tool: "machines_list",
+				line: "ls",
+				status: "done",
+				preview: null,
+				actionLabel: null,
+				result: null,
+				at: store.state.now,
+				via: "cli",
+			},
+		});
+		await userEvent.click(page.getByRole("button", { name: "Lab menu" }));
+		await userEvent.click(page.getByRole("menuitem", { name: "SSH access" }));
+		await settle();
+		const status = () => document.querySelector(".dt-guide-status b")?.textContent;
+		expect(status()).toBe("cli: linked, agent active");
+		send(store, tick(store.state.now + AGENT_IDLE_MS + 1000));
+		await expect.poll(status).toBe("cli: linked");
 	});
 });

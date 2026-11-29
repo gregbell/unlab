@@ -90,6 +90,18 @@
 		outline: 0;
 		box-shadow: inset 0 -2px var(--link-hover);
 	}
+	/* These lay their parts out in the box around them, so the box keeps its flex layout. */
+	:is(
+		unlab-status-bar,
+		unlab-rack,
+		unlab-machine-config,
+		unlab-switch-details,
+		unlab-patch-form,
+		unlab-switch-form,
+		unlab-ssh-guide
+	) {
+		display: contents;
+	}
 	.dt-status {
 		margin-left: auto;
 		display: flex;
