@@ -137,7 +137,6 @@ class Desktop extends UnlabElement {
 		if (next.rail !== before.rail || next.switches !== before.switches) {
 			this.#windows.align(next);
 			if (this.#picked?.kind === "switch" && !next.switches.includes(this.#picked.name)) this.#picked = null;
-			this.#menus.follow(next);
 		}
 		if (before.rail.length === 0 && next.rail.length > 0) this.#windows.dismiss("welcome");
 		if (before.rail.length > 0 && next.rail.length === 0) this.#windows.open("welcome");
