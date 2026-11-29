@@ -87,7 +87,6 @@ function groupsOf(rows: readonly BarRow[]): Group[] {
  * lab's keyboard is the bar's (`ui/bar`), so no terminal takes keys.
  */
 export class UnlabCommandBar extends UnlabElement {
-	readonly #lab = new Select(this, (s: LabState) => s);
 	readonly #lastLine = new Select(this, (s) => s.log.at(-1)?.line ?? null);
 	#bar: BarState = RESTING;
 	#lastUpdatedBar: BarState = RESTING;
@@ -95,6 +94,12 @@ export class UnlabCommandBar extends UnlabElement {
 	#returnTo: HTMLElement | null = null;
 	#stopConfirming: (() => void) | null = null;
 	readonly #runs = new Map<number, AbortController>();
+
+	constructor() {
+		super();
+		// Closed, the bar shows nothing of the lab but its last line, so a clock tick leaves it alone.
+		new Select(this, (s) => (this.#bar.open ? s : null));
+	}
 
 	get #input(): HTMLInputElement | null {
 		return this.querySelector(`#${INPUT}`);
@@ -138,7 +143,7 @@ export class UnlabCommandBar extends UnlabElement {
 
 	override render(): TemplateResult {
 		const bar = this.#bar;
-		const lab = this.#lab.value;
+		const lab = this.app.store.state;
 		const view = bar.open ? barView(bar, lab, this.app.commands.registry) : null;
 		const chosen = view?.chosen ?? null;
 		const hint = view

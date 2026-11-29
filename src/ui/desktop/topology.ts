@@ -7,14 +7,14 @@ import {
 	type PortHolder,
 	type PortNo,
 	type PortRef,
+	type PortView,
 	type PortVlanView,
 	type SwitchName,
 	selectPorts,
-	selectStorm,
 	treeWord,
 } from "../../model/index.ts";
 import { type NicName, nicName } from "../../net/index.ts";
-import { UnlabElement } from "../base/index.ts";
+import { Select, UnlabElement } from "../base/index.ts";
 
 export type Device = { kind: "switch"; name: SwitchName } | { kind: "machine"; name: MachineName };
 export type Selection = Device | { kind: "port"; name: SwitchName; port: PortNo };
@@ -89,19 +89,61 @@ interface Plan {
 	wires: readonly Wire[];
 }
 
-function plan(lab: LabState): Plan {
+/** What the map is drawn from. A tick of the clock changes none of it. */
+interface Drawn {
+	readonly machines: LabState["machines"];
+	readonly rail: LabState["rail"];
+	readonly switches: LabState["switches"];
+	readonly switchCables: LabState["switchCables"];
+	readonly storms: LabState["storms"];
+	/** Each switch's ports, in the order of `switches`. */
+	readonly ports: readonly (readonly PortView[])[];
+}
+
+const drawnOf = (lab: LabState): Drawn => ({
+	machines: lab.machines,
+	rail: lab.rail,
+	switches: lab.switches,
+	switchCables: lab.switchCables,
+	storms: lab.storms,
+	ports: lab.switches.map((on) => selectPorts(on)(lab)),
+});
+
+const sameDrawn = (a: Drawn, b: Drawn) =>
+	a.machines === b.machines &&
+	a.rail === b.rail &&
+	a.switches === b.switches &&
+	a.switchCables === b.switchCables &&
+	a.storms === b.storms &&
+	a.ports.length === b.ports.length &&
+	a.ports.every((ports, i) => ports === b.ports[i]);
+
+const portsOf = (drawn: Drawn, on: SwitchName) => drawn.ports[drawn.switches.indexOf(on)] ?? [];
+
+/** The map and what it is drawn from, kept as they are until one of its inputs changes. */
+function planner(): (lab: LabState) => { readonly drawn: Drawn; readonly plan: Plan } {
+	let last: { readonly drawn: Drawn; readonly plan: Plan } | null = null;
+	return (lab) => {
+		const drawn = drawnOf(lab);
+		if (last && sameDrawn(last.drawn, drawn)) return last;
+		last = { drawn, plan: plan(drawn) };
+		return last;
+	};
+}
+
+function plan(lab: Drawn): Plan {
 	const devices: Device[] = [
 		...lab.switches.map((name) => ({ kind: "switch" as const, name })),
 		...lab.rail.map((name) => ({ kind: "machine" as const, name })),
 	];
 	const at = (ref: PortRef): End => {
-		const view = selectPorts(ref.switch)(lab).find((p) => p.port === ref.port);
+		const view = portsOf(lab, ref.switch).find((p) => p.port === ref.port);
 		const tree = treeWord(view?.tree);
 		return { name: ref.switch, label: `${ref.switch} port ${ref.port}`, port: ref.port, vlan: view?.vlan, tree };
 	};
 	const edges: Edge[] = [
 		...lab.switches.flatMap((on) =>
-			selectPorts(on)(lab).flatMap((p) =>
+			portsOf(lab, on).flatMap((p) =>
 				p.machine
 					? [
 							{
@@ -120,7 +162,7 @@ function plan(lab: LabState): Plan {
 		...lab.switchCables.map(({ ends: [a, b], link }) => ({
 			ends: [at(a), at(b)] as const,
 			link,
-			conditions: selectPorts(a.switch)(lab).find((p) => p.port === a.port)?.conditions,
+			conditions: portsOf(lab, a.switch).find((p) => p.port === a.port)?.conditions,
 		})),
 	];
 	const named = new Map(devices.map((device) => [device.name as string, device]));
@@ -229,7 +271,7 @@ function path(a: Spot, b: Spot, { index, of }: Wire): string {
 	return `M ${ax} ${ay} H ${x1} C ${mid} ${ay}, ${mid} ${by}, ${x2} ${by} H ${bx}`;
 }
 
-function mapOf({ groups, wires }: Plan, lab: LabState, selected: Selection | null, pick: (s: Selection) => void) {
+function mapOf({ groups, wires }: Plan, lab: Drawn, selected: Selection | null, pick: (s: Selection) => void) {
 	const edges = wires.map(({ edge }) => edge);
 	const node = (d: Device) => {
 		const m = d.kind === "machine" ? lab.machines[d.name] : null;
@@ -238,7 +280,7 @@ function mapOf({ groups, wires }: Plan, lab: LabState, selected: Selection | nul
 		const marked = impaired ? ` · ${IMPAIRED}` : "";
 		const meta =
 			d.kind === "switch"
-				? `${selectPorts(d.name)(lab).filter((port) => port.state !== "empty").length} / 8 ports${selectStorm(d.name)(lab) ? " · storming" : ""}${marked}`
+				? `${portsOf(lab, d.name).filter((port) => port.state !== "empty").length} / 8 ports${lab.storms[d.name] ? " · storming" : ""}${marked}`
 				: `${m?.spec.image ?? ""}${marked}`;
 		const words = sidesAt(edges, d.name).map(sideWords);
 		const loops = edges.filter((edge) => edge.ends.every((end) => end.name === d.name)).length;
@@ -268,15 +310,13 @@ function mapOf({ groups, wires }: Plan, lab: LabState, selected: Selection | nul
  */
 export class UnlabTopology extends UnlabElement {
 	static override properties = {
-		lab: { attribute: false },
 		selected: { attribute: false },
 		pick: { attribute: false },
 	};
-	declare lab: LabState;
 	declare selected: Selection | null;
 	declare pick: (selection: Selection) => void;
 
-	#plan: Plan = { groups: [], wires: [] };
+	readonly #map = new Select(this, planner());
 	readonly #resized = new ResizeObserver(() => this.#draw());
 
 	override connectedCallback(): void {
@@ -289,12 +329,9 @@ export class UnlabTopology extends UnlabElement {
 		super.disconnectedCallback();
 	}
 
-	protected override willUpdate(): void {
-		this.#plan = plan(this.lab);
-	}
-
 	override render() {
-		return mapOf(this.#plan, this.lab, this.selected, this.pick);
+		const { plan, drawn } = this.#map.value;
+		return mapOf(plan, drawn, this.selected, this.pick);
 	}
 
 	protected override updated(): void {
@@ -313,7 +350,7 @@ export class UnlabTopology extends UnlabElement {
 		if (!drawing) return;
 		const at = spots(drawing);
 		for (const [i, line] of [...drawing.querySelectorAll(".wire")].entries()) {
-			const wire = this.#plan.wires[i];
+			const wire = this.#map.value.plan.wires[i];
 			const a = wire && at.get(wire.edge.ends[0].name);
 			const b = wire && at.get(wire.edge.ends[1].name);
 			const d = a && b && path(a, b, wire);

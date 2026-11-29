@@ -1,10 +1,12 @@
 import "./desktop.ts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { LitElement } from "lit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { type LabEvent, type LabState, type Store, selectFocused } from "../../model/index.ts";
 import {
 	addSwitch,
 	lab,
+	link,
 	type Mounted,
 	mount,
 	ready,
@@ -13,6 +15,7 @@ import {
 	spawn,
 	stopped,
 	switchNamed,
+	tick,
 	unmountAll,
 } from "../base/testing.ts";
 
@@ -514,5 +517,31 @@ describe("the desktop as the lab changes", () => {
 		await settle();
 		expect(store.state.agentPanel).toBe(false);
 		expect(win("WebMCP")).toBeNull();
+	});
+});
+
+describe("an idle lab", () => {
+	it("leaves the topology, the closed command bar and a machine's SSH share as they are while its clock ticks", async () => {
+		const { store, settle } = await desktop();
+		const node1 = document.querySelector<HTMLElement>('.dt-row[data-machine="node1"] .dt-device');
+		if (!node1) throw new Error("no node1 row");
+		await userEvent.click(node1);
+		expect(active()).toBe("node1 · Configuration");
+		const parts = ["unlab-topology", "unlab-command-bar", "unlab-share-ssh"].map((tag) => {
+			const element = document.querySelector<LitElement>(tag);
+			if (!element) throw new Error(`no ${tag}`);
+			return vi.spyOn(element, "render");
+		});
+		const renders = () => parts.map((render) => render.mock.calls.length);
+		for (let i = 0; i < 3; i++) {
+			send(store, tick(store.state.now + 1000));
+			await settle();
+		}
+		await new Promise((done) => setTimeout(done, 1200));
+		await settle();
+		expect(renders()).toEqual([0, 0, 0]);
+		send(store, link("down", "node1"));
+		await settle();
+		expect(renders()[0]).toBeGreaterThan(0);
 	});
 });

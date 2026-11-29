@@ -1165,7 +1165,7 @@ class Desktop extends UnlabElement {
 			<unlab-mac-table .switch=${name}></unlab-mac-table></div>`;
 	}
 	private topologyBody() {
-		return html`<unlab-topology class="dt-map n-network" .lab=${this.lab} .selected=${this.picked} .pick=${this.pickOnMap}></unlab-topology>`;
+		return html`<unlab-topology class="dt-map n-network" .selected=${this.picked} .pick=${this.pickOnMap}></unlab-topology>`;
 	}
 	private patchForm() {
 		const nics = this.lab.rail.flatMap((n) => this.lab.machines[n]?.spec.nics.map((_, i) => `${n}:eth${i}`) ?? []);
