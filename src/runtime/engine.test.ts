@@ -28,8 +28,9 @@ import {
 import { defaultAddress, isForBridges } from "../net/index.ts";
 import { createEngine, ExecRefused } from "./engine.ts";
 import { Fabric } from "./fabric.ts";
+import type { MarkSource } from "./mark-store.ts";
 import type { CopyJob, CopyReport } from "./protocol.ts";
-import type { LineMark, MarkSource, Screen, ScreenIo, Screens } from "./screens.ts";
+import type { LineMark, Screen, ScreenIo, Screens } from "./screens.ts";
 import { createShellTracker } from "./shell-tracker.ts";
 import type { StartVm, Tty, Vm, VmBoot, VmRef, VmSink } from "./vm.ts";
 
