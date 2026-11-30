@@ -13,14 +13,14 @@ newest first. As you type, the bar suggests values for the word at the cursor.
 The preview shows what the completed line would do in the current lab, including
 defaults.
 
-| Key                         | Effect                                                                                                                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tab                         | Insert the selected suggestion. After an error, insert the suggested correction so you can edit it.                                                                             |
-| Up, Down                    | Move between suggestions. From an empty line, Up recalls lines that you ran from the bar. Down moves forward through that history.                                              |
-| Enter                       | Accept a suggestion or run the current line. The hint beside the input shows which. On an error with a suggested correction, take the correction and submit the corrected line. |
-| Ctrl+Enter or Command+Enter | Submit the line and keep the bar open after a change you can see on the desktop.                                                                                                |
-| 1 through 8                 | From an empty bar, focus the machine in that position in the [rack's list of machines](the-desktop.md#rack-manager-and-configuration), if available.                            |
-| Escape                      | At a confirmation, return to the line. Otherwise close the bar.                                                                                                                 |
+| Key                         | Effect                                                                                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Tab                         | Insert the selected suggestion. After an error, insert the suggested correction so you can edit it.                                                                                                                      |
+| Up, Down                    | Move between suggestions, wrapping at either end. On an empty line, the recent lines sit above the commands, so Up from the first command reaches them. Tab or Enter puts the selected line in the input to edit or run. |
+| Enter                       | Accept a suggestion or run the current line. The hint beside the input shows which. On an error with a suggested correction, take the correction and submit the corrected line.                                          |
+| Ctrl+Enter or Command+Enter | Submit the line and keep the bar open after a change you can see on the desktop.                                                                                                                                         |
+| 1 through 8                 | From an empty bar, focus the machine in that position in the [rack's list of machines](the-desktop.md#rack-manager-and-configuration), if available.                                                                     |
+| Escape                      | At a confirmation, return to the line. Otherwise close the bar.                                                                                                                                                          |
 
 ## Command syntax
 
