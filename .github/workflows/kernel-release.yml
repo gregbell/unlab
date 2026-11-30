@@ -1,8 +1,8 @@
 name: Release the kernel
 
-# Run by hand from the Actions tab. It builds the unLAB kernel from main with scripts/build-kernel.sh, records its report
+# Run by hand from the Actions tab. It builds the unLAB kernel from the chosen branch with scripts/build-kernel.sh, records its report
 # beside upstream's own kernel and, unless "publish" is unticked, publishes it as the next release kernel-<n>, with its
-# source. No push starts it. See "Release the kernel" in the README.
+# source. A branch that moves the unkernel package builds there, so its pull request pins the kernel it makes. No push starts it. See "Release the kernel" in the README.
 on:
   workflow_dispatch:
     inputs:
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    if: github.actor == github.repository_owner
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
