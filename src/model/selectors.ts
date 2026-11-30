@@ -288,13 +288,3 @@ export const selectRecent: (state: LabState) => readonly LogEntry[] = memo(
 			.slice(-3)
 			.reverse(),
 );
-
-/** Lines typed in the bar, newest first. The up arrow walks back through them. */
-export const selectBarHistory: (state: LabState) => readonly string[] = memo(
-	(s) => [s.log],
-	(log) =>
-		log
-			.filter((entry) => entry.source === "bar")
-			.map((entry) => entry.line)
-			.reverse(),
-);

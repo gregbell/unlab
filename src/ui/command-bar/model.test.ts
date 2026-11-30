@@ -541,23 +541,28 @@ describe("the keyboard map, bar rows", () => {
 		expect(h.take()).toEqual([{ type: "pass" }]);
 	});
 
-	it("Up on an empty input walks back through lines typed in the bar, and Down walks forward", async () => {
+	it("Up and Down on an empty input move through one list, up from the verbs into recent", async () => {
 		const h = await harness();
 		await h.lab.run("link down node3");
 		await h.lab.run("ls", "agent");
-		await h.lab.run("link up node3");
-		h.press({ kind: "open" }, { kind: "up" });
-		expect(h.bar).toMatchObject({ text: "link up node3" });
-		h.press({ kind: "up" });
-		expect(h.bar).toMatchObject({ text: "link down node3" });
-		h.press({ kind: "up" });
-		expect(h.bar).toMatchObject({ text: "spawn 3 alpine" });
-		h.press({ kind: "up" });
-		expect(h.bar).toMatchObject({ text: "spawn 3 alpine" });
+		const chosen = () => {
+			const view = h.view();
+			const row = view.chosen === null ? undefined : view.rows[view.chosen];
+			return row?.kind === "recent" ? row.line : row?.kind === "verb" ? row.name : null;
+		};
+		h.press({ kind: "open" });
+		expect(chosen()).toBe("spawn");
 		h.press({ kind: "down" }, { kind: "down" });
-		expect(h.bar).toMatchObject({ text: "link up node3" });
-		h.press({ kind: "down" });
-		expect(h.bar).toMatchObject({ text: "", history: null });
+		expect(chosen()).toBe("ls");
+		h.press({ kind: "up" });
+		expect(chosen()).toBe("rm");
+		h.press({ kind: "up" }, { kind: "up" });
+		expect(chosen()).toBe("spawn 3 alpine");
+		h.press({ kind: "up" });
+		expect(chosen()).toBe("link down node3");
+		expect(h.bar).toMatchObject({ text: "" });
+		h.press({ kind: "enter", keepOpen: false });
+		expect(h.bar).toMatchObject({ text: "link down node3" });
 	});
 
 	it("Tab accepts the chosen suggestion and adds a space; with none it lets focus move on", async () => {

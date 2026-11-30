@@ -22,7 +22,7 @@ import {
 	type Suggestion,
 	tokenize,
 } from "../../commands/index.ts";
-import { type LabState, type SessionId, type Source, selectBarHistory, selectRecent } from "../../model/index.ts";
+import { type LabState, type SessionId, type Source, selectRecent } from "../../model/index.ts";
 
 type Report = Extract<Result, { readonly kind: "report" }>;
 
@@ -45,8 +45,6 @@ export interface OpenBar {
 	readonly mode: BarMode;
 	/** The chosen row; null means the default for what is shown. */
 	readonly chosen: number | null;
-	/** While walking back through bar history with the up arrow: how far back. */
-	readonly history: number | null;
 	/** Run ids only go up, so a late result for an old run is recognised and dropped. */
 	readonly runs: number;
 }
@@ -422,11 +420,11 @@ export function barView(bar: OpenBar, lab: LabState, registry: Registry): BarVie
 const TYPING: BarMode = { kind: "typing" };
 
 function opened(runs: number, text = ""): OpenBar {
-	return { open: true, text, caret: text.length, mode: TYPING, chosen: null, history: null, runs };
+	return { open: true, text, caret: text.length, mode: TYPING, chosen: null, runs };
 }
 
 function typing(bar: OpenBar, text: string, caret = text.length): OpenBar {
-	return { ...bar, text, caret, mode: TYPING, chosen: null, history: null };
+	return { ...bar, text, caret, mode: TYPING, chosen: null };
 }
 
 function done(bar: BarState, ...effects: BarEffect[]): BarStep {
@@ -453,7 +451,6 @@ function run(
 		...(keepOpen ? { text: "", caret: 0 } : {}),
 		mode: { kind: "running", run: id, line, keepOpen },
 		chosen: null,
-		history: null,
 		runs: id,
 	};
 	return done(next, { type: "run", run: id, line, source, approval });
@@ -556,22 +553,11 @@ function settled(bar: OpenBar, id: number, result: Result | LineError): BarStep 
 function up(bar: OpenBar, lab: LabState, registry: Registry): BarStep {
 	if (bar.mode.kind === "result") return done(typing(bar, bar.mode.line));
 	if (bar.mode.kind !== "typing") return done(bar);
-	const history = selectBarHistory(lab);
-	if (bar.history !== null || bar.text === "") {
-		const back = bar.history === null ? 0 : Math.min(bar.history + 1, history.length - 1);
-		const line = history[back];
-		return line === undefined ? done(bar) : done({ ...typing(bar, line), history: back });
-	}
 	return move(bar, read(bar, lab, registry), -1);
 }
 
 function down(bar: OpenBar, lab: LabState, registry: Registry): BarStep {
 	if (bar.mode.kind !== "typing") return done(bar);
-	if (bar.history !== null) {
-		if (bar.history === 0) return done(typing(bar, ""));
-		const back = bar.history - 1;
-		return done({ ...typing(bar, selectBarHistory(lab)[back] ?? ""), history: back });
-	}
 	return move(bar, read(bar, lab, registry), 1);
 }
 

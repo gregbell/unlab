@@ -19,7 +19,6 @@ import {
 import {
 	machineLink,
 	selectAgentIndicator,
-	selectBarHistory,
 	selectCliSegment,
 	selectNames,
 	selectPorts,
@@ -231,10 +230,6 @@ describe("recent and history", () => {
 			["exec node1 -- ping -c 2 -W 1 10.88.0.13", "agent"],
 		]);
 		expect(selectRecent(emptyLab())).toEqual([]);
-	});
-
-	test("bar history is the lines typed in the bar, newest first", () => {
-		expect(selectBarHistory(s)).toEqual(["link down node3", "ls", "spawn 3 alpine --net switch0"]);
 	});
 });
 

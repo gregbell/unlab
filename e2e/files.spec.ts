@@ -196,7 +196,7 @@ test("a person writes a line from the bar, which says what it will do and did", 
 	expect(await sum(page, "/etc/app/rc")).toBe(sha256(line));
 
 	await page.keyboard.press("Control+/");
-	await page.keyboard.press("ArrowUp");
+	await page.getByRole("option", { name: /^write node1 \/etc\/app\/rc / }).click();
 	await expect(page.getByRole("combobox")).toHaveValue(`write node1 /etc/app/rc --mode 600 -- ${line}`);
 	await page.keyboard.press("Escape");
 
