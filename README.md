@@ -677,8 +677,10 @@ the tree again and builds the kernel from scratch.
 Each release adds the config for one feature group.
 
 1. In **Actions**, choose **Release the kernel**, then **Run workflow** on
-   `main`. It refuses any branch but `main`, and anyone but the owner. To build
-   without publishing, untick **publish**.
+   `main`, or on the branch of a pull request that moves the `unkernel` package.
+   That pull request then pins the kernel it built, so the package and the
+   kernel change together. It refuses anyone but the owner. To build without
+   publishing, untick **publish**.
 2. The run's summary compares the new kernel with upstream's `unkernel.wasm`:
    size, gzipped size, boot time, SHA-256, banner, and whether the two files are
    identical. It also compares it with the release before it, which is the
