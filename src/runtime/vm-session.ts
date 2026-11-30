@@ -303,7 +303,7 @@ export function createVmSession(host: VmHost): VmSession {
 		const backend = c.gateway && !host.internet ? new GatewayBackend(packageBackend()) : undefined;
 		const reach = c.gateway ? (backend ?? host.internet?.()) : undefined;
 		const stack = reach && new NetStack({ mac: c.macs[0], backend: reach });
-		const gateway = stack && backend ? new PingingGateway(stack, (to) => backend.ping(to)) : stack;
+		const gateway = stack && backend ? new PingingGateway(stack, (to) => backend.echo(to)) : stack;
 		link = new MachineLink({ n: c.n, name: c.name, gateway: backend, dial: host.dial, programs: host.programs });
 		link.link(linkTarget);
 

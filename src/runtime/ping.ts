@@ -1,5 +1,5 @@
 // Echo requests to the internet, through the CLI. unkernel's gateway answers
-// those for its own two addresses and drops the rest, as it has no way to
+// those for its own two addresses and refuses the rest, as it has no way to
 // send them. While a CLI is linked, this one sends them on: the CLI pings the
 // address from its computer, and the reply is made here from the request, with
 // the far end's TTL, once the far end has answered. So the time a guest sees is
