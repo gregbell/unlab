@@ -548,15 +548,18 @@ describe("<unlab-command-bar> keys", () => {
 		await expect.poll(isOpen).toBe(false);
 	});
 
-	it("walks back through lines typed in the bar with the up arrow", async () => {
+	it("moves down the list and back up into recent with the arrows, leaving the line empty", async () => {
 		await mountBar(withHistory());
 		await openByClick();
-		await userEvent.keyboard("{ArrowUp}");
-		expect(input().value).toBe("link down node3");
-		await userEvent.keyboard("{ArrowUp}");
-		expect(input().value).toBe("spawn 3 alpine --net switch0");
-		await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+		await userEvent.keyboard("{ArrowDown}");
+		expect(text('[aria-selected="true"] .verb')).toBe("rm");
+		await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+		expect(text('[aria-selected="true"]')).toMatch(/^spawn 3 alpine --net switch0/);
+		await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+		expect(text('[aria-selected="true"]')).toMatch(/^link down node3/);
 		expect(input().value).toBe("");
+		await userEvent.keyboard("{Enter}");
+		expect(input().value).toBe("link down node3");
 	});
 
 	it("runs and stays open with an empty input on Ctrl+Enter", async () => {
