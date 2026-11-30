@@ -109,6 +109,7 @@ export const mark = (w: Win): Icon =>
 export const cap = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi));
 const rect = (b: Box) => `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
 const edges = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
+const PUSH = 24;
 
 export interface WindowsHost extends ReactiveControllerHost, HTMLElement {
 	readonly app: AppServices;
@@ -138,7 +139,7 @@ export class WindowManager implements ReactiveController {
 	readonly #flights = new Map<string, { animation?: Animation }>();
 	readonly #observer: ResizeObserver;
 	#clean = new AbortController();
-	#drag: { w: Win; before: Box; start: Point; dir: string; pointerId: number } | null = null;
+	#drag: { w: Win; before: Box; start: Point; dir: string; pointerId: number; insideY: number } | null = null;
 	#snap: "left" | "right" | "full" | null = null;
 
 	constructor(host: WindowsHost, focus: (session: SessionId) => void) {
@@ -535,7 +536,14 @@ export class WindowManager implements ReactiveController {
 		e.preventDefault();
 		this.windowEl(w)?.focus({ preventScroll: true });
 		this.#snap = null;
-		this.#drag = { w, before: this.#box(w), start: { x: e.clientX, y: e.clientY }, dir, pointerId: e.pointerId };
+		this.#drag = {
+			w,
+			before: this.#box(w),
+			start: { x: e.clientX, y: e.clientY },
+			dir,
+			pointerId: e.pointerId,
+			insideY: e.clientY,
+		};
 	}
 
 	readonly #move = (e: PointerEvent) => {
@@ -543,19 +551,35 @@ export class WindowManager implements ReactiveController {
 		if (!d || d.pointerId !== e.pointerId) return;
 		let dx = e.clientX - d.start.x,
 			dy = e.clientY - d.start.y;
-		if (d.w.state === "max") {
+		if (d.w.state === "max" || (d.w.side && !d.dir)) {
 			if (Math.abs(dx) + Math.abs(dy) < 5) return;
+			const from = d.before;
 			d.w.state = "open";
 			delete d.w.side;
-			d.before = this.#fit({ ...d.w, x: e.clientX - (d.start.x / this.area.w) * d.w.w, y: 0 });
+			d.before = this.#fit({ ...d.w, x: e.clientX - ((d.start.x - from.x) / from.w) * d.w.w, y: 0 });
 			d.start = { x: e.clientX, y: e.clientY };
 			dx = dy = 0;
 		}
 		if (dx || dy) delete d.w.side;
 		if (d.dir) Object.assign(d.w, this.#fit(resized(d.before, d.dir, dx, dy)));
 		else {
-			Object.assign(d.w, this.#fit({ ...d.before, x: d.before.x + dx, y: d.before.y + dy }));
-			this.#snap = e.clientY <= 46 ? "full" : e.clientX < 10 ? "left" : e.clientX > innerWidth - 10 ? "right" : null;
+			const x = d.before.x + dx,
+				moved = this.#fit({ ...d.before, x, y: d.before.y + dy }),
+				side = x < 0 ? "left" : x + moved.w > this.area.w ? "right" : null,
+				over = side === "left" ? -x : x + moved.w - this.area.w;
+			if (!side) d.insideY = e.clientY;
+			Object.assign(d.w, moved);
+			// A push counts from where the window met the side, so a window pinned on both sides needs a mostly sideways drag.
+			this.#snap =
+				e.clientY <= 46
+					? "full"
+					: e.clientX < 10
+						? "left"
+						: e.clientX > innerWidth - 10
+							? "right"
+							: over >= PUSH && (this.#snap === side || over >= Math.abs(e.clientY - d.insideY))
+								? side
+								: null;
 		}
 		this.#host.requestUpdate();
 	};
@@ -569,12 +593,8 @@ export class WindowManager implements ReactiveController {
 
 	readonly #up = (e: PointerEvent) => {
 		if (this.#drag?.pointerId !== e.pointerId) return;
-		if (this.#drag && this.#snap) {
-			const w = this.#drag.w,
-				a = this.area;
-			if (this.#snap === "full") w.state = "max";
-			else Object.assign(w, { side: this.#snap, x: this.#snap === "left" ? 0 : a.w / 2, y: 0, w: a.w / 2, h: a.h });
-		}
+		if (this.#snap === "full") this.#drag.w.state = "max";
+		else if (this.#snap) this.#drag.w.side = this.#snap;
 		this.#snap = null;
 		this.#drag = null;
 		this.changed();

@@ -362,6 +362,79 @@ describe("the desktop's windows", () => {
 		expect(boxOf("Rack manager")).toEqual({ x: 0, y: 0, w: work.clientWidth / 2, h: work.clientHeight });
 	});
 
+	for (const side of ["left", "right"] as const)
+		it(`snaps a window pushed 24px past the work area's ${side} side, not one pushed 23px`, async () => {
+			const { settle } = await desktop();
+			const work = document.querySelector<HTMLElement>(".dt-work");
+			if (!work) throw new Error("no work area");
+			const before = boxOf("Rack manager");
+			const pinned = side === "left" ? 0 : work.clientWidth - before.w;
+			const title = titleOf("Rack manager");
+			const r = title.getBoundingClientRect();
+			const x = r.left + r.width / 2,
+				y = r.top + 8;
+			const past = (n: number) => x + pinned - before.x + (side === "left" ? -n : n);
+			pointer("pointerdown", title, x, y);
+			pointer("pointermove", window, past(23), y);
+			await settle();
+			expect(document.querySelector(".dt-snap")).toBeNull();
+			expect(boxOf("Rack manager")).toEqual({ ...before, x: pinned });
+			pointer("pointermove", window, past(24), y);
+			await settle();
+			expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe(side);
+			pointer("pointerup", window, past(24), y);
+			await settle();
+			expect(boxOf("Rack manager")).toEqual({
+				x: side === "left" ? 0 : work.clientWidth / 2,
+				y: 0,
+				w: work.clientWidth / 2,
+				h: work.clientHeight,
+			});
+		});
+
+	it("snaps a window dragged 250px down and then 50px past the work area's left side", async () => {
+		const { settle } = await desktop();
+		const work = document.querySelector<HTMLElement>(".dt-work");
+		if (!work) throw new Error("no work area");
+		const before = boxOf("Rack manager");
+		const title = titleOf("Rack manager");
+		const r = title.getBoundingClientRect();
+		const x = r.left + r.width / 2,
+			y = r.top + 8;
+		pointer("pointerdown", title, x, y);
+		pointer("pointermove", window, x, y + 250);
+		pointer("pointermove", window, x - before.x - 50, y + 250);
+		await settle();
+		expect(document.querySelector<HTMLElement>(".dt-snap")?.dataset.side).toBe("left");
+		pointer("pointerup", window, x - before.x - 50, y + 250);
+		await settle();
+		expect(boxOf("Rack manager")).toEqual({ x: 0, y: 0, w: work.clientWidth / 2, h: work.clientHeight });
+	});
+
+	for (const drift of [-40, 40])
+		it(`moves a full-width window down with ${drift}px of sideways drift without snapping it to a half`, async () => {
+			const { settle } = await desktop();
+			const work = document.querySelector<HTMLElement>(".dt-work");
+			const corner = win("Rack manager")?.querySelector('[data-edge="se"]');
+			if (!work || !corner) throw new Error("no work area or corner");
+			const c = corner.getBoundingClientRect();
+			pointer("pointerdown", corner, c.left + 2, c.top + 2);
+			pointer("pointermove", window, c.left + 2 + 2 * work.clientWidth, c.top + 2);
+			pointer("pointerup", window, c.left + 2 + 2 * work.clientWidth, c.top + 2);
+			await settle();
+			expect(boxOf("Rack manager")).toMatchObject({ x: 0, w: work.clientWidth });
+			const r = titleOf("Rack manager").getBoundingClientRect();
+			const x = r.left + r.width / 2,
+				y = r.top + 8;
+			pointer("pointerdown", titleOf("Rack manager"), x, y);
+			pointer("pointermove", window, x + drift, y + 200);
+			await settle();
+			expect(document.querySelector(".dt-snap")).toBeNull();
+			pointer("pointerup", window, x + drift, y + 200);
+			await settle();
+			expect(boxOf("Rack manager")).toMatchObject({ x: 0, w: work.clientWidth });
+		});
+
 	it("sends a minimized window to the dock, and restores it from there", async () => {
 		await desktop();
 		await userEvent.click(page.getByRole("button", { name: "Minimize Rack manager" }));

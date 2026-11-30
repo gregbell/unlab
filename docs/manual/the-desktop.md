@@ -97,7 +97,9 @@ shell has exited, choose one of the sessions that still exists.
 
 Drag a title bar to move a window. Drag an edge or corner to resize it. Drag the
 title bar to the left or right edge of the desktop for a half-width window, or
-to the top to maximize it. Double-click the title bar to switch between the
+to the top to maximize it. A shaded outline shows where the window goes when you
+release it. Drag a half-width or maximized window by its title bar to give it
+back its previous size. Double-click the title bar to switch between the
 maximized and previous sizes.
 
 Use **Minimize** to put a window in the dock. Select its dock button to bring it
