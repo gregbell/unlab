@@ -1,29 +1,29 @@
 {
-  "unkernel": "0.2.0-261124-c08e977",
-  "release": "https://github.com/pithings/unkernel/releases/download/v0.2.0-261124-c08e977/",
+  "unkernel": "0.3.0-261129-61519ce",
+  "release": "https://github.com/pithings/unkernel/releases/download/v0.3.0-261129-61519ce/",
   "abi": 4,
-  "base": "base-4bd86cee9865eecd",
+  "base": "base-ef17bde420866ee4",
   "kernel": {
-    "name": "kernel-5",
+    "name": "kernel-6",
     "file": "unlab-kernel.wasm",
-    "size": 13551017,
-    "sha256": "38fdbfebd872a2f4a86b89cd68232d4765966e65db2b633c2cad06d4cab9880e",
-    "release": "https://github.com/gregbell/unlab/releases/download/kernel-5/"
+    "size": 15000106,
+    "sha256": "0b4c26a215258e63c88c96d8143cd5b258b977aa10b2859a215033ae52418d51",
+    "release": "https://github.com/gregbell/unlab/releases/download/kernel-6/"
   },
   "distros": [
     {
       "name": "alpine",
       "file": "alpine.erofs",
       "size": 4046848,
-      "sha256": "bb9bed60c5d5418dc35b23ed69112882df7a7c5ae878490fc45a82fc5c28ffab",
-      "image": "alpine-3.24.4-7ab2d6761e667913"
+      "sha256": "22e7226a1025ae2bdac7bc82c3508f037c20f73056fe0c8e8b1ae8c0a93b4095",
+      "image": "alpine-3.24.4-328110ac224f95c9"
     },
     {
       "name": "debian",
       "file": "debian.erofs",
-      "size": 72843264,
-      "sha256": "93988579bcdb3af804b7a0b7d48bb2dc8a49556522667681aae09b51c9fca2eb",
-      "image": "debian-13.7-abeed3a39d8a188d"
+      "size": 77791232,
+      "sha256": "3287d779063081d036e1e616ef0b41c601736ad46ad778ad048644a26eaa7450",
+      "image": "debian-13.7-d52108f96c62d403"
     },
     {
       "name": "lab",

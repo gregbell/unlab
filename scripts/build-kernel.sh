@@ -4,7 +4,7 @@
 # kernel/kw_smp.config for the multi-CPU kernel) and patches: those in
 # kernel/patches/*.patch to upstream's repository, and those in
 # kernel/patches/linux/*.patch to Linux after upstream's series, each in name
-# order.
+# order. Upstream's series goes in the order of its series file.
 # It is packed as upstream packs its own unkernel.wasm: the one-CPU kernel,
 # with the patch to the multi-CPU kernel, the base initramfs and the data
 # disk template in custom sections. The last two are copied from the pinned
@@ -67,9 +67,10 @@ fi
 # Linux at upstream's base commit with upstream's series, made as upstream's
 # kernel/build.sh makes it, then unLAB's patches. A tree made from other
 # patches is made again.
+mapfile -t upstream_patches < <(sed "s|^|$src/kernel/patches/linux/|" "$src/kernel/patches/linux/series")
 linux_patches=("$root"/kernel/patches/linux/*.patch)
 [ -e "${linux_patches[0]}" ] || linux_patches=()
-series="$(cat "$src"/kernel/patches/linux/*.patch "${linux_patches[@]}" | sha256sum | cut -d' ' -f1)"
+series="$(cat "${upstream_patches[@]}" "${linux_patches[@]}" | sha256sum | cut -d' ' -f1)"
 if [ -e "$ksrc/.git" ] && [ "$(cat "$ksrc/.git/unlab-series" 2>/dev/null)" != "$series" ]; then
 	rm -rf "$ksrc"
 fi
@@ -82,7 +83,7 @@ if [ ! -e "$ksrc/.git" ]; then
 	git -C "$ksrc.tmp" init -q
 	git -C "$ksrc.tmp" fetch -q --depth 1 "$linux_repo" "$linux_base"
 	git -C "$ksrc.tmp" checkout -q --detach FETCH_HEAD
-	git -C "$ksrc.tmp" -c user.name=unkernel -c user.email=unkernel@localhost am -q "$src"/kernel/patches/linux/*.patch
+	git -C "$ksrc.tmp" -c user.name=unkernel -c user.email=unkernel@localhost am -q "${upstream_patches[@]}"
 	git -C "$ksrc.tmp" checkout -q -b kw-arm64-user
 	# Left uncommitted, as the config is below: the banner's build id covers
 	# them, and upstream's check counts only its own series' commits.

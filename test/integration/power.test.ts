@@ -64,7 +64,8 @@ test.each(IMAGES)(
 			expect(await shutDown(vm, next, 10_000)).toBe(true);
 			expect(nextOf(await vm.exited)).toBe(next);
 			const again = await boot(image, disks);
-			expect(await run(again, "cat /root/last; pidof sleep || :")).toBe(next);
+			// Only the loop's own sleep: Debian's init runs a sleep of its own in its first second.
+			expect(await run(again, 'cat /root/last; pgrep -fx "sleep 0.1" || :')).toBe(next);
 			again.stop();
 		}
 	},
