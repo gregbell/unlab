@@ -3,9 +3,9 @@
 // After it publishes another, change this to it.
 
 export const KERNEL = {
-	name: "kernel-5",
+	name: "kernel-6",
 	file: "unlab-kernel.wasm",
-	size: 13551017,
-	sha256: "38fdbfebd872a2f4a86b89cd68232d4765966e65db2b633c2cad06d4cab9880e",
-	release: "https://github.com/gregbell/unlab/releases/download/kernel-5/",
+	size: 15000106,
+	sha256: "0b4c26a215258e63c88c96d8143cd5b258b977aa10b2859a215033ae52418d51",
+	release: "https://github.com/gregbell/unlab/releases/download/kernel-6/",
 };
