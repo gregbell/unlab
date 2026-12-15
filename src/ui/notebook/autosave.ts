@@ -11,8 +11,8 @@ export interface Autosave {
 	/** Saves now what is not saved, after every save that was already under way. */
 	flush(): Promise<void>;
 	/**
-	 * Takes another draft in place of this one and locks it. Another tab may hold it: then this tab takes a copy, and
-	 * the promise resolves with the words that say so.
+	 * Takes another draft in place of this one and locks it, and drops the edits of this one that are not saved. Another
+	 * tab may hold it: then this tab takes a copy, and the promise resolves with the words that say so.
 	 */
 	adopt(next: Draft): Promise<string | undefined>;
 	/** Puts the adopted draft in the page's address, after saving it when it has content and was never saved. */
@@ -107,6 +107,8 @@ export function createAutosave(tell: (text: string) => void): Autosave {
 				await guard(draft.id);
 				copied = "This draft is open elsewhere. Editing an independent copy.";
 			}
+			clearTimeout(timer);
+			dirty = false;
 			status = draft.revision ? "Saved" : "Local draft";
 			notify();
 			return copied;

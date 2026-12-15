@@ -597,6 +597,35 @@ test("failed local saves retain an exportable document", async ({ page }) => {
 	const { readFile } = await import("node:fs/promises");
 	expect(await readFile(await (await file).path(), "utf8")).toBe("# Recovery");
 });
+test("edits discarded after a failed save leave the next document with nothing unsaved", async ({ page }) => {
+	await page.addInitScript(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException("Full", "QuotaExceededError");
+		};
+	});
+	const asked: string[] = [];
+	page.on("dialog", (d) => {
+		asked.push(d.type() === "beforeunload" ? "Leave the page?" : d.message());
+		void d.accept();
+	});
+	await page.goto("/notebook");
+	await page.getByLabel("Write Markdown").fill("# Discarded");
+	await expect(page.getByRole("status")).toContainText("Local save failed");
+	await page.getByRole("button", { name: "File menu" }).click();
+	await page.getByRole("button", { name: "New", exact: true }).click();
+	await expect(page.getByLabel("Write Markdown")).toHaveText("");
+	await page.getByLabel("More options").click();
+	await page.getByRole("button", { name: "Verify", exact: true }).click();
+	await expect(page.getByRole("status")).toContainText("Nothing to run");
+	await expect(page.locator(".notebook-bar")).toContainText("Local draft");
+	const closed = page.waitForEvent("close");
+	await page.close({ runBeforeUnload: true });
+	await closed;
+	expect(asked).toEqual([
+		"Replace this document and discard its running machines?",
+		"Local save failed. Discard unsaved edits?",
+	]);
+});
 test("invalid and empty documents never pass Verify", async ({ page }) => {
 	await page.goto("/notebook");
 	for (const [text, expected] of [
