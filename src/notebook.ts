@@ -1,14 +1,13 @@
-import "./ui/notebook/notebook.css";
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
 import { machineList, parseSessionId } from "./model/index.ts";
 import { createNotebookLab, type NotebookLab } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
-import { topology, windows } from "./notebook-windows.ts";
+import { networkFigure, windows } from "./notebook-windows.ts";
 import type { DistroManifest } from "./runtime/index.ts";
-import { download } from "./ui/index.ts";
-import { button, el, menu } from "./ui/notebook/dom.ts";
-import { type Draft, drafts, newDraft, openFile, openUrl, readDraft, saveDraft, title } from "./ui/notebook/draft.ts";
-import { editor } from "./ui/notebook/editor.ts";
-import { type Cell, parseNotebook } from "./ui/notebook/source.ts";
+import { button, type Cell, type Draft, download, el, menu, notebookEditor } from "./ui/index.ts";
 
 interface Result {
 	source: string;
@@ -19,8 +18,11 @@ interface Result {
 	end: number;
 	lab: string;
 	controller?: AbortController;
+	figure?: HTMLElement;
 }
 export async function openNotebook(load: () => Promise<DistroManifest>) {
+	const { drafts, newDraft, openFile, openUrl, readDraft, saveDraft, title, editor, parseNotebook } =
+		await notebookEditor();
 	document.title = "Notebook · unLAB";
 	const root = el("div", "unlab-notebook"),
 		bar = el("header", "notebook-bar"),
@@ -29,7 +31,12 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		paper = el("article"),
 		overlay = el("div", "overlay");
 	notice.setAttribute("role", "status");
-	main.append(notice, paper);
+	const verification = el("details", "verification"),
+		summary = el("summary"),
+		reportText = el("pre");
+	verification.hidden = true;
+	verification.append(summary, reportText);
+	main.append(notice, verification, paper);
 	root.append(bar, main, overlay);
 	document.body.replaceChildren(root);
 	const tools = windows(overlay);
@@ -70,7 +77,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		}
 	}
 	const file = button("Untitled", "File menu", files, "file");
-	const all = button("▶ Run all", "Run all", () => (batch ? batch.abort() : void replay(false)), "accent");
+	const all = button("Run all", "Run all", () => (batch ? batch.abort() : void replay(false)), "accent");
 	const machines = button("", "Machines", () => {
 		if (!lab) return;
 		const current = lab;
@@ -85,14 +92,23 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		);
 	});
 	const more = button("•••", "More options", options);
-	bar.append(el("span", "brand", "unLAB"), file, status, el("span", "space"), machines, all, more);
+	const brand = el("span", "brand");
+	brand.setAttribute("aria-label", "unLAB");
+	brand.setAttribute("role", "img");
+	brand.innerHTML =
+		'<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 10v5a9 9 0 0 0 18 0v-5" stroke="var(--client)" stroke-width="2.6"/><path d="M2 3h6v7H2zM20 3h6v7h-6zM4 3v3m2-3v3m16-3v3m2-3v3"/></svg>';
+	bar.append(brand, file, status, el("span", "space"), machines, all, more);
 	function update() {
-		file.textContent = `${title(draft.source)} ▾`;
+		const filename = draft.origin.startsWith("File · ") ? draft.origin.slice(7) : title(draft.source);
+		file.textContent = `${filename}  ⌄`;
+		file.title = draft.origin || filename;
 		const count = lab ? machineList(lab.store.state).length : 0;
 		machines.hidden = !count;
 		machines.textContent = `● ${count} machine${count === 1 ? "" : "s"}`;
+		machines.className = "machines";
+		all.classList.toggle("play", !batch);
 		all.hidden = !batch && !parseNotebook(draft.source).some((c) => c.kind === "run");
-		all.textContent = batch ? "■ Stop" : "▶ Run all";
+		all.textContent = batch ? "■ Stop" : "Run all";
 		all.setAttribute("aria-label", batch ? "Stop" : "Run all");
 	}
 	function flush() {
@@ -117,6 +133,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		return queue;
 	}
 	function save(source: string) {
+		if (!verification.hidden && !summary.textContent.includes("Earlier revision"))
+			summary.textContent += " · Earlier revision";
 		draft = { ...draft, source };
 		dirty = true;
 		status.textContent = "Saving…";
@@ -163,7 +181,12 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				},
 			}),
 		);
-		line.append(detail, output, extras);
+		if (r.figure && !stale) {
+			const summary = el("details");
+			summary.append(el("summary", "", "Command output"), output);
+			line.append(detail, summary, extras);
+			node.append(r.figure);
+		} else line.append(detail, output, extras);
 		node.append(line);
 	}
 	function refresh(i: number) {
@@ -174,6 +197,19 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	function render() {
 		slots.clear();
 		view = editor(paper, draft.source, {
+			targets: () => Object.keys(lab?.store.state.sessions ?? {}),
+			reconcile(before, after) {
+				const entries = [...results];
+				results.clear();
+				slots.clear();
+				for (const [index, result] of entries) {
+					const old = before[index];
+					if (!old) continue;
+					const matches = (cell: Cell) => cell.info === old.info && cell.code === old.code;
+					if (before.filter(matches).length !== 1 || after.filter(matches).length !== 1) continue;
+					results.set(after.findIndex(matches), result);
+				}
+			},
 			save,
 			run: (cell, i, advance) => void manual(cell, i, advance),
 			terminal: (cell) => {
@@ -216,6 +252,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		await reset();
 		unlock?.();
 		results.clear();
+		verification.hidden = true;
+		reportText.textContent = "";
 		tell("");
 		draft = next;
 		const lock = Promise.withResolvers<void>();
@@ -281,6 +319,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		menu(file, actions);
 	}
 	function options() {
+		if (batch) return;
 		menu(more, {
 			[verify ? "Cancel Verify" : "Verify"]: () => (verify ? verify.abort() : replay(true)),
 			"Export Markdown": () =>
@@ -310,7 +349,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			"Restart and run all": () => replay(false, true),
 		});
 	}
-	function review(cells: Cell[], scope: string) {
+	async function review(cells: Cell[], scope: string) {
 		const imported = draft.origin;
 		if (!imported && lab && scope === "Run cell") return true;
 		const code = cells
@@ -325,11 +364,40 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			`${cells.filter((c) => c.kind === "run").length} runnable · Ignored: ${ignored.join(", ") || "none"}`,
 			code,
 		].join("\n\n");
-		return confirm(message);
+		if (message.length < 1200) return confirm(message);
+		// Native confirmation text can be truncated. Keep long reviews fully scrollable.
+		const panel = el("dialog", "review");
+		const answer = Promise.withResolvers<boolean>();
+		panel.append(
+			el("h2", "", "Review commands"),
+			el("pre", "", message),
+			button("Cancel", "Cancel", () => panel.close()),
+			button("Run", "Run reviewed commands", () => panel.close("run"), "accent"),
+		);
+		panel.onclose = () => {
+			answer.resolve(panel.returnValue === "run");
+			panel.remove();
+		};
+		root.append(panel);
+		panel.showModal();
+		return answer.promise;
 	}
 	async function working() {
 		opening ??= load()
-			.then((manifest) => createNotebookLab(manifest, tell))
+			.then((manifest) =>
+				createNotebookLab(manifest, tell, {
+					show(session) {
+						if (lab) tools.show(lab, session ?? "Packets", session ? parseSessionId(session)?.session : undefined);
+					},
+					download(name, mime, bytes) {
+						const save = button(`Download ${name}`, `Download ${name}`, () => {
+							download(name, mime, bytes);
+							save.remove();
+						});
+						main.insertBefore(save, paper);
+					},
+				}),
+			)
 			.catch((e) => {
 				opening = undefined;
 				throw e;
@@ -359,8 +427,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			r.status = response.exitCode === 0 ? "Passed" : "Failed";
 			r.output = response.output + (response.truncated ? "\nOutput truncated" : "");
 			if (cell.language === "unlab" && cell.code.split("\n").some((l) => l.trim() === "topology"))
-				r.output += `\n${topology(current)}`;
-			r.details = `${cell.session ?? cell.info} · ${r.status} · exit ${response.exitCode}`;
+				r.figure = networkFigure(current);
+			r.details = `${cell.session ?? cell.info} · ${r.status} · exit ${response.exitCode}${"generation" in response ? ` · ${response.generation}` : ""}`;
 			return response.exitCode === 0;
 		} catch (e) {
 			r.status = controller.signal.aborted ? "Interrupted" : "Blocked";
@@ -371,14 +439,24 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			r.end = current.now();
 			r.details += ` · ${Math.round(r.end - r.start)} ms`;
 			r.controller = undefined;
-			refresh(i);
+			let remaining = 8 * 1024 * 1024;
+			for (const [index, entry] of [...results].sort((a, b) => b[1].start - a[1].start)) {
+				const length = new TextEncoder().encode(entry.output).length;
+				if (length > remaining) {
+					entry.output = "Output expired";
+					refresh(index);
+				} else remaining -= length;
+			}
+			const currentIndex = [...results].find(([, result]) => result === r)?.[0];
+			if (currentIndex !== undefined) refresh(currentIndex);
 			update();
 		}
 	}
 	const manualRuns = new Set<AbortController>();
 	async function manual(c: Cell, i: number, advance: boolean) {
 		if (batch || results.get(i)?.controller) return;
-		if (!review([c], "Run cell")) return;
+		const approved = draft;
+		if (!(await review([c], "Run cell")) || approved.source !== draft.source || approved.id !== draft.id) return;
 		const controller = new AbortController();
 		manualRuns.add(controller);
 		const snapshot = draft.source;
@@ -401,6 +479,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	}
 	async function replay(clean: boolean, restart = false) {
 		if (clean ? verify : batch || manualRuns.size) return;
+		if (dirty) await flush();
 		const snapshot = draft.source,
 			revision = draft.revision;
 		const cells = parseNotebook(snapshot);
@@ -409,44 +488,64 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		const runs = cells.map((cell, i) => ({ cell, i })).filter(({ cell }) => cell.kind === "run");
 		if (!runs.length) return tell("Nothing to run");
 		if (
-			!review(
+			!(await review(
 				cells,
 				clean
 					? "Verify in a clean lab · 180 seconds per cell"
 					: restart
 						? "Discard the working lab and run all"
 						: "Run all in the working lab",
-			)
+			))
 		)
 			return;
 		const controller = new AbortController();
 		let current: NotebookLab | undefined;
+		if (snapshot !== draft.source) return tell("Source changed during review. Run again.");
 		const report: string[] = [];
+		let reportBytes = 0;
+		let passed = false;
+		const documentId = draft.id;
 		const started = performance.now();
 		const stop = button("Stop", "Stop verification", () => controller.abort());
 		try {
-			if (clean) verify = controller;
-			else {
+			if (clean) {
+				verify = controller;
+				verification.hidden = true;
+			} else {
 				if (restart) await reset();
 				batch = controller;
+				file.disabled = true;
 				paper.inert = true;
 				overlay.inert = true;
 				update();
 			}
 			const manifest = await load();
+			controller.signal.throwIfAborted();
+			if (clean) {
+				const meta = manifest as DistroManifest & { unkernel?: string; distros: readonly { image?: string }[] };
+				report.push(
+					`Revision ${revision} · ${runs.length} cells · unkernel ${meta.unkernel ?? "local"} · ${manifest.kernel.name}\n${meta.distros.map((d) => ("image" in d ? d.image : d.name)).join(", ")}`,
+				);
+			}
 			current = clean ? await createNotebookLab(manifest, () => {}) : await working();
 			for (const [index, { cell, i }] of runs.entries()) {
 				controller.signal.throwIfAborted();
+				if (!clean && draft.source !== snapshot) throw new Error("Source changed. Replay stopped.");
 				tell(`${clean ? "Verify" : "Run all"} · ${index + 1} of ${runs.length} · ${cell.info}`);
 				if (clean) notice.append(stop);
 				if (clean) {
 					const deadline = AbortSignal.timeout(180000);
 					const result = await runCell(current, cell, AbortSignal.any([controller.signal, deadline]));
-					report.push(`${cell.info} · exit ${result.exitCode}\n${result.output}`);
+					const bytes = new TextEncoder().encode(result.output).length;
+					reportBytes += bytes;
+					report.push(
+						`${cell.info} · exit ${result.exitCode}\n${reportBytes <= 8 * 1024 * 1024 ? result.output : "Output expired"}${result.truncated ? "\nOutput truncated" : ""}`,
+					);
 					if (result.exitCode !== 0) throw new Error(`Line ${cell.line} · exit ${result.exitCode}`);
 				} else if (!(await execute(current, cell, i, controller)))
 					throw new Error(`Stopped at line ${cell.line}. Check the result below.`);
 			}
+			passed = true;
 			tell(
 				clean
 					? `Verify passed · revision ${revision}${draft.source !== snapshot ? " (earlier revision)" : ""} · ${runs.length} cells · ${Math.round(performance.now() - started)} ms\n${report.join("\n")}`
@@ -458,10 +557,23 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			);
 		} finally {
 			if (clean) {
+				if (draft.source !== snapshot && !notice.textContent.includes("earlier revision"))
+					notice.prepend("Earlier revision · ");
+				try {
+					await current?.dispose();
+				} catch (reason) {
+					passed = false;
+					error(reason);
+				}
 				verify = undefined;
-				await current?.dispose();
+				if (documentId === draft.id) {
+					verification.hidden = false;
+					summary.textContent = `Verify · ${passed ? "Passed" : controller.signal.aborted ? "Cancelled" : "Failed"} · ${Math.round(performance.now() - started)} ms${draft.source === snapshot ? "" : " · Earlier revision"}`;
+					reportText.textContent = notice.textContent;
+				}
 			} else {
 				batch = undefined;
+				file.disabled = false;
 				paper.inert = false;
 				overlay.inert = false;
 				update();

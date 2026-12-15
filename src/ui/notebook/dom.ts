@@ -17,7 +17,7 @@ export function menu(anchor: HTMLElement, items: Record<string, () => unknown>) 
 	for (const [name, fn] of Object.entries(items))
 		box.append(
 			button(name, name, () => {
-				box.remove();
+				close();
 				fn();
 			}),
 		);
@@ -30,6 +30,7 @@ export function menu(anchor: HTMLElement, items: Record<string, () => unknown>) 
 		box.remove();
 		abort.abort();
 	};
+	box.querySelector("button")?.focus({ preventScroll: true });
 	document.addEventListener(
 		"pointerdown",
 		(e) => {

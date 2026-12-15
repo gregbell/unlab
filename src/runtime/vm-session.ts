@@ -108,6 +108,9 @@ export function createVmSession(host: VmHost): VmSession {
 	let booting = true;
 	/** Host tables and files, in the order they came: two of them can be for the same file. */
 	let filesWritten = Promise.resolve();
+	// A staged notebook source is ordered behind the latest host update. Its
+	// write acknowledgement must never imply readiness after a failed update.
+	let hostsFailure: string | undefined;
 
 	function handle(m: ToVm): void {
 		if (m.type === "boot") {
@@ -177,14 +180,17 @@ export function createVmSession(host: VmHost): VmSession {
 				filesWritten = filesWritten
 					.then(() => reconfigure(m))
 					.catch((error: unknown) => {
-						fail(`reconfigure: ${error instanceof Error ? error.message : String(error)}`, false);
+						hostsFailure = `reconfigure: ${error instanceof Error ? error.message : String(error)}`;
+						fail(hostsFailure, false);
 					});
 				return;
 			case "write": {
 				const guest = vm;
 				const { id, name, file } = m;
 				filesWritten = filesWritten.then(async () => {
-					post({ type: "wrote", id, outcome: await writeFile(guest, name, file) });
+					if (file.notebook && hostsFailure)
+						post({ type: "wrote", id, outcome: { kind: "refused", reason: hostsFailure } });
+					else post({ type: "wrote", id, outcome: await writeFile(guest, name, file) });
 				});
 				return;
 			}
@@ -220,7 +226,8 @@ export function createVmSession(host: VmHost): VmSession {
 	async function reconfigure(m: Extract<ToVm, { type: "reconfigure" }>): Promise<void> {
 		if (!vm) return;
 		const r = await execAsRoot(vm, hostsScript({ hostname: m.name, hosts: m.hosts }));
-		if (r.exitCode !== 0) fail(`reconfigure: ${String(r.stderr).trim()}`, false);
+		hostsFailure = r.exitCode === 0 ? undefined : `reconfigure: ${String(r.stderr).trim()}`;
+		if (hostsFailure) fail(hostsFailure, false);
 	}
 
 	async function checkpoint(copy: DiskCopy): Promise<void> {

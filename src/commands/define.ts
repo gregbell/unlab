@@ -70,6 +70,8 @@ export interface ExecPort {
 
 /** A file as it is to be in a guest. */
 export interface GuestFile {
+	/** A notebook submission must observe successful host table updates. */
+	readonly notebook?: boolean;
 	readonly path: string;
 	readonly text: string;
 	/** Null for what it has, or for a new file root's. */

@@ -291,7 +291,7 @@ test.skipIf(!manifest?.distros.some((d) => d.name === "debian"))(
 				raw = "";
 				const task = engine.block({
 					session: id,
-					body: "echo started; sleep 60",
+					body: "sh -c 'echo started; exec sleep 60'",
 					language: "bash",
 					signal: interrupt.signal,
 					stream: (t) => {

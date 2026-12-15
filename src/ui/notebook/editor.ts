@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import { Marked } from "marked";
 import { button, el, menu } from "./dom.ts";
 import { type Cell, fence, parseNotebook, type Range, splice } from "./source.ts";
+import { destination } from "./target.ts";
 
 const markdown = new Marked({ renderer: { html: () => "", image: ({ text }) => text } });
 function renderProse(node: HTMLElement, text: string) {
@@ -33,10 +34,17 @@ function renderProse(node: HTMLElement, text: string) {
 		],
 		ALLOWED_ATTR: ["href"],
 	});
+	for (const child of [...node.childNodes])
+		if (child.nodeType === Node.TEXT_NODE && !child.textContent?.trim()) child.remove();
+	for (const inline of node.querySelectorAll("code"))
+		if (["client", "server"].includes(inline.textContent))
+			inline.style.setProperty("--identity", `var(--${inline.textContent})`);
 }
 
 export interface EditorActions {
 	save: (source: string) => void;
+	targets: () => string[];
+	reconcile: (before: Cell[], after: Cell[]) => void;
 	run: (cell: Cell, index: number, advance: boolean) => void;
 	terminal: (cell: Cell) => void;
 	result: (index: number, node: HTMLElement, cell: Cell) => void;
@@ -51,6 +59,9 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		const updated = splice(source, range, next);
 		if (source === updated) return;
 		if (structural) history.push(source);
+		const before = parseNotebook(source),
+			after = parseNotebook(updated);
+		if (before.length !== after.length) a.reconcile(before, after);
 		const delta = updated.length - source.length;
 		for (const other of ranges.slice(ranges.indexOf(range) + 1)) {
 			other.start += delta;
@@ -64,6 +75,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 	function undo() {
 		const previous = history.pop();
 		if (previous !== undefined) {
+			a.reconcile(parseNotebook(source), parseNotebook(previous));
 			source = previous;
 			a.save(source);
 			draw();
@@ -74,6 +86,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		ranges.push(range);
 		const area = el("div", "prose");
 		const current = () => source.slice(range.start, range.end);
+		let structure = "";
 		const preview = () => renderProse(area, current());
 		area.contentEditable = "plaintext-only";
 		area.setAttribute("role", "textbox");
@@ -83,11 +96,14 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		function insert() {
 			const before = current();
 			const caret = document.getSelection();
-			const pos = caret?.anchorNode?.parentNode === area ? caret.anchorOffset : before.length;
+			const pos =
+				caret?.anchorNode?.parentNode === area
+					? area.textContent.slice(0, caret.anchorOffset).replaceAll("\n", eol).length
+					: before.length;
 			const add = (value: string) => {
 				const left = before.slice(0, pos);
 				const right = before.slice(pos);
-				update(range, left + (left ? eol + eol : "") + value + eol + eol + right, true);
+				update(range, left + (left || range.start > 0 ? eol + eol : "") + value + eol + eol + right, true);
 				const next = Array.from(root.querySelectorAll<HTMLElement>(".command pre")).find(
 					(n) => Number(n.dataset.source) >= start + left.length,
 				);
@@ -101,12 +117,25 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			});
 		}
 		area.onfocus = () => {
+			structure = parseNotebook(source)
+				.map((c) => c.kind)
+				.join();
 			area.textContent = current().replace(/\r\n/g, "\n");
 			area.classList.add("writing");
 		};
 		area.oninput = () => update(range, area.textContent.replace(/\r?\n/g, eol));
 		area.onblur = () => {
 			area.classList.remove("writing");
+			if (
+				structure !==
+				parseNotebook(source)
+					.map((c) => c.kind)
+					.join()
+			) {
+				setTimeout(() => {
+					if (root.contains(area)) draw();
+				}, 0);
+			}
 			preview();
 		};
 		area.onkeydown = (e) => {
@@ -145,20 +174,56 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		code.contentEditable = "plaintext-only";
 		code.spellcheck = false;
 		code.textContent = c.code;
+		const highlight = () => {
+			const body = code.textContent;
+			code.replaceChildren();
+			const words = body.split(/(\s+|[=;])/);
+			let first = true;
+			for (const word of words) {
+				if (!word) continue;
+				if (/^\s+$/.test(word)) {
+					if (word.includes("\n")) first = true;
+					code.append(word);
+					continue;
+				}
+				const color = word.startsWith("-")
+					? "flag"
+					: word === "server" || word === "client"
+						? word
+						: word.includes("$")
+							? "variable"
+							: first
+								? "keyword"
+								: null;
+				if (color) {
+					const span = el("span", "", word);
+					span.style.color = `var(--${color})`;
+					code.append(span);
+				} else code.append(word);
+				first = word === ";";
+			}
+		};
+		code.onblur = highlight;
+		highlight();
 		code.setAttribute("aria-label", "Edit command");
 		code.setAttribute("role", "textbox");
 		const live = () => parseNotebook(source).find((x) => x.start === range.start);
 		const run = (advance = false) => {
 			const current = live();
-			if (current?.kind === "run") a.run(current, i, advance);
+			if (current?.kind === "run") {
+				const index = parseNotebook(source).findIndex((x) => x.start === range.start);
+				code.focus({ preventScroll: true });
+				a.run(current, index, advance);
+			}
 		};
-		const play = button("▶", "Run cell", () => run(), "run");
+		const play = button("", "Run cell", () => run(), "run");
 		const target = button(
 			c.info,
 			"Edit destination",
 			() => {
-				const value = prompt("Interpreter and target, e.g. bash client:sh1 or unlab", live()?.info);
-				if (value !== null && !/[\r\n`]/.test(value)) update(range, fence(value, code.textContent, eol), true);
+				destination(live()?.info ?? c.info, a.targets(), (value) =>
+					update(range, fence(value, code.textContent, eol), true),
+				);
 			},
 			"destination",
 		);
@@ -196,7 +261,9 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			});
 		});
 		const actions = el("div", "actions");
+		if (c.session) actions.append(button("›_", `Open ${c.session}`, () => a.terminal(live() ?? c), "extra-actions"));
 		actions.append(target, more);
+		more.classList.add("extra-actions");
 		command.append(play, code, actions);
 		section.append(command, result);
 		root.append(section);
@@ -223,7 +290,13 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		let offset = source.startsWith("\ufeff") ? 1 : 0;
 		const cells = parseNotebook(source);
 		for (const [i, c] of cells.entries()) {
-			if (c.kind === "example" || c.kind === "invalid") continue;
+			if (c.kind === "invalid" || c.diagnostic) {
+				prose(offset, c.end);
+				root.append(el("div", "diagnostic", `Line ${c.line} · ${c.diagnostic}`));
+				offset = c.end;
+				continue;
+			}
+			if (c.kind === "example") continue;
 			prose(offset, c.start);
 			command(c, i);
 			offset = c.end;

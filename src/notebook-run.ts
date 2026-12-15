@@ -1,9 +1,10 @@
 import { isLineError } from "./commands/index.ts";
 import type { NotebookLab } from "./notebook-lab.ts";
-import type { Cell } from "./ui/notebook/source.ts";
+import type { Cell } from "./ui/index.ts";
+import { exerciseReader } from "./ui/index.ts";
 
 const allowed = new Set(
-	"spawn rm ls exec write sh link plug unplug mkswitch rmswitch cable uncable vlan trunk stp priority cost topology macs capture focus boot reboot poweroff checkpoint restore forget help".split(
+	"spawn rm ls exec write sh link plug unplug mkswitch rmswitch cable uncable vlan trunk stp priority cost topology macs capture pcap focus boot reboot poweroff checkpoint restore forget help".split(
 		" ",
 	),
 );
@@ -34,9 +35,17 @@ export async function runCell(lab: NotebookLab, cell: Cell, signal: AbortSignal,
 			const where = `Line ${cell.line + i + 1}`;
 			if (isLineError(parsed)) throw new Error(`${where} · ${parsed.message}`);
 			if (!allowed.has(parsed.verb)) throw new Error(`${where} · ${parsed.verb} is unavailable in Notebooks.`);
-			if (parsed.danger) throw new Error(`${where} · Confirmation required for ${parsed.verb}.`);
-			const result = await parsed.run({ source: "bar", signal, waitForCompletion: true, notebook: true });
+			if (parsed.danger && !lab.actions) throw new Error(`${where} · Confirmation required for ${parsed.verb}.`);
+			const context = { source: "bar", signal, waitForCompletion: true, notebook: true } as const;
+			const result = parsed.danger
+				? await (await exerciseReader()).runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q))
+				: await parsed.run(context);
 			if (result.kind === "failed") throw new Error(`${where} · ${result.error.message}`);
+			if (parsed.verb === "capture") lab.actions?.show();
+			if (parsed.verb === "focus") {
+				const { keyboard, machines } = lab.store.state;
+				if (keyboard.kind === "pane") lab.actions?.show(machines[keyboard.machine]?.activeSession);
+			}
 			if (result.kind === "visible") lines.push(result.text);
 			else {
 				lines.push(

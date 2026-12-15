@@ -191,15 +191,11 @@ export const exec = defineVerb({
 	},
 	async execute(plan, ctx, deps) {
 		const started = deps.now();
+		const targets = plan.targets.map((t) =>
+			ctx.notebook && t.label === t.machine ? { ...t, session: `${t.machine}:console` as SessionId } : t,
+		);
 		const settled = await Promise.allSettled(
-			plan.targets.map((t) =>
-				deps.exec.inject(
-					ctx.notebook && t.label === t.machine ? `${t.machine}:console` : t.session,
-					plan.command,
-					ctx.source,
-					ctx.signal,
-				),
-			),
+			targets.map((t) => deps.exec.inject(t.session, plan.command, ctx.source, ctx.signal)),
 		);
 		ctx.signal.throwIfAborted();
 		const seconds = ((deps.now() - started) / 1000).toFixed(1);
@@ -208,7 +204,7 @@ export const exec = defineVerb({
 		const busy: Skip[] = [];
 		const blocks: ReportBlock[] = [];
 		settled.forEach((outcome, i) => {
-			const t = plan.targets[i];
+			const t = targets[i];
 			if (outcome.status === "rejected") {
 				const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
 				busy.push({ target: t.session, machine: t.machine, hue: t.hue, reason });

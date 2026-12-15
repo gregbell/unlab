@@ -47,3 +47,120 @@ test("Verify fails when a required assignment was only made manually", async ({ 
 	await page.getByRole("button", { name: "Verify", exact: true }).click();
 	await expect(page.getByRole("status")).toContainText("exit 1", { timeout: 60000 });
 });
+
+test("remote source is inert, reviewed, edited and restored without refetch", async ({ page }) => {
+	let fetched = 0;
+	const remote = "https://example.test/lesson.md";
+	await page.route(remote, (route) => {
+		fetched++;
+		return route.fulfill({
+			headers: { "Access-Control-Allow-Origin": "*" },
+			contentType: "text/markdown",
+			body: "# Read first\n\n![image](https://example.test/pixel)\n\n<script>alert(1)</script>\n\n```unlab\nls\n```\n",
+		});
+	});
+	const requests: string[] = [];
+	page.on("request", (r) => requests.push(r.url()));
+	await page.goto(`/notebook?url=${encodeURIComponent(remote)}`);
+	await expect(page).toHaveURL(/draft=/);
+	await expect(page.locator(".result")).toHaveCount(0);
+	expect(requests.some((r) => r.endsWith("/pixel"))).toBe(false);
+	const dialog = page.waitForEvent("dialog");
+	const running = page.getByLabel("Run cell").click();
+	const review = await dialog;
+	expect(review.message()).toContain(remote);
+	await review.dismiss();
+	await running;
+	await page.getByLabel("Edit command").fill("topology");
+	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel("Edit command")).toHaveText("topology");
+	expect(fetched).toBe(1);
+});
+test("Neighbors document fits desktop and narrow screens", async ({ page }) => {
+	await open(page, "neighbors");
+	for (const width of [1320, 390, 320]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.evaluate(() => document.fonts.ready);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+		await page.screenshot({ path: `/tmp/nb-${width}.png` });
+	}
+});
+
+test("Two crossings verifies and replays an edited delay, then exports only source", async ({ page }) => {
+	test.setTimeout(240000);
+	page.on("dialog", (d) => d.accept());
+	await open(page, "two-crossings");
+	await page.getByLabel("More options").click();
+	await page.getByRole("button", { name: "Verify", exact: true }).click();
+	await expect(page.getByRole("status")).toContainText("Verify passed", { timeout: 90000 });
+	await page.getByLabel("Edit command").nth(2).fill("link up server --delay 80ms");
+	await page.getByLabel("More options").click();
+	await page.getByText("Restart and run all").click();
+	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 90000 });
+	await expect(page.locator(".result").nth(2)).toContainText("80");
+	await expect(page.locator(".result").nth(3)).toContainText("10.88.0.12");
+	await page.getByLabel("More options").click();
+	const download = page.waitForEvent("download");
+	await page.getByText("Export Markdown").click();
+	const { readFile } = await import("node:fs/promises");
+	const file = await readFile(await (await download).path(), "utf8");
+	expect(file).toBe(
+		(await readFile("test/notebooks/two-crossings.unlab.md", "utf8")).replace("--delay 40ms", "--delay 80ms"),
+	);
+});
+test("editing a target, duplicating, lengthening a fence and reloading retains source", async ({ page }) => {
+	await open(page, "reproducible");
+	await page.getByLabel("Edit destination").nth(1).click();
+	await page.getByLabel("Machine", { exact: true }).fill("server");
+	await page.getByLabel("Session", { exact: true }).fill("sh1");
+	await page.getByRole("button", { name: "Apply" }).click();
+	await page.getByLabel("Cell actions").nth(1).click();
+	await page.getByText("Duplicate").click();
+	await page.getByLabel("Edit command").nth(1).fill("echo one\n```\necho two");
+	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+	await page.reload();
+	await expect(page.locator(".run")).toHaveCount(4);
+	await expect(page.getByLabel("Edit destination").nth(1)).toHaveText("bash server:sh1");
+	await expect(page.getByLabel("Edit command").nth(2)).toHaveText("peer=server");
+});
+test("a second tab copies a draft without acquiring the desktop lock", async ({ context, page }) => {
+	await open(page, "reproducible");
+	const second = await context.newPage();
+	await second.goto(page.url());
+	await expect(second.getByRole("status")).toContainText("independent copy");
+	await expect(second).not.toHaveURL(page.url());
+	expect(
+		await second.evaluate(async () =>
+			(await navigator.locks.query()).held?.some((lock) => lock.name === "unlab.workspace.v1"),
+		),
+	).toBe(false);
+});
+
+test("failed local saves retain an exportable document", async ({ page }) => {
+	await page.addInitScript(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException("Full", "QuotaExceededError");
+		};
+	});
+	await page.goto("/notebook");
+	await page.getByLabel("Write Markdown").fill("# Recovery");
+	await expect(page.getByRole("status")).toContainText("Local save failed");
+	await page.getByLabel("More options").click();
+	const file = page.waitForEvent("download");
+	await page.getByText("Export Markdown").click();
+	const { readFile } = await import("node:fs/promises");
+	expect(await readFile(await (await file).path(), "utf8")).toBe("# Recovery");
+});
+test("invalid and empty documents never pass Verify", async ({ page }) => {
+	await page.goto("/notebook");
+	for (const [text, expected] of [
+		["~~~bas client\ntrue\n~~~", "Nothing to run"],
+		["~~~bash client\ntrue", "Close the fence"],
+	]) {
+		await page.getByLabel("Write Markdown").first().fill(text);
+		await page.getByLabel("More options").click();
+		await page.getByRole("button", { name: "Verify", exact: true }).click();
+		await expect(page.getByRole("status")).toContainText(expected);
+	}
+});

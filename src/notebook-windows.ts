@@ -1,7 +1,7 @@
-import { addressOf, machineList, type SessionId } from "./model/index.ts";
+import { addressOf, heldPorts, machineList, PORTS, type SessionId } from "./model/index.ts";
 import { ip4str } from "./net/index.ts";
 import type { NotebookLab } from "./notebook-lab.ts";
-import { button, el } from "./ui/notebook/dom.ts";
+import { button, el } from "./ui/index.ts";
 
 export function topology(lab: NotebookLab) {
 	return machineList(lab.store.state)
@@ -29,8 +29,8 @@ export function windows(layer: HTMLElement) {
 			bar = el("div", "titlebar"),
 			body = el("div", "toolbody");
 		panel.setAttribute("aria-label", title);
-		panel.style.left = `${Math.max(8, innerWidth - 665 - tools.size * 22)}px`;
-		panel.style.top = `${Math.min(innerHeight / 3, 88 + tools.size * 26)}px`;
+		panel.style.setProperty("--x", `${Math.max(8, innerWidth - 665 - tools.size * 22)}px`);
+		panel.style.setProperty("--y", `${Math.min(innerHeight / 3, 88 + tools.size * 26)}px`);
 		const raise = () => {
 			panel.style.zIndex = String(++z);
 		};
@@ -66,8 +66,8 @@ export function windows(layer: HTMLElement) {
 				y = e.clientY - panel.offsetTop;
 			bar.setPointerCapture(e.pointerId);
 			bar.onpointermove = (p) => {
-				panel.style.left = `${Math.max(0, Math.min(innerWidth - panel.offsetWidth, p.clientX - x))}px`;
-				panel.style.top = `${Math.max(0, Math.min(innerHeight - 48, p.clientY - y))}px`;
+				panel.style.setProperty("--x", `${Math.max(0, Math.min(innerWidth - panel.offsetWidth, p.clientX - x))}px`);
+				panel.style.setProperty("--y", `${Math.max(0, Math.min(innerHeight - 48, p.clientY - y))}px`);
 			};
 			bar.onlostpointercapture = () => {
 				bar.onpointermove = null;
@@ -113,4 +113,48 @@ export function windows(layer: HTMLElement) {
 			layer.replaceChildren(dock);
 		},
 	};
+}
+
+/** One row per live switch. Names and addresses come from the lab, including
+ * machines whose address is not the default one for their number. */
+export function networkFigure(lab: NotebookLab) {
+	const figure = el("figure", "network");
+	const state = lab.store.state;
+	figure.setAttribute("aria-label", topology(lab));
+	for (const name of state.switches) {
+		const ports = heldPorts(state, name);
+		const row = el("div", "network-row");
+		const devices = ports.map((p) => {
+			if (!("machine" in p)) return device(p.far.switch, `Port ${p.far.port}`, "switch");
+			const ip = addressOf(p.machine);
+			return device(p.machine.name, ip ? ip4str(ip.ip) : "No address", p.machine.n % 2 ? "client" : "server");
+		});
+		devices.splice(
+			Math.floor(devices.length / 2),
+			0,
+			device(name, `${ports.length} of ${PORTS.length} ports`, "switch"),
+		);
+		row.append(...devices);
+		figure.append(row);
+	}
+	return figure;
+}
+function device(name: string, label: string, kind: string) {
+	const node = el("div", `device ${kind}`);
+	const icon = el("span", "symbol");
+	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	svg.setAttribute("viewBox", "0 0 24 24");
+	const path = document.createElementNS(svg.namespaceURI, "path");
+	path.setAttribute(
+		"d",
+		kind === "switch"
+			? "M2 7h20v10H2z M6 11v2m4-2v2m4-2v2m4-2v2"
+			: kind === "server"
+				? "M2 4h20v6H2z M2 14h20v6H2z M6 7h2m-2 10h2"
+				: "M2 4h20v12H2z M12 16v4m-5 0h10 M6 8l2 2-2 2m4 0h4",
+	);
+	svg.append(path);
+	icon.append(svg);
+	node.append(icon, el("strong", "", name), el("small", "", label));
+	return node;
 }

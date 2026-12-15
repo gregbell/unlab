@@ -20,7 +20,10 @@ export const sh = defineVerb({
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/shell", machine: plan.machine });
 		if (!ctx.notebook) deps.dispatch({ type: "cmd/focus", target: plan.session, mode: "plain" });
-		await deps.until((s) => s.sessions[plan.session] !== undefined, ctx.signal);
+		await deps.until(
+			(s) => (ctx.notebook ? s.sessions[plan.session]?.shell === "prompt" : s.sessions[plan.session] !== undefined),
+			ctx.signal,
+		);
 		return { kind: "visible", text: `opened ${plan.session}`, data: { session: plan.session } };
 	},
 });

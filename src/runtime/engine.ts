@@ -764,8 +764,8 @@ export function createEngine(deps: EngineDeps): Engine {
 			signal.addEventListener("abort", abort, { once: true });
 			// Source one private file in the existing shell. Unlink it while still open.
 			const script = [
-				`command rm -f ${path}`,
-				'if [ -n "${BASH_VERSION-}" ]; then',
+				`command /bin/rm -f ${path}`,
+				`if [ -n "\${BASH_VERSION-}" ]; then`,
 				`printf '\\036${id}:%s:bash\\037' "$$"`,
 				"else",
 				`printf '\\036${id}:%s:sh\\037' "$$"`,
@@ -774,7 +774,7 @@ export function createEngine(deps: EngineDeps): Engine {
 				body.replaceAll("\r\n", "\n"),
 			].join("\n");
 			files
-				.write(s.machine, { path, text: script, mode: "600", owner: "user" }, signal)
+				.write(s.machine, { path, text: script, mode: "600", owner: "user", notebook: true }, signal)
 				.then((outcome) => {
 					if (s.injection !== job) return;
 					if (outcome.kind !== "written") throw new Error(outcome.reason);

@@ -11,7 +11,7 @@ test("split UTF-8, redraws, echo and text after the tokened prompt", () => {
 });
 test("retained text ends at a valid character before the budget", () => {
 	const block = blockOutput("abc", "def");
-	block.write(new TextEncoder().encode("\x1eabc:42:sh\x1f" + "漢".repeat(90000)));
+	block.write(new TextEncoder().encode(`\x1eabc:42:sh\x1f${"漢".repeat(90000)}`));
 	const { output, truncated } = block.finish();
 	expect(truncated).toBe(true);
 	expect(output).toBe("漢".repeat(Math.floor((256 * 1024) / 3)));

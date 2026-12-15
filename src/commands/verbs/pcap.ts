@@ -72,7 +72,11 @@ export const pcap = defineVerb({
 		const frames = count(file.frames, "frame");
 		if (ctx.source !== "agent") {
 			deps.download(file.name, PCAP_TYPE, file.bytes);
-			return { kind: "visible", text: `saved ${file.name} to downloads · ${frames}`, data };
+			return {
+				kind: "visible",
+				text: ctx.notebook ? `${file.name} · ${frames}` : `saved ${file.name} to downloads · ${frames}`,
+				data,
+			};
 		}
 		if (file.bytes.length > MAX_PCAP_BYTES) {
 			const narrower = narrowerThan(source, narrows(filter), switches[0]);

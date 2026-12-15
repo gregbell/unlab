@@ -18,6 +18,7 @@ const encoder = new TextEncoder();
 /** Keep the prompt tracker on the full byte stream even after display truncation. */
 export function blockOutput(id: string, token: string, stream?: Submission["stream"]) {
 	const decoder = new TextDecoder();
+	let done = false;
 	const start = `\x1e${id}:`;
 	let pending = "",
 		pid = "",
@@ -35,9 +36,9 @@ export function blockOutput(id: string, token: string, stream?: Submission["stre
 		output += text;
 		size += bytes.length;
 	}
-	function rendered() {
+	function rendered(value = output) {
 		return (
-			output
+			value
 				// biome-ignore lint/suspicious/noControlCharactersInRegex: Strip terminal escape sequences.
 				.replace(/\x1b(?:\][^\x07]*(?:\x07|$)|\[[0-?]*[ -/]*[@-~])/g, "")
 				.replaceAll("\r\n", "\n")
@@ -63,24 +64,30 @@ export function blockOutput(id: string, token: string, stream?: Submission["stre
 			[pid, interpreter] = pending.slice(at + start.length, end).split(":");
 			pending = pending.slice(end + 1);
 		}
-		const index = pending.indexOf("\x1b]133;D;");
-		if (index >= 0) {
-			const bell = pending.indexOf("\x07", index);
-			if (bell !== -1 && pending.slice(index, bell).endsWith(`;unlab=${token}`)) {
+		const suffix = `;unlab=${token}\x07`;
+		const prefix = "\x1b]133;D;";
+		let index = pending.indexOf(prefix);
+		while (index !== -1) {
+			const status = pending.slice(index + prefix.length, index + prefix.length + 3).match(/^\d{1,3}/)?.[0];
+			if (status && pending.startsWith(suffix, index + prefix.length + status.length)) {
 				append(pending.slice(0, index));
 				pending = "";
+				done = true;
 				return;
 			}
+			index = pending.indexOf(prefix, index + 1);
 		}
 		const count = final ? pending.length : Math.max(0, pending.length - 64);
-		append(pending.slice(0, count));
-		pending = pending.slice(count);
+		const boundary = count > 0 && /[\uD800-\uDBFF]/.test(pending[count - 1]) ? count - 1 : count;
+		append(pending.slice(0, boundary));
+		pending = pending.slice(boundary);
 	}
 	return {
 		write(bytes: Uint8Array) {
+			if (done) return;
 			pending += decoder.decode(bytes, { stream: true });
 			drain(false);
-			if (stream && pid && !truncated) stream(rendered() + pending.split("\x1b")[0]);
+			if (stream && pid && !truncated) stream(rendered(output + pending.split("\x1b")[0]));
 		},
 		finish() {
 			pending += decoder.decode();

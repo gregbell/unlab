@@ -44,3 +44,35 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 	},
 	180000,
 );
+
+test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian"))(
+	"five verification lifetimes release their workers, locks and guest disks after cancellation and success",
+	async () => {
+		const owned: string[] = [];
+		for (let cycle = 0; cycle < 5; cycle++) {
+			const verifier = await createNotebookLab(manifest, () => {});
+			owned.push(verifier.id);
+			const command = parseNotebook(source)[0];
+			const controller = new AbortController();
+			try {
+				const boot = runCell(verifier, { ...command, code: "spawn 1 debian --name client" }, controller.signal);
+				if (cycle === 2) {
+					controller.abort();
+					await expect(boot).rejects.toThrow();
+				} else {
+					await boot;
+					const cell = parseNotebook('~~~bash client\ntest -z "$peer" && peer=server\n~~~')[0];
+					expect((await runCell(verifier, cell, controller.signal)).exitCode).toBe(0);
+				}
+			} finally {
+				await verifier.dispose();
+			}
+			expect((await navigator.locks.query()).held?.some((lock) => owned.some((id) => lock.name?.includes(id)))).toBe(
+				false,
+			);
+			expect((await indexedDB.databases()).some((db) => owned.some((id) => db.name?.includes(id)))).toBe(false);
+			await expect(runCell(verifier, command, controller.signal)).rejects.toThrow();
+		}
+	},
+	240000,
+);

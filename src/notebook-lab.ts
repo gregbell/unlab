@@ -11,7 +11,11 @@ import {
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, reclaimTemporaryDisks, reserveTemporaryDisks } from "./runtime/index.ts";
 
-export async function createNotebookLab(manifest: DistroManifest, announce: (message: string) => void) {
+export async function createNotebookLab(
+	manifest: DistroManifest,
+	announce: (message: string) => void,
+	actions?: { download: (name: string, mime: string, bytes: Uint8Array) => void; show: (session?: string) => void },
+) {
 	await reclaimTemporaryDisks();
 	const disks = await reserveTemporaryDisks();
 	const lifetime = new AbortController();
@@ -71,10 +75,10 @@ export async function createNotebookLab(manifest: DistroManifest, announce: (mes
 				carried: engine.reads.carried,
 				switches: { ...engine.reads, now },
 				capture,
-				exec: engine.exec,
+				exec: { inject: (session, body, _source, signal) => engine.block({ session, body, language: "sh", signal }) },
 				files: engine.files,
-				download() {
-					throw new Error("Notebook downloads require a user action.");
+				download(name, mime, bytes) {
+					actions?.download(name, mime, bytes);
 				},
 				async openExercise() {
 					throw new Error("Open exercises on the desktop.");
@@ -83,7 +87,7 @@ export async function createNotebookLab(manifest: DistroManifest, announce: (mes
 			VERBS,
 		);
 		const commands = createCommandService({ registry, store });
-		return { id: disks.id, store, engine, capture, commands, now, signal: lifetime.signal, dispose };
+		return { actions, id: disks.id, store, engine, capture, commands, now, signal: lifetime.signal, dispose };
 	} catch (error) {
 		await dispose();
 		throw error;
