@@ -254,6 +254,7 @@ export const topology = defineVerb({
 	description:
 		"List the wiring: each switch's eight ports, what each port's cable goes to, its link (up, cut, or down while its machine is not ready), conditions, what it delivered and dropped, and its VLAN or a trunk's VLANs. A cable between switches is at both its ports. With spanning tree on, a switch has stp, and tree: its bridge ID, root and root cost. Each port has its role and state: discarding is blocked. priority and cost are there when set. A storming switch has storm. Then the NICs in no switch.",
 	danger: false,
+	inNotebooks: true,
 	grammar: {},
 	example: {},
 	plan: (_a, lab) => ({ lab }),

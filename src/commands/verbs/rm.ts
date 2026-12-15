@@ -48,6 +48,7 @@ export const rm = defineVerb({
 	description:
 		"Remove machines, everything on their disks, and their checkpoints. There is no undo. Returns the names removed once they are gone.",
 	danger: true,
+	inNotebooks: true,
 	phases: ["booting", "ready", "stopping", "off", "restoring", "failed"],
 	grammar: { names: slots.machines() },
 	example: { names: "node2" },

@@ -31,6 +31,7 @@ export const rmswitch = defineVerb({
 	about: "remove a switch and unplug what is in it",
 	description: `Remove a switch. The NICs plugged into it are left unplugged, also after a reload, and their machines run on. link up then plugs such a NIC into ${DEFAULT_SWITCH}, as it does any NIC that is unplugged, and plug into any switch. Its cables to other switches are removed, which frees their ports there. ${DEFAULT_SWITCH} itself cannot be removed. Returns the NICs that were unplugged and the cables that were removed.`,
 	danger: true,
+	inNotebooks: true,
 	grammar: { switch: slots.addedSwitch() },
 	example: { switch: "lan" },
 	plan({ switch: name }, lab) {

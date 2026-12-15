@@ -3,11 +3,6 @@ import type { NotebookLab } from "./notebook-lab.ts";
 import type { Cell } from "./ui/index.ts";
 import { exerciseReader } from "./ui/index.ts";
 
-const allowed = new Set(
-	"spawn rm ls exec write sh link plug unplug mkswitch rmswitch cable uncable vlan trunk stp priority cost topology macs capture pcap focus boot reboot poweroff checkpoint restore forget help".split(
-		" ",
-	),
-);
 const active = new WeakSet<NotebookLab>();
 export async function runCell(
 	lab: NotebookLab,
@@ -41,7 +36,8 @@ export async function runCell(
 			const parsed = lab.commands.parse(line);
 			const where = `Line ${cell.line + i + 1}`;
 			if (isLineError(parsed)) throw new Error(`${where} · ${parsed.message}`);
-			if (!allowed.has(parsed.verb)) throw new Error(`${where} · ${parsed.verb} is unavailable in Notebooks.`);
+			if (!lab.commands.registry.find(parsed.verb)?.inNotebooks)
+				throw new Error(`${where} · ${parsed.verb} is unavailable in Notebooks.`);
 			if (parsed.danger && !lab.actions) throw new Error(`${where} · Confirmation required for ${parsed.verb}.`);
 			const context = { source: "bar", signal, waitForCompletion: true, unattended: true } as const;
 			const result = parsed.danger

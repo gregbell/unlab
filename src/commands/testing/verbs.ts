@@ -26,6 +26,7 @@ export const link = defineVerb({
 	name: "link",
 	about: "Plugs in or cuts cables",
 	danger: false,
+	inNotebooks: true,
 	grammar: { dir: slots.choice("Up or down.", ["up", "down"]), targets: slots.machines() },
 	example: { dir: "down", targets: "node1" },
 	plan(a) {
@@ -53,6 +54,7 @@ export const spawn = defineVerb({
 	name: "spawn",
 	about: "Boots machines",
 	danger: false,
+	inNotebooks: true,
 	grammar: {
 		count: slots.count("How many.", { suggest: () => [1, 2, 3] }),
 		image: slots.image(),
@@ -100,6 +102,7 @@ export const rm = defineVerb({
 	name: "rm",
 	about: "Removes machines and their disks",
 	danger: true,
+	inNotebooks: true,
 	phases: ["booting", "ready", "failed"],
 	grammar: { targets: slots.machines() },
 	example: { targets: "node1" },
@@ -126,6 +129,7 @@ export const exec = defineVerb({
 	name: "exec",
 	about: "Runs a shell command in each machine's active session",
 	danger: false,
+	inNotebooks: true,
 	grammar: { targets: slots.machines(), command: slots.passthrough("command", "The command.") },
 	example: { targets: "node1", command: "ls" },
 	plan: (a) => ({ machines: a.targets.machines.map((m) => m.name), command: a.command }),
@@ -145,6 +149,7 @@ export const focus = defineVerb({
 	name: "focus",
 	about: "Moves the keyboard",
 	danger: false,
+	inNotebooks: true,
 	grammar: {
 		target: slots.target(),
 		mode: slots.exclusive<"plain" | "main" | "max">("How.", "plain", [
@@ -168,6 +173,7 @@ export const capture = defineVerb({
 	name: "capture",
 	about: "Sets the capture filter and maximises the capture",
 	danger: false,
+	inNotebooks: true,
 	grammar: { filter: slots.text("filter", "The filter.") },
 	example: { filter: "arp" },
 	plan: (a) => ({ filter: a.filter }),
@@ -182,6 +188,7 @@ export const boot = defineVerb({
 	name: "boot",
 	about: "Boots a machine that is off or failed",
 	danger: false,
+	inNotebooks: true,
 	phases: ["off", "failed"],
 	grammar: { machine: slots.machine() },
 	example: { machine: "node5" },
@@ -197,6 +204,7 @@ export const ls = defineVerb({
 	name: "ls",
 	about: "Lists machines",
 	danger: false,
+	inNotebooks: true,
 	grammar: {},
 	example: {},
 	plan: (_a, lab) => ({ machines: lab.rail }),

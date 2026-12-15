@@ -16,6 +16,7 @@ export const focus = defineVerb({
 	about: "move the keyboard to a console",
 	description: "Move the keyboard to a machine's console or another of its sessions.",
 	danger: false,
+	inNotebooks: true,
 	phases: ["booting", "ready", "stopping", "off", "restoring", "failed"],
 	grammar: {
 		target: slots.target(),

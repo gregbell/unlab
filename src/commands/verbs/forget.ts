@@ -18,6 +18,7 @@ export const forget = defineVerb({
 	about: "delete a checkpoint",
 	description: "Delete one checkpoint of a machine and free its storage. The machine's disks are left alone.",
 	danger: true,
+	inNotebooks: true,
 	phases: ["booting", "ready", "stopping", "off", "restoring", "failed"],
 	grammar: { machine: slots.machine(), checkpoint: slots.checkpoint() },
 	example: { machine: "node2", checkpoint: "before" },

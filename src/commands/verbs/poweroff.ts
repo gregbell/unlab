@@ -9,6 +9,7 @@ export const poweroff = defineVerb({
 	description:
 		"Shut machines down. Each keeps its disks, name and cables, holds no memory, and boots again with machines_boot. Returns each machine's state once it is off, which takes a second or two, and at most half a minute for a guest that does not shut down.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { names: slots.machines() },
 	example: { names: "node2" },
 	plan: (a) => planStop(a.names),

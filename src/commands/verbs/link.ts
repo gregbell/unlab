@@ -156,6 +156,7 @@ export const link = defineVerb({
 	about: "plug or cut cables, and set their conditions",
 	description: `Plug in (up) or cut (down) the cables of machines or of single NICs. A port names the cable in it (lan:3), also one between switches. One already as asked is left alone. An unplugged NIC goes into the lowest free port of ${DEFAULT_SWITCH}. A machine that is off takes it too: its links come up when it boots. The options set the cables' conditions, alike in both directions: one left out stays, and a cut, a move or a reboot keeps them. Returns each cable's port and link, and with an option its conditions.`,
 	danger: false,
+	inNotebooks: true,
 	phases: ["ready", "off"],
 	grammar: {
 		link: slots.choice("up plugs the cables in, down cuts them.", ["up", "down"]),

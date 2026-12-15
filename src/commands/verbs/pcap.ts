@@ -51,6 +51,7 @@ export const pcap = defineVerb({
 	about: "save the capture as a .pcap",
 	description: `Save the capture as a .pcap, as save .pcap does in the capture panel. A filter that names a switch (lan) or a cable (lan:3) saves only the frames it matches, as they were on that cable, so one cable's file has each frame once. Any other filter saves every frame, once for each switch that carried it. In the command bar it downloads the file. capture_save returns its name, frames, size, and bytes in base64, up to ${MAX_TEXT}. Frames come from the guests.`,
 	danger: false,
+	inNotebooks: true,
 	grammar: { filter },
 	example: { filter: "switch0:1" },
 	plan(a, lab, ctx) {

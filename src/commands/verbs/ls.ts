@@ -173,6 +173,7 @@ export const ls = defineVerb({
 	description:
 		"List every machine with its state (booting, ready, stopping, off, restoring, failed or removing), why it failed, and its memory, sessions, disks, checkpoints and NICs. A machine holds its memory while it boots, is ready or stops. A checkpoint has the bytes of storage it takes. Each NIC has its MAC, the address and prefix the lab set, switch port and link, the port's switch when the lab has several, and its cable's conditions if it has any. Only a ready machine runs commands and takes files.",
 	danger: false,
+	inNotebooks: true,
 	grammar: {},
 	example: {},
 	plan: (_a, lab) => ({ lab, machines: machineList(lab) }),

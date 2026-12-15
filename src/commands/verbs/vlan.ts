@@ -78,6 +78,7 @@ export const vlan = defineVerb({
 	description:
 		"Put one port of a switch in a VLAN, from 1 to 4094, as an access port: its machine sends and gets frames without tags, and reaches only the ports of that VLAN. Broadcasts stay in the VLAN, and the switch learns addresses for each VLAN apart. Name the port (lan:3), or the NIC whose cable is in it (node2). A new port is in VLAN 1, and so is a port again once nothing is in it. A cut or a reboot leaves it as it is. vlan on a trunk makes it an access port again. Returns the switch, port and VLAN.",
 	danger: false,
+	inNotebooks: true,
 	phases: HOLDING,
 	grammar: { port: slots.port(), vlan: slots.vlanId("The VLAN, from 1 to 4094. VLAN 1 is where every port starts.") },
 	example: { port: "node2", vlan: 10 },
@@ -93,6 +94,7 @@ export const trunk = defineVerb({
 	description:
 		"Make the port of a cable between switches a trunk, to carry several VLANs over it, each frame with an 802.1Q tag. --allow names the VLANs (10,20), all by default. The native VLAN, 1 by default, goes untagged, if it is allowed. The far end needs to be a trunk too, and ends with different native VLANs move untagged frames from one VLAN to the other. A NIC cannot be on a trunk: its kernel has no 802.1Q. vlan makes the port an access port again. Returns the port and what it carries.",
 	danger: false,
+	inNotebooks: true,
 	phases: HOLDING,
 	grammar: {
 		port: slots.port(),

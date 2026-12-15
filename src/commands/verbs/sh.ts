@@ -9,6 +9,7 @@ export const sh = defineVerb({
 	description:
 		"Open another shell on a machine and move the keyboard to it. It is a session, such as node2:sh1, that exec can name.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { machine: slots.machine() },
 	example: { machine: "node2" },
 	plan({ machine: m }) {

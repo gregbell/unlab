@@ -50,6 +50,7 @@ export const checkpoint = defineVerb({
 	description:
 		"Save all of a machine's disks as they are now, under a name. The machine is ready or off, and a ready one runs on. Programs and memory are not saved. Returns the bytes of storage it takes, once it is saved, about a second for each 100 MB.",
 	danger: false,
+	inNotebooks: true,
 	phases: ["ready", "off"],
 	grammar: { machine: slots.machine(), checkpoint: slots.newCheckpoint() },
 	example: { machine: "node2", checkpoint: "before" },

@@ -205,6 +205,7 @@ export interface CommandFace {
 	readonly name: string;
 	readonly about: string;
 	readonly danger: boolean;
+	readonly inNotebooks: boolean;
 	/** `['<count>', '<image>', '[--mem MiB]', '[--net switch0 | --no-net]']` */
 	readonly signature: readonly string[];
 	read(tokenized: Tokenized, lab: LabState): ParsedLine | LineError;
@@ -245,6 +246,8 @@ interface VerbBase<N extends string, G extends Grammar, P> {
 	readonly grammar: G;
 	/** One call that does something useful, for help: the tool's input, which help also shows as a line. */
 	readonly example: ExampleOf<G>;
+	/** Whether a Notebook may run it. Required, so that a new verb is not offered there until someone decides. */
+	readonly inNotebooks: boolean;
 	/** The lifecycle phases the verb's machine arguments accept. Only ready machines take commands unless a verb says otherwise. */
 	readonly phases?: readonly Phase[];
 	/** Pure. The only place the verb decides anything. Live arguments come as the lab has them, or are refused before it. */
@@ -403,6 +406,7 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 		const ops = {
 			name: def.name,
 			about: def.about,
+			inNotebooks: def.inNotebooks,
 			signature: signatureOf(def.grammar),
 			manual,
 			tool: def.tool ? tool(def.tool) : null,
