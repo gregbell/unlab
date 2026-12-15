@@ -19,7 +19,7 @@ const databases = async () =>
 
 /** As unkernel opens a machine's root disk, and as the app opens an extra one. */
 async function openSet(set: number): Promise<CowDisk[]> {
-	const [root] = storesOf(N, set, 1);
+	const [root] = storesOf(N, set, 1, "");
 	const base = new ZeroBase(SIZE);
 	base.identity = `${root} size=${SIZE} bs=${BLOCK}`;
 	return [
@@ -109,7 +109,7 @@ const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 afterEach(async () => {
 	vi.restoreAllMocks();
-	await deleteDisks(N, [0, 1, 2], 1);
+	await deleteDisks(N, [0, 1, 2], 1, "");
 });
 
 test.each([1, 2, 3, 4])(
@@ -229,7 +229,7 @@ test.each<[string, (store: IDBObjectStore) => boolean]>([
 	await writing;
 	expect(refused).toBeGreaterThan(0);
 	expect(failing).not.toHaveBeenCalled();
-	expect(await databases()).not.toContain(checkpointDatabase(N, 1));
+	expect(await databases()).not.toContain(checkpointDatabase(N, 1, ""));
 	await Promise.all(disks.map((disk) => disk.flush()));
 	expect(await heldIn(await openSet(0), log)).toEqual(after(log, log.length));
 });
@@ -242,7 +242,7 @@ test("one that is given up leaves nothing, whenever that is", async () => {
 		for (let i = 0; i < turns; i++) await turn();
 		await copying.giveUp(new Error("It stopped."));
 		await ended;
-		expect(await databases(), `after ${turns}`).not.toContain(checkpointDatabase(N, 1));
+		expect(await databases(), `after ${turns}`).not.toContain(checkpointDatabase(N, 1, ""));
 	}
 });
 
@@ -250,5 +250,5 @@ test("a copy of disks that are not there, and a restore of what is not, fail and
 	await expect(copyDisks("save", copy, () => {})).rejects.toBeDefined();
 	await expect(copyDisks("restore", back, () => {})).rejects.toBeDefined();
 	expect(await databases()).toEqual([]);
-	expect(extraStore(N, 0, 1)).toBe(`unlab-node${N}.extra1-v1`);
+	expect(extraStore(N, 0, 1, "")).toBe(`unlab-node${N}.extra1-v1`);
 });

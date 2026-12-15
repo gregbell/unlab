@@ -4,7 +4,7 @@
 // blocks are packed into records big enough to be files of their own: they are
 // written four times as fast, and what they took is free as soon as they go.
 
-import { checkpointDatabase } from "./disk-stores.ts";
+import { checkpointDatabase, workerScope } from "./disk-stores.ts";
 
 export const BLOCK = 4096;
 /** The most blocks in a record, and what is read and written at a time: 1 MiB. */
@@ -38,7 +38,7 @@ export class CheckpointStore {
 
 	/** `what` each disk is, the root's first. */
 	static async create(n: number, set: number, what: readonly string[]): Promise<CheckpointStore> {
-		const request = indexedDB.open(checkpointDatabase(n, set), 1);
+		const request = indexedDB.open(checkpointDatabase(n, set, workerScope()), 1);
 		request.onupgradeneeded = () => {
 			request.result.createObjectStore("packs", { autoIncrement: true }).createIndex("disk", "disk");
 			const disks = request.result.createObjectStore("disks");
@@ -49,7 +49,7 @@ export class CheckpointStore {
 
 	/** Rejects when it is not there. */
 	static async open(n: number, set: number): Promise<CheckpointStore> {
-		const request = indexedDB.open(checkpointDatabase(n, set));
+		const request = indexedDB.open(checkpointDatabase(n, set, workerScope()));
 		request.onupgradeneeded = () => request.transaction?.abort();
 		return new CheckpointStore(await result(request));
 	}

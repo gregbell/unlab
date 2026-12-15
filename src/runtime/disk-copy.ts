@@ -3,7 +3,7 @@
 
 import { IdbStore } from "unkernel";
 import { type Block, CheckpointStore, PACK, result } from "./checkpoint-store.ts";
-import { databaseOf, deleteDisks, storesOf } from "./disk-stores.ts";
+import { databaseOf, deleteDisks, storesOf, workerScope } from "./disk-stores.ts";
 
 export type Progress = (percent: number) => void;
 
@@ -98,7 +98,7 @@ export async function openCopy({ n, extras, from, to }: SetCopy): Promise<Opened
 		for (const reader of readers) reader.close();
 	};
 	try {
-		for (const store of storesOf(n, from, extras)) readers.push(await BlockReader.open(store));
+		for (const store of storesOf(n, from, extras, workerScope())) readers.push(await BlockReader.open(store));
 		const what = await Promise.all(readers.map((reader) => reader.what()));
 		const counts = await Promise.all(readers.map((reader) => reader.count()));
 		const store = await CheckpointStore.create(n, to, what);
@@ -145,7 +145,7 @@ async function restore({ n, extras, from, to }: SetCopy, progress: Progress): Pr
 		if (what.length !== extras + 1) throw new Error("It is not whole.");
 		const wrote = counter(await store.packs(), progress);
 		let bytes = 0;
-		for (const [disk, name] of storesOf(n, to, extras).entries()) {
+		for (const [disk, name] of storesOf(n, to, extras, workerScope()).entries()) {
 			const target = new IdbStore(name);
 			try {
 				await target.seed([], name + what[disk]);
@@ -171,7 +171,7 @@ export async function copyDisks(why: keyof typeof COPIES, copy: SetCopy, progres
 	try {
 		return await COPIES[why](copy, progress);
 	} catch (error) {
-		await deleteDisks(copy.n, [copy.to], copy.extras);
+		await deleteDisks(copy.n, [copy.to], copy.extras, workerScope());
 		throw error;
 	}
 }

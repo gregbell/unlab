@@ -59,7 +59,7 @@ export function createRuntime(options: RuntimeOptions): Engine & { shutdown(): P
 				now,
 			}),
 		image: imageSource(options.manifest),
-		deleteDisks: (n, sets) => void deleteDisks(n, sets, MAX_EXTRA_DISKS, options.scope),
+		deleteDisks: (n, sets) => void deleteDisks(n, sets, MAX_EXTRA_DISKS, options.scope ?? ""),
 		startCopy: (job, on) => startCopy(job, on, options.scope),
 		announce: options.announce,
 		every(ms, fn) {

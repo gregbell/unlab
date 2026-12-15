@@ -3,7 +3,7 @@
 
 import { CowDisk, createKernel } from "unkernel";
 import { disksOf } from "../model/index.ts";
-import { rootStore, scopeWorker } from "./disk-stores.ts";
+import { rootStore, scopeWorker, workerScope } from "./disk-stores.ts";
 import { keepSaved, openExtraDisk } from "./extra-disk.ts";
 import { MemoryDisk } from "./image.ts";
 import { copyLive, watchable } from "./live-copy.ts";
@@ -40,7 +40,10 @@ const session = createVmSession({
 			...options,
 			kernel: c.kernel,
 			distro: new MemoryDisk(c.image),
-			disks: [{ kind: "data", template: "bundled", name: rootStore(c.n, c.set), size: root.gib * 2 ** 30 }, ...extras],
+			disks: [
+				{ kind: "data", template: "bundled", name: rootStore(c.n, c.set, workerScope()), size: root.gib * 2 ** 30 },
+				...extras,
+			],
 			// The extra disks report their own.
 			onDiskError: (_, error) => unsaved(root.device, error),
 			memoryFallbackMiB: [],
