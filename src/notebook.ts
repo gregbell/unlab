@@ -390,7 +390,6 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		menu(file, actions);
 	}
 	function options() {
-		if (batch) return;
 		menu(more, {
 			[verify ? "Cancel Verify" : "Verify"]: () => (verify ? verify.abort() : replay(true)),
 			"Export Markdown": () =>
@@ -407,17 +406,21 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				: {}),
 			Topology: () => (lab ? tools.show(lab, "Topology") : tell("Start a machine first.")),
 			"Packet capture": () => (lab ? tools.show(lab, "Packets") : tell("Start a machine first.")),
-			"Undo structural edit": () => view.undo(),
+			...(batch ? {} : { "Undo structural edit": () => view.undo() }),
 			"System appearance": () => setTheme("system"),
 			Latte: () => setTheme("latte"),
 			Mocha: () => setTheme("mocha"),
-			"Restart lab": async () => {
-				if (confirm("Discard all machines, files and shell state?")) {
-					await reset();
-					view.draw();
-				}
-			},
-			"Restart and run all": () => replay(false, true),
+			...(batch
+				? {}
+				: {
+						"Restart lab": async () => {
+							if (confirm("Discard all machines, files and shell state?")) {
+								await reset();
+								view.draw();
+							}
+						},
+						"Restart and run all": () => replay(false, true),
+					}),
 		});
 	}
 	async function review(cells: Cell[], scope: string) {
@@ -487,7 +490,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	overlay.addEventListener(
 		"keydown",
 		(e) => {
-			if (e.key === "Enter" && (e.target as Element).closest(".terminal")) markHistory(0);
+			// Run all holds terminal input, so an Enter then never reaches a shell.
+			if (!batch && e.key === "Enter" && (e.target as Element).closest(".terminal")) markHistory(0);
 		},
 		true,
 	);
@@ -648,7 +652,6 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				batch = controller;
 				file.disabled = true;
 				paper.setAttribute("aria-busy", "true");
-				overlay.inert = true;
 				update();
 			}
 			const manifest = await load();
@@ -721,7 +724,6 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				batch = undefined;
 				file.disabled = false;
 				paper.removeAttribute("aria-busy");
-				overlay.inert = false;
 				update();
 			}
 		}

@@ -297,6 +297,32 @@ test("moving a pending command during replay prevents later submissions", async 
 	await expect(page.locator(".result")).toHaveCount(2);
 	await expect(page.locator(".result").last()).toContainText("waiting");
 });
+test("during Run all, More options watches and exports but leaves the lab and document alone", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.getByLabel("Edit command").nth(1).fill("echo waiting; sleep 8; peer=server");
+	await page.getByLabel("Run all").click();
+	await expect(page.locator(".result").last()).toContainText("waiting", { timeout: 60000 });
+	await page.getByLabel("More options").click();
+	await expect(page.getByRole("button", { name: "Verify", exact: true })).toBeVisible();
+	for (const name of ["Restart lab", "Restart and run all", "Undo structural edit"])
+		await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+	await page.getByRole("button", { name: "Topology", exact: true }).click();
+	const topology = page.getByRole("complementary", { name: "Topology" });
+	await expect(topology).toContainText("client");
+	await topology.getByLabel("Minimize").click();
+	await expect(page.getByLabel("Restore Topology")).toBeVisible();
+	await page.getByLabel("Machines").click();
+	await page.getByRole("button", { name: "client:console", exact: true }).click();
+	await expect(page.locator(".terminal")).toBeVisible();
+	await page.keyboard.press("Enter");
+	await page.getByLabel("More options").click();
+	const exported = page.waitForEvent("download");
+	await page.getByRole("button", { name: "Export Markdown" }).click();
+	expect(await readFile(await (await exported).path(), "utf8")).toContain("sleep 8");
+	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 60000 });
+	await expect(page.locator("article")).not.toContainText("Earlier state");
+});
 
 test("restart during a submission discards old results before reusing a name", async ({ page }) => {
 	page.on("dialog", (d) => d.accept());
