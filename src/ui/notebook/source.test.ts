@@ -67,3 +67,41 @@ test("a written fence holds any mix of indented backtick runs", () => {
 		}),
 	);
 });
+test("cells point at their source whatever the line breaks", () => {
+	const block = fc.record({
+		eol: fc.constantFrom("\n", "\r\n", "\r"),
+		prose: fc.constantFrom("", "text", "# Title", "π🍊 two\nlines"),
+		info: fc.constantFrom("unlab", "bash client", "sh server:sh1"),
+		code: fc.constantFrom("ls", "echo one\necho two", "ping -c 1 peer\n\nexit"),
+	});
+	fc.assert(
+		fc.property(fc.boolean(), fc.array(block, { minLength: 1, maxLength: 6 }), (bom, parts) => {
+			let source = bom ? "﻿" : "";
+			const written = parts.map(({ eol, prose, info, code }) => {
+				if (prose) source += prose.replace(/\n/g, eol) + eol + eol;
+				const start = source.length;
+				const line = 1 + (source.slice(bom ? 1 : 0).match(/\r\n|\r|\n/g)?.length ?? 0);
+				source += fence(info, code, eol) + eol + eol;
+				return { start, line, info, eol, code };
+			});
+			const cells = parseNotebook(source);
+			expect(cells.map((c) => [c.start, c.line, c.info, c.code])).toEqual(
+				written.map((w) => [w.start, w.line, w.info, w.code]),
+			);
+			for (const [i, cell] of cells.entries()) {
+				const { info, code, eol } = written[i];
+				expect(source.slice(cell.start, cell.end)).toBe(fence(info, code, eol));
+				expect(source.slice(cell.header.start, cell.header.end)).toBe(`\`\`\`${info}`);
+				expect(source.slice(cell.body.start, cell.body.end)).toBe(code.replace(/\n/g, eol));
+			}
+		}),
+	);
+});
+test("what a caller does with the cells leaves the next parse alone", () => {
+	const source = "Intro\n\n```unlab\nls\n```\n";
+	const [cell] = parseNotebook(source);
+	expect(() => {
+		cell.start = 0;
+	}).toThrow(TypeError);
+	expect(parseNotebook(source).map((c) => [c.start, c.end, c.code])).toEqual([[7, 22, "ls"]]);
+});

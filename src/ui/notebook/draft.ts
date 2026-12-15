@@ -35,7 +35,7 @@ export function drafts() {
 }
 /** The text of the first level-1 heading written with `#`. A `#` line in a code block is not one. */
 export function title(source: string) {
-	for (const token of blocks(source.replace(/^\ufeff/, "")))
+	for (const token of blocks(source))
 		if (token.type === "heading" && token.depth === 1 && token.raw.trimStart().startsWith("#"))
 			return token.text.trim() || "Untitled";
 	return "Untitled";

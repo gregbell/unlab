@@ -1,4 +1,4 @@
-import { Marked } from "marked";
+import { Lexer, Marked, type Token } from "marked";
 import { parseSessionId, type SessionId } from "../../model/index.ts";
 
 export interface Range {
@@ -17,33 +17,60 @@ export interface Cell extends Range {
 	diagnostic?: string;
 }
 const markdown = new Marked();
-/** The top-level Markdown blocks of `text`. */
-export const blocks = (text: string) => markdown.lexer(text);
-export function parseNotebook(source: string) {
-	const positions: number[] = [];
-	const lines: number[] = [];
-	let text = "",
-		line = 1;
-	for (let i = source.startsWith("\ufeff") ? 1 : 0; i < source.length; i++) {
-		positions.push(i);
-		lines.push(line);
-		let ch = source[i];
-		if (ch === "\r") {
-			if (source[i + 1] === "\n") i++;
-			ch = "\n";
-		}
-		if (ch === "\n") line++;
-		text += ch;
+interface Lexed {
+	source: string;
+	/** The source without a byte order mark, and with every line break as one newline. */
+	text: string;
+	/** Where an offset in `text` is in the source. */
+	position: (at: number) => number;
+	blocks: readonly Token[];
+	cells?: Cell[];
+}
+// One keystroke asks about the same document several times, in the editor and in the page around it.
+let last: Lexed | undefined;
+function lex(source: string) {
+	if (last?.source === source) return last;
+	const bom = source.startsWith("\ufeff") ? 1 : 0;
+	let text = source.slice(bom);
+	// Where in `text` a CRLF pair became one line break.
+	const pairs: number[] = [];
+	if (text.includes("\r")) {
+		for (let at = source.indexOf("\r\n"); at >= 0; at = source.indexOf("\r\n", at + 2))
+			pairs.push(at - bom - pairs.length);
+		text = text.replace(/\r\n?/g, "\n");
 	}
-	positions.push(source.length);
-	const range = (a: number, b: number) => ({ start: positions[a], end: positions[b] });
+	const position = (at: number) => {
+		let low = 0,
+			high = pairs.length;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if (pairs[middle] < at) low = middle + 1;
+			else high = middle;
+		}
+		return bom + at + low;
+	};
+	// Cells are blocks, so the text inside the blocks stays unread: reading it is most of the work of a full lex.
+	last = { source, text, position, blocks: new Lexer(markdown.defaults).blockTokens(text) };
+	return last;
+}
+/** The top-level Markdown blocks of a notebook. */
+export const blocks = (source: string) => lex(source).blocks;
+export function parseNotebook(source: string) {
+	const lexed = lex(source);
+	if (lexed.cells) return lexed.cells;
+	const { text, position } = lexed;
+	const range = (a: number, b: number) => Object.freeze({ start: position(a), end: position(b) });
 	const cells: Cell[] = [];
-	let offset = 0;
-	for (const token of blocks(text)) {
+	let offset = 0,
+		line = 1;
+	for (const token of lexed.blocks) {
 		const raw = token.raw;
 		const at = offset;
-		if (!text.startsWith(raw, at)) throw new Error("Cannot safely locate Markdown source. Edit the raw text.");
+		const first = line;
+		if (text.slice(at, at + raw.length) !== raw)
+			throw new Error("Cannot safely locate Markdown source. Edit the raw text.");
 		offset += raw.length;
+		for (let i = raw.indexOf("\n"); i >= 0; i = raw.indexOf("\n", i + 1)) line++;
 		if (token.type !== "code" && token.type !== "blockquote" && token.type !== "list") continue;
 		const open = /^(`{3,}|~{3,})([^\n]*)/.exec(raw);
 		if (!open && !/(?:^|\n)[ >\t*-]*(?:`{3,}|~{3,})/.test(raw) && token.type !== "code") continue;
@@ -58,7 +85,7 @@ export function parseNotebook(source: string) {
 		const bodyEnd = close ? Math.max(start, start + close.index - 1) : end;
 		const cell: Cell = {
 			...range(at, end),
-			line: lines[at],
+			line: first,
 			kind: "example",
 			info,
 			language,
@@ -81,6 +108,10 @@ export function parseNotebook(source: string) {
 		}
 		if (cell.diagnostic) cell.kind = "invalid";
 	}
+	// Every caller gets these same cells, so none may change them.
+	for (const cell of cells) Object.freeze(cell);
+	Object.freeze(cells);
+	lexed.cells = cells;
 	return cells;
 }
 export function splice(source: string, range: Range, replacement: string) {
