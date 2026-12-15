@@ -3,9 +3,11 @@
 // capture log and the screens. Needs the mirrored image (npm run distros).
 import "@wterm/dom/css";
 import { afterAll, describe, expect, test } from "vitest";
+import { userEvent } from "vitest/browser";
 import { port0 } from "../../test/support/ports.ts";
 import { createCaptureLog } from "../capture/index.ts";
 import type { BootConfig, Effect, HostEntry, RuntimeEvent } from "../model/index.ts";
+import { parseSessionId } from "../model/index.ts";
 import { defaultAddress, macStr, nodeMac } from "../net/index.ts";
 import type { DistroManifest } from "./image.ts";
 import { createRuntime } from "./runtime.ts";
@@ -208,3 +210,88 @@ describe.skipIf(!haveImage)("real kernels", () => {
 		expect([el.childElementCount, shellPane.childElementCount]).toEqual([0, 0]);
 	});
 });
+
+test.skipIf(!manifest?.distros.some((d) => d.name === "debian"))(
+	"Debian Notebook console retains state before and after mount",
+	async () => {
+		const { engine, run, until } = lab();
+		const boot = config(1);
+		const address = parseSessionId("client:console");
+		const second = parseSessionId("client:sh1")?.session;
+		if (!address || !second) throw new Error("invalid sessions");
+		const { machine, session } = address;
+		run({ type: "clock", hz: 10 });
+		try {
+			run(
+				{ type: "screen/create", session },
+				{ type: "port/attach", port: port0(1), machine, nic: 0 },
+				{
+					type: "vm/boot",
+					machine,
+					attempt: 1,
+					config: {
+						...boot,
+						set: 99,
+						identity: { ...boot.identity, name: machine },
+						spec: { ...boot.spec, image: "debian" },
+						hosts: [{ name: machine, ip: "10.88.0.11" }],
+					},
+				},
+			);
+			await until("client ready", (e) => e.type === "vm/ready");
+			for (const id of [session, second] as const) {
+				if (id !== session) {
+					run({ type: "screen/create", session: id }, { type: "pty/open", session: id });
+					await until("second prompt", (e) => e.type === "session/shell" && e.session === id && e.shell === "prompt");
+				}
+				const screen = engine.screens.get(id);
+				if (!screen) throw Error("missing screen");
+				// Observe bytes before the DOM renderer exists. The normal line mark needs a mounted screen.
+				const write = screen.write.bind(screen);
+				let raw = "";
+				const decoder = new TextDecoder();
+				screen.write = (bytes) => {
+					raw += decoder.decode(bytes, { stream: true });
+					return write(bytes);
+				};
+				const cell = async (body: string, status = 0) => {
+					raw = "";
+					const line =
+						"printf '\\036'; eval $'" +
+						body.replaceAll("\\", "\\\\").replaceAll("'", "\\'").replaceAll("\n", "\\n") +
+						"'";
+					const result = await engine.exec.inject(id, line, "bar", AbortSignal.timeout(15000));
+					expect(result.exitCode).toBe(status);
+					expect(raw).toContain("\x1e");
+					return raw.split("\x1e").at(-1)?.split("\x1b]133;D")[0];
+				};
+				const identity = await cell('echo "$BASH_VERSION pid=$$ peer=$peer"; peer=server\nf(){ echo ok; }\ncd /tmp');
+				expect(identity).toMatch(/^\d+\.\S+ pid=\d+ peer=\r\n/);
+				expect(await cell('echo "$peer"; f; pwd; false', 1)).toContain("server\r\nok\r\n/tmp");
+				expect(await cell("for i in a b; do\n echo \"$i\"\ndone\ncat <<'EOF'\n$peer\nEOF")).toContain(
+					"a\r\nb\r\n$peer",
+				);
+				const host = pane();
+				await screen.mount(host);
+				screen.setFocused(true);
+				raw = "";
+				await userEvent.keyboard("peer=router{Enter}");
+				await expect.poll(() => raw).toContain("\x1b]133;D;0;");
+				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
+				screen.setVisible(false);
+				expect(await cell('echo "$peer"')).toContain("router");
+				screen.setVisible(true);
+				screen.setFocused(true);
+				const reading = cell('echo waiting; read answer\necho "received=$answer"');
+				await expect.poll(() => raw).toContain("\x1ewaiting\r\n");
+				await userEvent.keyboard("keyboard{Enter}");
+				expect(await reading).toContain("received=keyboard");
+				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
+				expect(await cell('echo "$BASH_VERSION pid=$$ peer=$peer"')).toEqual(identity?.replace("peer=", "peer=router"));
+			}
+		} finally {
+			engine.dispose();
+		}
+	},
+	120000,
+);
