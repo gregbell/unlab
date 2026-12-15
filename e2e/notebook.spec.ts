@@ -90,9 +90,25 @@ test("create and reload a local Notebook", async ({ page }) => {
 	await page.getByRole("button", { name: "unLAB", exact: true }).click();
 	await page.keyboard.type("spawn 1 debian --name client");
 	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+	await expect.poll(() => saved(page)).toBe("# My network\n\n```unlab\nspawn 1 debian --name client\n```\n\n");
 	await page.reload();
 	await expect(page.getByRole("heading", { name: "My network" })).toBeVisible();
 	await expect(page.getByLabel("Edit command")).toHaveText("spawn 1 debian --name client");
+	await expect(page.locator("article")).toHaveText(/My network.*spawn 1 debian --name client/s);
+});
+test("a block inserted between paragraphs lands at the caret", async ({ page }) => {
+	await page.goto("/notebook");
+	await expect(page.getByRole("textbox").first()).toBeFocused();
+	await page.keyboard.type("One");
+	await page.keyboard.press("Enter");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("Two");
+	await page.keyboard.press("ArrowUp");
+	await page.keyboard.press("/");
+	await page.getByRole("button", { name: "Shell", exact: true }).click();
+	await page.keyboard.type("true");
+	await expect.poll(() => saved(page)).toBe("One\n\n```bash client\ntrue\n```\n\nTwo");
+	await expect(page.locator("article")).toHaveText(/One.*true.*Two/s);
 });
 test("line breaks typed in a command or inserted into prose are saved", async ({ page }) => {
 	await open(page, "lines", "Intro\n\n```unlab\nhelp\n```\n\nAfter\n");
@@ -569,6 +585,7 @@ test.describe("touch authoring", () => {
 		await page.getByRole("button", { name: "Shell", exact: true }).tap();
 		await page.keyboard.type("/bin/true");
 		await expect(page.getByLabel("Edit command")).toHaveText("/bin/true");
+		await expect.poll(() => saved(page)).toBe("# Touch\n\n```bash client\n/bin/true\n```\n\n");
 		await page.getByLabel("More options").focus();
 		await page.keyboard.press("Enter");
 		await page.getByRole("button", { name: "Undo structural edit" }).press("Enter");

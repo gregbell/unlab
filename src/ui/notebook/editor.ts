@@ -3,7 +3,7 @@ import { Marked } from "marked";
 import { button, el, menu } from "./dom.ts";
 import { type Cell, fence, parseNotebook, type Range, splice } from "./source.ts";
 import { destination } from "./target.ts";
-import { read, shown } from "./text.ts";
+import { caret, read, shown } from "./text.ts";
 
 const markdown = new Marked({ renderer: { html: () => "", image: ({ text }) => text } });
 function renderProse(node: HTMLElement, text: string) {
@@ -93,7 +93,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		const current = () => source.slice(range.start + head.length, range.end - tail.length).replace(/\r\n/g, "\n");
 		const write = (text: string, structural = false) => {
 			if (text && prev) head ||= eol + eol;
-			if (text && (next || structural)) tail ||= eol + eol;
+			if (text && next) tail ||= eol + eol;
 			update(range, head + text.replace(/\n/g, eol) + tail, structural);
 		};
 		let structure = "";
@@ -103,14 +103,13 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		area.setAttribute("aria-label", "Write Markdown");
 		area.dataset.placeholder = prev ? "Type / to insert a command" : "Untitled";
 		preview();
-		function insert() {
+		function insert(pos: number) {
 			const before = current();
-			const caret = document.getSelection();
-			const pos = caret?.anchorNode?.parentNode === area ? caret.anchorOffset : before.length;
 			const add = (block: string) => {
 				const left = before.slice(0, pos).replace(/\n+$/, "");
 				const right = before.slice(pos).replace(/^\n+/, "");
 				const lead = left && `${left}\n\n`;
+				if (!right) tail ||= eol + eol;
 				write(lead + block + (right && `\n\n${right}`), true);
 				const at = range.start + head.length + lead.replace(/\n/g, eol).length;
 				Array.from(root.querySelectorAll<HTMLElement>(".command pre"))
@@ -156,7 +155,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 					?.trim()
 			) {
 				e.preventDefault();
-				insert();
+				insert(caret(area) ?? current().length);
 			}
 		};
 		const wrap = el("div", "paragraph");
@@ -164,11 +163,14 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			"+",
 			"Insert block",
 			() => {
+				const at = document.activeElement === area ? caret(area) : undefined;
 				area.focus();
-				insert();
+				insert(at ?? current().length);
 			},
 			"insert",
 		);
+		// The caret stays in the text, so the block lands where it is.
+		plus.onmousedown = (e) => e.preventDefault();
 		wrap.append(plus, area);
 		root.append(wrap);
 	}
