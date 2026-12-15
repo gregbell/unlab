@@ -97,21 +97,31 @@ export function createAutosave(tell: (text: string) => void): Autosave {
 		},
 		changed,
 		flush,
-		async adopt(next) {
-			unlock?.();
-			unlock = undefined;
-			draft = next;
-			let copied: string | undefined;
-			if (!(await guard(next.id))) {
-				draft = newDraft(next.source, next.origin);
-				await guard(draft.id);
-				copied = "This draft is open elsewhere. Editing an independent copy.";
-			}
-			clearTimeout(timer);
-			dirty = false;
-			status = draft.revision ? "Saved" : "Local draft";
-			notify();
-			return copied;
+		adopt(next) {
+			// In the save queue, so that no save of the draft it replaces moves the lock while it waits for one.
+			const adopted = queue.then(async () => {
+				unlock?.();
+				unlock = undefined;
+				let taken = next;
+				let copied: string | undefined;
+				if (!(await guard(next.id))) {
+					taken = newDraft(next.source, next.origin);
+					await guard(taken.id);
+					copied = "This draft is open elsewhere. Editing an independent copy.";
+				}
+				// Edits made until now were to the draft being replaced.
+				draft = taken;
+				clearTimeout(timer);
+				dirty = false;
+				status = draft.revision ? "Saved" : "Local draft";
+				notify();
+				return copied;
+			});
+			queue = adopted.then(
+				() => undefined,
+				() => undefined,
+			);
+			return adopted;
 		},
 		async settle() {
 			if (draft.revision) address(draft.id);
