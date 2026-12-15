@@ -169,7 +169,7 @@ test("Undo steps back one group of changes and keeps the typing before it", asyn
 	await expect.poll(() => saved(page)).toBe("# T\n\n```unlab\nhelp\n```\n\nNotes typed after the insert");
 	for (const earlier of ["# T\n\n```unlab\nhelp\n```\n\n", "# T\n\n```unlab\n\n```\n\n", "# T\n/", ""]) {
 		await page.getByLabel("More options").click();
-		await page.getByRole("button", { name: "Undo structural edit" }).click();
+		await page.getByRole("button", { name: "Undo", exact: true }).click();
 		await expect.poll(() => saved(page)).toBe(earlier);
 		await expect(page.getByLabel("Edit command")).toHaveCount(earlier.includes("unlab") ? 1 : 0);
 		await expect(page.getByText("Notes typed after the insert")).toHaveCount(0);
@@ -695,7 +695,7 @@ test("during Run all, More options watches and exports but leaves the lab and do
 	await expect(page.locator(".result").last()).toContainText("waiting", { timeout: 60000 });
 	await page.getByLabel("More options").click();
 	await expect(page.getByRole("button", { name: "Verify", exact: true })).toBeVisible();
-	for (const name of ["Restart lab", "Restart and run all", "Undo structural edit"])
+	for (const name of ["Restart lab", "Restart and run all", "Undo"])
 		await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
 	await page.getByRole("button", { name: "Topology", exact: true }).click();
 	const topology = page.getByRole("complementary", { name: "Topology" });
@@ -754,7 +754,7 @@ test.describe("touch authoring", () => {
 		for (const left of [1, 0]) {
 			await page.getByLabel("More options").focus();
 			await page.keyboard.press("Enter");
-			await page.getByRole("button", { name: "Undo structural edit" }).press("Enter");
+			await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
 			await expect(page.getByLabel("Edit command")).toHaveCount(left);
 		}
 		await page.getByLabel("Insert block").first().tap();

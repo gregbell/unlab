@@ -308,7 +308,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 				"Move down": () => move(1),
 				Duplicate: () => move(1, true),
 				Delete: () => move(null),
-				"Undo structural edit": undo,
+				Undo: undo,
 			});
 		});
 		const actions = el("div", "actions");

@@ -433,7 +433,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				: {}),
 			Topology: () => (lab ? tools.show(lab, "Topology") : tell("Start a machine first.")),
 			"Packet capture": () => (lab ? tools.show(lab, "Packets") : tell("Start a machine first.")),
-			...(batch ? {} : { "Undo structural edit": () => view.undo() }),
+			...(batch ? {} : { Undo: () => view.undo() }),
 			"System appearance": () => setTheme("system"),
 			Latte: () => setTheme("latte"),
 			Mocha: () => setTheme("mocha"),
