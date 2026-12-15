@@ -714,7 +714,7 @@ export function createEngine(deps: EngineDeps): Engine {
 			});
 		},
 	};
-	function block({ session, body, language, signal, stream }: Submission): Promise<BlockResult> {
+	function block({ session, body, language, signal, stream, onSubmitted }: Submission): Promise<BlockResult> {
 		return new Promise((resolve, reject) => {
 			const s = sessions.get(session);
 			const refused = refusal(s, session);
@@ -798,6 +798,7 @@ export function createEngine(deps: EngineDeps): Engine {
 						throw new Error("The shell changed before submission.");
 					sent = true;
 					send(s, entry.vm, `. ${path}\r`);
+					onSubmitted?.();
 				})
 				.catch(job.fail);
 		});

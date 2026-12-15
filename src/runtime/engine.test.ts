@@ -1427,6 +1427,43 @@ describe("files", () => {
 	});
 });
 
+describe("block", () => {
+	/** Hands node1's console a shell cell. The engine stages it in a file before it types anything. */
+	function cell(t: Setup, vm: FakeVm) {
+		let submitted = 0;
+		const done = t.engine.block({
+			session: "node1:console",
+			body: "true",
+			language: "sh",
+			signal: never,
+			onSubmitted: () => submitted++,
+		});
+		done.catch(() => {});
+		const [, id, file] = vm.sent.find(([kind]) => kind === "writeFile") as [string, number, GuestFile];
+		return { done, id, file, submitted: () => submitted };
+	}
+
+	test("says once that a cell is submitted, as its line is typed", async () => {
+		const t = setup();
+		const vm = t.atPrompt(1);
+		const staged = cell(t, vm);
+		expect(staged.submitted()).toBe(0);
+		vm.sink.wrote(vm.ref, staged.id, { kind: "written", path: staged.file.path, owner: "user:user", mode: "600" });
+		await vi.waitFor(() => expect(vm.sent.at(-1)).toEqual(["write", "console", `. ${staged.file.path}\r`]));
+		expect(staged.submitted()).toBe(1);
+	});
+
+	test("never says so of a cell that is refused before its line is typed", async () => {
+		const t = setup();
+		const vm = t.atPrompt(1);
+		const staged = cell(t, vm);
+		vm.sink.wrote(vm.ref, staged.id, { kind: "refused", reason: "No." });
+		await expect(staged.done).rejects.toThrow("No.");
+		expect(staged.submitted()).toBe(0);
+		expect(vm.sent.filter(([kind]) => kind === "write")).toEqual([]);
+	});
+});
+
 describe("checkpoints", () => {
 	const checkpoint = parseCheckpointName("before");
 	if (!checkpoint) throw new Error("no name");

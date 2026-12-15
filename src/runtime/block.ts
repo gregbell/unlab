@@ -6,6 +6,8 @@ export interface Submission {
 	body: string;
 	signal: AbortSignal;
 	stream?: (text: string) => void;
+	/** Called once, as the cell's line is typed into the shell. A cell that fails before this ran nothing. */
+	onSubmitted?: () => void;
 }
 export interface BlockResult extends ExecOutcome {
 	generation: string;
