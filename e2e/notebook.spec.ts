@@ -103,7 +103,7 @@ test("Two crossings verifies and replays an edited delay, then exports only sour
 	await expect(page.locator(".result").nth(3)).toContainText("10.88.0.12");
 	await page.getByLabel("More options").click();
 	const download = page.waitForEvent("download");
-	await page.getByText("Export Markdown").click();
+	await page.getByRole("button", { name: "Export Markdown" }).click();
 	const { readFile } = await import("node:fs/promises");
 	const file = await readFile(await (await download).path(), "utf8");
 	expect(file).toBe(
@@ -150,7 +150,7 @@ test("failed local saves retain an exportable document", async ({ page }) => {
 	await expect(page.getByRole("status")).toContainText("Local save failed");
 	await page.getByLabel("More options").click();
 	const file = page.waitForEvent("download");
-	await page.getByText("Export Markdown").click();
+	await page.getByRole("button", { name: "Export Markdown" }).click();
 	const { readFile } = await import("node:fs/promises");
 	expect(await readFile(await (await file).path(), "utf8")).toBe("# Recovery");
 });
