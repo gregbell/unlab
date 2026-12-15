@@ -1,0 +1,457 @@
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
+/* Reference stylesheet for /notebook. Mount on a Notebook-only root containing both
+   the document and its overlay host. Apply the resolved theme to data-appearance.
+   IBM Plex Sans 400/500/600/700 and IBM Plex Mono 400/500 must be available. */
+.unlab-notebook {
+	--paper: #fbfcfd;
+	--command: #eff1f5;
+	--sheet: #fff;
+	--heading: #585b73;
+	--body: #4c4f69;
+	--detail: #5c5f77;
+	--divider: #e6e9ef;
+	--control: #ccd0da;
+	--client: #7e3dda;
+	--server: #107078;
+	--keyword: #2861d6;
+	--flag: #a74312;
+	--variable: #aa498b;
+	--success: #2e7b25;
+	--failure: #b51a36;
+	--shadow: 0 9px 27px #31334a26;
+	--measure: 730px;
+	--inset: 44px;
+	--bar: 56px;
+	--mono: "IBM Plex Mono", ui-monospace, monospace;
+	color-scheme: light;
+	background: var(--paper);
+	color: var(--body);
+	font:
+		400 18px / 29px "IBM Plex Sans",
+		system-ui,
+		sans-serif;
+	min-height: 100dvh;
+	overflow-wrap: anywhere;
+}
+.unlab-notebook[data-appearance="mocha"] {
+	--paper: #1e1e2e;
+	--command: #181825;
+	--sheet: #181825;
+	--heading: #cdd6f4;
+	--body: #bac2de;
+	--detail: #a6adc8;
+	--divider: #313244;
+	--control: #45475a;
+	--client: #cba6f7;
+	--server: #94e2d5;
+	--keyword: #89b4fa;
+	--flag: #fab387;
+	--variable: #f5c2e7;
+	--success: #a6e3a1;
+	--failure: #f38ba8;
+	--shadow: 0 9px 27px #06061181;
+	color-scheme: dark;
+}
+.unlab-notebook *,
+.unlab-notebook *::before,
+.unlab-notebook *::after {
+	box-sizing: border-box;
+}
+.unlab-notebook :is(button, input, select) {
+	font: inherit;
+	color: inherit;
+}
+.unlab-notebook :is(button, select, a):focus-visible {
+	outline: 2px solid var(--client);
+	outline-offset: 2px;
+}
+.unlab-notebook .notebook-bar {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 2;
+	min-height: calc(var(--bar) + env(safe-area-inset-top, 0px));
+	padding: env(safe-area-inset-top, 0px) 20px 0 31px;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: var(--heading);
+	border-bottom: 1px solid var(--divider);
+	background: var(--paper);
+	font-size: 14px;
+	line-height: 20px;
+}
+.unlab-notebook .document {
+	width: min(var(--measure), 100% - 2 * var(--inset));
+	margin-inline: auto;
+	padding-block: 61px max(35dvh, 128px);
+}
+.unlab-notebook .document :where(h1, h2, p, pre, figure) {
+	margin: 0;
+}
+.unlab-notebook .document :where(h1, h2, p, pre, .execution) {
+	scroll-margin-block: calc(var(--bar) + 32px) 92px;
+}
+.unlab-notebook .document h1 {
+	font:
+		700 41px / 50px "IBM Plex Sans",
+		system-ui,
+		sans-serif;
+	letter-spacing: -1.15px;
+	color: var(--heading);
+	margin-bottom: 19px;
+	text-wrap: balance;
+}
+.unlab-notebook .document h2 {
+	font:
+		600 27px / 36px "IBM Plex Sans",
+		system-ui,
+		sans-serif;
+	letter-spacing: -0.52px;
+	color: var(--heading);
+	margin: 39px 0 10px;
+}
+.unlab-notebook .document p + p {
+	margin-top: 16px;
+}
+.unlab-notebook .document p code {
+	color: var(--identity, var(--body));
+	background: color-mix(in srgb, currentColor 9%, var(--paper));
+	font: 500 0.89em / 1.35 var(--mono);
+	padding: 1px 4.5px;
+	border-radius: 4px;
+}
+.unlab-notebook .document .execution {
+	margin-block: 20px 24px;
+}
+.unlab-notebook .command {
+	display: grid;
+	grid-template-columns: 52px minmax(0, 1fr) max-content;
+	align-items: start;
+	border-radius: 9px;
+	background: var(--command);
+	color: var(--heading);
+	padding: 16px 10px 16px 4px;
+}
+.unlab-notebook .command:focus-within {
+	outline: 1px solid var(--client);
+}
+.unlab-notebook .command pre {
+	grid-area: 1 / 2;
+	overflow-x: auto;
+	white-space: pre;
+	font: 400 14.5px / 24px var(--mono);
+	tab-size: 4;
+}
+.unlab-notebook .run {
+	grid-area: 1 / 1;
+	justify-self: center;
+	margin-block: -10px;
+	height: 44px;
+	width: 44px;
+}
+.unlab-notebook .actions {
+	grid-area: 1 / 3;
+	display: flex;
+	align-items: center;
+	font: 500 12.5px / 24px var(--mono);
+}
+.unlab-notebook .result {
+	display: grid;
+	grid-template-columns: 56px minmax(0, 1fr) auto;
+	margin-top: 13px;
+	font: 400 14px / 24px var(--mono);
+	user-select: text;
+}
+.unlab-notebook .result pre {
+	font: inherit;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.unlab-notebook .overlay {
+	position: fixed;
+	inset: 0;
+	pointer-events: none;
+	z-index: 3;
+}
+.unlab-notebook .overlay > * {
+	pointer-events: auto;
+}
+.unlab-notebook :is(.window, .popover, .restore) {
+	color: var(--body);
+	background: var(--sheet);
+	border: 1px solid var(--divider);
+	border-radius: 10px;
+	box-shadow: var(--shadow);
+	font-size: 14px;
+	line-height: 20px;
+	max-width: calc(100dvw - 24px);
+}
+.unlab-notebook .window {
+	border-radius: 12px;
+}
+.unlab-notebook .minimized:empty {
+	display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+	.unlab-notebook .command:not(:hover, :focus-within) .extra-actions {
+		opacity: 0;
+		pointer-events: none;
+	}
+}
+@media (max-width: 720px) {
+	.unlab-notebook {
+		--bar: 50px;
+		--inset: 20px;
+		font-size: 16.5px;
+		line-height: 25px;
+	}
+	.unlab-notebook .notebook-bar {
+		padding-inline: 16px 4px;
+		gap: 6px;
+	}
+	.unlab-notebook .document {
+		padding-block-start: 38px;
+	}
+	.unlab-notebook .document h1 {
+		font-size: 31px;
+		line-height: 36px;
+		letter-spacing: -0.85px;
+		margin-bottom: 15px;
+	}
+	.unlab-notebook .document h2 {
+		font-size: 23px;
+		line-height: 30px;
+		margin: 31px 0 9px;
+	}
+	.unlab-notebook .document .execution {
+		margin-block: 16px 17px;
+	}
+	.unlab-notebook .command {
+		grid-template-columns: 44px minmax(0, 1fr);
+		grid-template-rows: 44px auto;
+		padding: 0 0 12px;
+	}
+	.unlab-notebook .command .run {
+		margin: 0;
+	}
+	.unlab-notebook .command .actions {
+		grid-area: 1 / 2;
+		justify-self: end;
+		padding-right: 10px;
+		height: 44px;
+	}
+	.unlab-notebook .command pre {
+		grid-area: 2 / 1 / 3 / -1;
+		padding-inline: 16px;
+		font: 400 13px / 21px var(--mono);
+	}
+	.unlab-notebook .result {
+		grid-template-columns: 40px minmax(0, 1fr);
+		margin-top: 11px;
+		font-size: 12.2px;
+		line-height: 20px;
+	}
+}
+
+.unlab-notebook button {
+	background: transparent;
+	border: none;
+	cursor: pointer;
+	border-radius: 7px;
+	min-height: 32px;
+	padding: 4px 9px;
+}
+.unlab-notebook button:hover {
+	background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.unlab-notebook button:disabled {
+	opacity: 0.42;
+	cursor: default;
+}
+.unlab-notebook .brand {
+	font: 600 16px var(--mono);
+	letter-spacing: -0.7px;
+}
+.unlab-notebook .file {
+	max-width: 35vw;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.unlab-notebook .space {
+	flex: 1;
+}
+.unlab-notebook .muted {
+	color: var(--detail);
+	font-size: 13px;
+}
+.unlab-notebook .accent {
+	color: var(--client);
+	font-weight: 600;
+}
+.unlab-notebook .paragraph {
+	position: relative;
+}
+.unlab-notebook .prose {
+	min-height: 1.55em;
+	outline: none;
+}
+.unlab-notebook .prose.writing {
+	white-space: pre-wrap;
+}
+.unlab-notebook .prose:empty::before {
+	content: attr(data-placeholder);
+	color: var(--detail);
+	opacity: 0.62;
+	pointer-events: none;
+}
+.unlab-notebook .paragraph:first-child .prose:empty::before {
+	font:
+		700 41px / 50px "IBM Plex Sans",
+		sans-serif;
+	letter-spacing: -1px;
+}
+.unlab-notebook .insert {
+	position: absolute;
+	left: -36px;
+	opacity: 0;
+	top: 0;
+	color: var(--detail);
+}
+.unlab-notebook .paragraph:is(:focus-within, :hover) .insert {
+	opacity: 1;
+}
+.unlab-notebook .run,
+.unlab-notebook .destination {
+	color: var(--client);
+}
+.unlab-notebook .destination {
+	max-width: 22vw;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow: hidden;
+}
+.unlab-notebook .actions button {
+	min-height: 24px;
+	padding: 0 6px;
+}
+.unlab-notebook .command pre {
+	outline: none;
+	min-height: 24px;
+}
+.unlab-notebook .command pre:empty::before {
+	content: "Type a command";
+	opacity: 0.5;
+}
+.unlab-notebook .result pre {
+	max-height: 360px;
+	overflow: auto;
+}
+.unlab-notebook .good {
+	color: var(--success);
+	text-align: center;
+}
+.unlab-notebook .error {
+	color: var(--failure);
+}
+.unlab-notebook .popover {
+	display: grid;
+	position: fixed;
+	z-index: 20;
+	padding: 6px;
+	max-height: 75vh;
+	overflow: auto;
+	min-width: 190px;
+}
+.unlab-notebook .popover button {
+	text-align: left;
+}
+.unlab-notebook .window {
+	position: absolute;
+	width: min(630px, 95vw);
+	height: min(410px, 80dvh);
+	max-height: 90dvh;
+	display: flex;
+	flex-direction: column;
+	resize: both;
+	overflow: hidden;
+	min-width: min(310px, 95vw);
+	min-height: 140px;
+}
+.unlab-notebook .window.max {
+	inset: 0;
+	width: 100vw;
+	height: 100dvh;
+	max-height: none;
+	max-width: none;
+}
+.unlab-notebook .titlebar {
+	display: flex;
+	align-items: center;
+	padding: 5px 10px 5px 16px;
+	border-bottom: 1px solid var(--divider);
+	cursor: move;
+	touch-action: none;
+	user-select: none;
+}
+.unlab-notebook .titlebar strong {
+	flex: 1;
+}
+.unlab-notebook .toolbody {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 12px;
+}
+.unlab-notebook .toolbody.terminal {
+	background: #1e1e2e;
+	overflow: hidden;
+	padding: 0;
+}
+.unlab-notebook .minimized {
+	position: absolute;
+	bottom: 14px;
+	left: 14px;
+	display: flex;
+	gap: 6px;
+	z-index: 10000;
+}
+.unlab-notebook .notice {
+	font:
+		400 14px / 21px "IBM Plex Sans",
+		sans-serif;
+	white-space: pre-wrap;
+	max-height: 240px;
+	overflow: auto;
+	background: var(--command);
+	border-radius: 8px;
+	padding: 12px;
+	margin-bottom: 20px;
+}
+.unlab-notebook .notice:empty {
+	display: none;
+}
+@media (max-width: 720px) {
+	.unlab-notebook .secondary {
+		display: none;
+	}
+	.unlab-notebook .destination {
+		max-width: 55vw;
+	}
+	.unlab-notebook .insert {
+		left: -22px;
+		padding: 2px;
+	}
+	.unlab-notebook .notebook-bar button {
+		padding-inline: 5px;
+	}
+	.unlab-notebook .file {
+		max-width: 26vw;
+	}
+	.unlab-notebook .window {
+		left: 6px;
+	}
+}

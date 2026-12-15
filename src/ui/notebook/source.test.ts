@@ -27,10 +27,10 @@ test("editing preserves surrounding bytes, including BOM and CRLF", () => {
 			const end = "\r\n\r\n<!-- keep -->";
 			const source = start + fence("bash client", "echo ok", "\r\n") + end;
 			const [cell] = parseNotebook(source);
-			const next = fence("sh client", text + "\n```", "\r\n");
+			const next = fence("sh client", `${text}\n\`\`\``, "\r\n");
 			const updated = splice(source, cell, next);
 			expect(updated).toBe(start + next + end);
-			expect(parseNotebook(updated)[0].code).toBe(text + "\n```");
+			expect(parseNotebook(updated)[0].code).toBe(`${text}\n\`\`\``);
 		}),
 	);
 });
