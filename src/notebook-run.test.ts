@@ -70,7 +70,9 @@ describe("runCell", () => {
 		const lab = storeLab();
 		await lab.lab(2);
 		const { notebook } = notebookOf(lab, false);
-		await expect(runCell(notebook, cell("rm node2"), new AbortController().signal)).rejects.toThrow("Cancelled.");
+		await expect(runCell(notebook, cell("ls\nrm node2"), new AbortController().signal)).rejects.toThrow(
+			/^Line 3 · Cancelled\.$/,
+		);
 		expect(lab.store.state.machines.node2).toBeDefined();
 	});
 });

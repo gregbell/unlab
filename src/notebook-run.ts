@@ -40,7 +40,12 @@ export async function runCell(
 				throw new Error(`${where} · ${parsed.verb} is unavailable in Notebooks.`);
 			if (parsed.danger && !lab.actions) throw new Error(`${where} · Confirmation required for ${parsed.verb}.`);
 			const context = { source: "bar", signal, waitForCompletion: true, unattended: true } as const;
-			const result = await runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q));
+			const result = await runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q)).catch(
+				(error: unknown) => {
+					if (signal.aborted) throw error;
+					throw new Error(`${where} · ${error instanceof Error ? error.message : String(error)}`);
+				},
+			);
 			if (result.kind === "failed") throw new Error(`${where} · ${result.error.message}`);
 			if (parsed.verb === "capture") lab.actions?.show();
 			if (parsed.verb === "focus") {
