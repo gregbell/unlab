@@ -56,10 +56,14 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 	const history: string[] = [];
 	const eol = source.includes("\r\n") ? "\r\n" : "\n";
 	let ranges: Range[] = [];
+	// The area whose typing the last history entry precedes: Undo takes back a structural edit, or what was typed in
+	// one area since it took the focus, and never the changes made after it.
+	let typing: Range | undefined;
 	function update(range: Range, next: string, structural = false) {
 		const updated = splice(source, range, next);
 		if (source === updated) return;
-		if (structural) history.push(source);
+		if (structural || typing !== range) history.push(source);
+		typing = structural ? undefined : range;
 		const before = parseNotebook(source),
 			after = parseNotebook(updated);
 		if (before.length !== after.length) a.reconcile(before, after);
@@ -134,6 +138,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			);
 		}
 		area.onfocus = () => {
+			typing = undefined;
 			structure = parseNotebook(source)
 				.map((c) => c.kind)
 				.join();
@@ -216,6 +221,9 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 				} else code.append(word);
 				first = word === ";";
 			}
+		};
+		code.onfocus = () => {
+			typing = undefined;
 		};
 		code.onblur = () => highlight(read(code));
 		highlight(c.code);

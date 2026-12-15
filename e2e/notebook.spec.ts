@@ -153,6 +153,25 @@ test("the insert menu opens on a lone slash and takes its keys from the text", a
 	await page.getByLabel("Edit command").click();
 	await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
 });
+test("Undo steps back one group of changes and keeps the typing before it", async ({ page }) => {
+	await page.goto("/notebook");
+	await expect(page.getByRole("textbox").first()).toBeFocused();
+	await page.keyboard.type("# T");
+	await page.keyboard.press("Enter");
+	await page.keyboard.press("/");
+	await page.getByRole("button", { name: "unLAB", exact: true }).click();
+	await page.keyboard.type("help");
+	await page.getByLabel("Write Markdown").last().click();
+	await page.keyboard.type("Notes typed after the insert");
+	await expect.poll(() => saved(page)).toBe("# T\n\n```unlab\nhelp\n```\n\nNotes typed after the insert");
+	for (const earlier of ["# T\n\n```unlab\nhelp\n```\n\n", "# T\n\n```unlab\n\n```\n\n", "# T\n/", ""]) {
+		await page.getByLabel("More options").click();
+		await page.getByRole("button", { name: "Undo structural edit" }).click();
+		await expect.poll(() => saved(page)).toBe(earlier);
+		await expect(page.getByLabel("Edit command")).toHaveCount(earlier.includes("unlab") ? 1 : 0);
+		await expect(page.getByText("Notes typed after the insert")).toHaveCount(0);
+	}
+});
 test("line breaks typed in a command or inserted into prose are saved", async ({ page }) => {
 	await open(page, "lines", "Intro\n\n```unlab\nhelp\n```\n\nAfter\n");
 	const code = page.getByLabel("Edit command");
@@ -629,10 +648,12 @@ test.describe("touch authoring", () => {
 		await page.keyboard.type("/bin/true");
 		await expect(page.getByLabel("Edit command")).toHaveText("/bin/true");
 		await expect.poll(() => saved(page)).toBe("# Touch\n\n```bash client\n/bin/true\n```\n\n");
-		await page.getByLabel("More options").focus();
-		await page.keyboard.press("Enter");
-		await page.getByRole("button", { name: "Undo structural edit" }).press("Enter");
-		await expect(page.getByLabel("Edit command")).toHaveCount(0);
+		for (const left of [1, 0]) {
+			await page.getByLabel("More options").focus();
+			await page.keyboard.press("Enter");
+			await page.getByRole("button", { name: "Undo structural edit" }).press("Enter");
+			await expect(page.getByLabel("Edit command")).toHaveCount(left);
+		}
 		await page.getByLabel("Insert block").first().tap();
 		await page.getByRole("button", { name: "unLAB", exact: true }).tap();
 		await expect(page.getByLabel("Edit command")).toBeFocused();
