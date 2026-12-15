@@ -165,6 +165,35 @@ test("remote source is inert, reviewed, edited and restored without refetch", as
 	await expect(page.getByLabel("Edit command")).toHaveText("topology");
 	expect(fetched).toBe(1);
 });
+test("copy actions say when the browser refuses the clipboard", async ({ page }) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator.clipboard, "writeText", {
+			value: () => Promise.reject(new DOMException("Write permission denied.", "NotAllowedError")),
+		});
+	});
+	const remote = "https://example.test/copy.md";
+	await page.route(remote, (route) =>
+		route.fulfill({
+			headers: { "Access-Control-Allow-Origin": "*" },
+			contentType: "text/markdown",
+			body: "```unlab\nls\n```\n",
+		}),
+	);
+	page.on("dialog", (d) => d.accept());
+	await page.goto(`/notebook?url=${encodeURIComponent(remote)}`);
+	await expect(page).toHaveURL(/draft=/);
+	await page.getByLabel("More options").click();
+	await page.getByRole("button", { name: "Copy share link" }).click();
+	await expect(page.getByRole("status")).toContainText("Copy failed");
+	await page.getByLabel("Run cell").click();
+	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 60000 });
+	await page.getByLabel("Result actions").click();
+	await page.getByRole("button", { name: "Submitted source" }).click();
+	await expect(page.getByRole("status")).not.toContainText("Copy failed");
+	await page.getByLabel("Result actions").click();
+	await page.getByRole("button", { name: "Copy output" }).click();
+	await expect(page.getByRole("status")).toContainText("Copy failed");
+});
 test("Neighbors document fits desktop and narrow screens", async ({ page }) => {
 	await open(page, "neighbors");
 	for (const width of [1320, 390, 320]) {

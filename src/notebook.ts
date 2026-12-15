@@ -76,6 +76,11 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		notice.textContent = text;
 	};
 	const error = (reason: unknown) => tell(reason instanceof Error ? reason.message : String(reason));
+	const copy = (text: string, copied?: string) =>
+		navigator.clipboard.writeText(text).then(
+			() => copied && tell(copied),
+			() => tell("Copy failed. The browser did not allow access to the clipboard."),
+		);
 	const mode = matchMedia("(prefers-color-scheme: dark)");
 	function theme(value: string) {
 		root.dataset.appearance = value === "system" ? (mode.matches ? "mocha" : "latte") : value;
@@ -262,7 +267,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				...(r.previous
 					? { "Previous run": () => tell([r.previous?.details, r.previous?.source, r.previous?.output].join("\n")) }
 					: {}),
-				"Copy output": () => navigator.clipboard.writeText(r.output),
+				"Copy output": () => copy(r.output),
 				"Show packets": () => {
 					if (lab && r.lab === lab.id)
 						tools.show(lab, `Packets · ${r.start.toFixed(0)} ms`, undefined, [r.start, r.end]);
@@ -419,12 +424,11 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				download(`${title(draft.source)}.unlab.md`, "text/markdown", new TextEncoder().encode(draft.source)),
 			...(draft.origin.startsWith("https:")
 				? {
-						"Copy share link": async () => {
-							await navigator.clipboard.writeText(
+						"Copy share link": () =>
+							copy(
 								`${location.origin}/notebook?url=${encodeURIComponent(draft.origin)}`,
-							);
-							tell("Link copied. It opens the remote file and excludes local edits.");
-						},
+								"Link copied. It opens the remote file and excludes local edits.",
+							),
 					}
 				: {}),
 			Topology: () => (lab ? tools.show(lab, "Topology") : tell("Start a machine first.")),
