@@ -3,7 +3,7 @@ import { Marked } from "marked";
 import { button, el, menu } from "./dom.ts";
 import { type Cell, fence, parseNotebook, type Range, splice } from "./source.ts";
 import { destination } from "./target.ts";
-import { caret, read, select, shown } from "./text.ts";
+import { caret, point, read, select, shown } from "./text.ts";
 
 const markdown = new Marked({ renderer: { html: () => "", image: ({ text }) => text } });
 function renderProse(node: HTMLElement, text: string) {
@@ -66,17 +66,17 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			.join();
 	// What a blur changes waits while a mouse button is down, as it also is during a tap. A click needs its press and
 	// release on one element, and the caret goes where the press landed, so neither may move in between.
-	let held = false;
+	let press: { x: number; y: number } | undefined;
 	const waiting: (() => void)[] = [];
 	const settle = (change: () => void) => {
-		if (held) waiting.push(change);
+		if (press) waiting.push(change);
 		else change();
 	};
-	root.onmousedown = () => {
-		held = true;
+	root.onmousedown = (e) => {
+		press = { x: e.clientX, y: e.clientY };
 		const lifted = new AbortController();
 		const lift = () => {
-			held = false;
+			press = undefined;
 			lifted.abort();
 			// The click follows the release in the same task.
 			setTimeout(() => {
@@ -170,6 +170,8 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			structure = kinds();
 			area.textContent = shown(current());
 			area.classList.add("writing");
+			// The browser puts the caret in the node that was pressed, and that node went with the rendered text.
+			if (press) point(area, press.x, press.y);
 		};
 		area.oninput = (e) => {
 			const text = read(area);

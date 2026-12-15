@@ -69,3 +69,9 @@ export function select(root: Node, from: number, to = from) {
 	selection?.removeAllRanges();
 	selection?.addRange(range);
 }
+/** Puts the caret in `root` at the text under a point of the viewport, or at the end of the text when the point is off it. */
+export function point(root: Node, x: number, y: number) {
+	const at = document.caretPositionFromPoint(x, y);
+	if (at && root.contains(at.offsetNode)) document.getSelection()?.setPosition(at.offsetNode, at.offset);
+	else select(root, Number.MAX_SAFE_INTEGER);
+}

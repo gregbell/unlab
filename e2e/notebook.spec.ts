@@ -475,6 +475,34 @@ test("the title comes from a heading and never from a comment in a command", asy
 	await page.keyboard.press("Enter");
 	await expect(file).toHaveText(/^Lab one/);
 });
+test("a press on the words of a paragraph puts the caret among them", async ({ page }) => {
+	const words = "packet route switch bridge kernel socket address gateway subnet frame host link probe trace delay. ";
+	const paragraph = words.repeat(6).trim();
+	const source = `# Doc\n\n${paragraph}\n\n\`\`\`unlab\nhelp\n\`\`\`\n\n## Next\n\n${paragraph}\n`;
+	await open(page, "caret", source);
+	const areas = page.getByLabel("Write Markdown");
+	/** Where `letter` went in the saved source once it is there. */
+	const typed = async (letter: string) => {
+		await page.keyboard.type(letter);
+		await expect.poll(() => saved(page)).toContain(letter);
+		return (await saved(page)) ?? "";
+	};
+	await areas.nth(1).locator("p").click();
+	await expect(areas.nth(1)).toBeFocused();
+	const first = await typed("Y");
+	expect(first.replace("Y", "")).toBe(source);
+	expect(first.indexOf("Y")).toBeGreaterThan(source.lastIndexOf(paragraph));
+	expect(first.indexOf("Y")).toBeLessThan(source.lastIndexOf(paragraph) + paragraph.length);
+	await expect(areas.nth(1)).toContainText("Y");
+	// The caret starts in another editable this time.
+	await page.getByLabel("Edit command").click();
+	await areas.first().locator("p").click();
+	const second = await typed("Z");
+	expect(second.replace("Z", "")).toBe(first);
+	expect(second.indexOf("Z")).toBeGreaterThan(source.indexOf(paragraph));
+	expect(second.indexOf("Z")).toBeLessThan(source.indexOf(paragraph) + paragraph.length);
+	await expect(areas.first()).toContainText("Z");
+});
 test("a second tab copies a draft without acquiring the desktop lock", async ({ context, page }) => {
 	await open(page, "reproducible");
 	const second = await context.newPage();
