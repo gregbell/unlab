@@ -74,7 +74,7 @@ export const pcap = defineVerb({
 			deps.download(file.name, PCAP_TYPE, file.bytes);
 			return {
 				kind: "visible",
-				text: ctx.notebook ? `${file.name} · ${frames}` : `saved ${file.name} to downloads · ${frames}`,
+				text: deps.offersDownloads ? `${file.name} · ${frames}` : `saved ${file.name} to downloads · ${frames}`,
 				data,
 			};
 		}

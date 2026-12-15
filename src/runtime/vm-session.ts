@@ -108,8 +108,6 @@ export function createVmSession(host: VmHost): VmSession {
 	let booting = true;
 	/** Host tables and files, in the order they came: two of them can be for the same file. */
 	let filesWritten = Promise.resolve();
-	// A staged notebook source is ordered behind the latest host update. Its
-	// write acknowledgement must never imply readiness after a failed update.
 	let hostsFailure: string | undefined;
 
 	function handle(m: ToVm): void {
@@ -188,7 +186,7 @@ export function createVmSession(host: VmHost): VmSession {
 				const guest = vm;
 				const { id, name, file } = m;
 				filesWritten = filesWritten.then(async () => {
-					if (file.notebook && hostsFailure)
+					if (file.requireHosts && hostsFailure)
 						post({ type: "wrote", id, outcome: { kind: "refused", reason: hostsFailure } });
 					else post({ type: "wrote", id, outcome: await writeFile(guest, name, file) });
 				});

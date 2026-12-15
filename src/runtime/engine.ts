@@ -790,7 +790,7 @@ export function createEngine(deps: EngineDeps): Engine {
 				body.replaceAll("\r\n", "\n"),
 			].join("\n");
 			files
-				.write(s.machine, { path, text: script, mode: "600", owner: "user", notebook: true }, signal)
+				.write(s.machine, { path, text: script, mode: "600", owner: "user", requireHosts: true }, signal)
 				.then((outcome) => {
 					if (s.injection !== job) return;
 					if (outcome.kind !== "written") throw new Error(outcome.reason);

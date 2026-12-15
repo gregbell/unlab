@@ -131,6 +131,23 @@ describe("exec", () => {
 		expect(calls.map((c) => c.session)).toEqual(["node1:sh1", "node2:console"]);
 	});
 
+	it("can take a bare machine as its console, whichever session is active", async () => {
+		const { lab, calls } = await threeReady();
+		await lab.run("sh node1");
+		expect(lab.store.state.machines.node1?.activeSession).toBe("node1:sh1");
+		const unattended = (line: string) => {
+			const parsed = lab.parsed(line);
+			if (parsed.danger) throw new Error("exec is safe");
+			void parsed.run({ source: "bar", signal: lab.signal, unattended: true });
+		};
+		unattended("exec node1,node2:console -- id");
+		expect(calls.map((c) => c.session)).toEqual(["node1:console", "node2:console"]);
+		unattended("exec node1:sh1 -- id");
+		expect(calls.at(-1)?.session).toBe("node1:sh1");
+		void lab.run("exec node1 -- id");
+		expect(calls.at(-1)?.session).toBe("node1:sh1");
+	});
+
 	it("stops waiting when the caller aborts, and logs the line as failed", async () => {
 		const { lab } = await threeReady();
 		const controller = new AbortController();

@@ -192,7 +192,7 @@ export const exec = defineVerb({
 	async execute(plan, ctx, deps) {
 		const started = deps.now();
 		const targets = plan.targets.map((t) =>
-			ctx.notebook && t.label === t.machine ? { ...t, session: `${t.machine}:console` as SessionId } : t,
+			ctx.unattended && t.label === t.machine ? { ...t, session: `${t.machine}:console` as SessionId } : t,
 		);
 		const settled = await Promise.allSettled(
 			targets.map((t) => deps.exec.inject(t.session, plan.command, ctx.source, ctx.signal)),

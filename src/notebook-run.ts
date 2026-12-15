@@ -43,7 +43,7 @@ export async function runCell(
 			if (isLineError(parsed)) throw new Error(`${where} · ${parsed.message}`);
 			if (!allowed.has(parsed.verb)) throw new Error(`${where} · ${parsed.verb} is unavailable in Notebooks.`);
 			if (parsed.danger && !lab.actions) throw new Error(`${where} · Confirmation required for ${parsed.verb}.`);
-			const context = { source: "bar", signal, waitForCompletion: true, notebook: true } as const;
+			const context = { source: "bar", signal, waitForCompletion: true, unattended: true } as const;
 			const result = parsed.danger
 				? await (await exerciseReader()).runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q))
 				: await parsed.run(context);

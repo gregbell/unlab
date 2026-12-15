@@ -80,6 +80,7 @@ export async function createNotebookLab(
 				download(name, mime, bytes) {
 					actions?.download(name, mime, bytes);
 				},
+				offersDownloads: true,
 				async openExercise() {
 					throw new Error("Open exercises on the desktop.");
 				},

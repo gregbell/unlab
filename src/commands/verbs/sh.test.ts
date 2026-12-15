@@ -21,6 +21,35 @@ describe("sh", () => {
 		expect(lab.store.state.machines.node2?.activeSession).toBe("node2:sh1");
 	});
 
+	it("leaves windows and the keyboard alone when told to, and returns once the shell is at its prompt", async () => {
+		const lab = storeLab();
+		await lab.lab(2);
+		let done = false;
+		const line = lab.parsed("sh node2");
+		if (line.danger) throw new Error("sh is safe");
+		const run = line.run({ source: "bar", signal: lab.signal, unattended: true }).then((result) => {
+			done = true;
+			return result;
+		});
+		await new Promise((settle) => setTimeout(settle, 0));
+		expect(lab.store.state.sessions["node2:sh1"]).toBeDefined();
+		expect(done).toBe(false);
+		lab.runtime({ type: "session/shell", session: "node2:sh1", shell: "prompt" });
+		expect(await run).toEqual({ kind: "visible", text: "opened node2:sh1", data: { session: "node2:sh1" } });
+		expect(lab.events.some((e) => e.type === "cmd/focus")).toBe(false);
+		expect(lab.events.find((e) => e.type === "cmd/logged")).toMatchObject({ window: null });
+		expect(lab.store.state.keyboard).not.toEqual({ kind: "pane", machine: "node2" });
+	});
+
+	it("brings the new shell's window to the front", async () => {
+		const lab = storeLab();
+		await lab.lab(2);
+		await lab.run("sh node2");
+		expect(lab.events.find((e) => e.type === "cmd/logged")).toMatchObject({
+			window: { kind: "terminal", session: "node2:sh1", max: false },
+		});
+	});
+
 	it("wants a ready machine, and has no agent tool", async () => {
 		const lab = storeLab();
 		await lab.run("spawn 1 alpine");

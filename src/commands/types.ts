@@ -100,7 +100,12 @@ export type Result =
 	| { readonly kind: "failed"; readonly error: LineError };
 
 export interface RunContext {
-	readonly notebook?: boolean;
+	/**
+	 * No one is at the lab's windows: raise none, move no keyboard, and take a bare machine as its
+	 * console rather than whichever session is showing. A shell it opens is waited on until its
+	 * prompt, since the next line, not a person, types into it.
+	 */
+	readonly unattended?: boolean;
 	/** Wait until a lifecycle change finishes before the next exercise command runs. */
 	readonly waitForCompletion?: boolean;
 	readonly source: Source;
