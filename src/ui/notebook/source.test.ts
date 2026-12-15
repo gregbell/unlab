@@ -34,3 +34,36 @@ test("editing preserves surrounding bytes, including BOM and CRLF", () => {
 		}),
 	);
 });
+test.each(["", " ", "  ", "   "])("a closing fence indented by %j closes the cell", (indent) => {
+	const cells = parseNotebook(`\`\`\`unlab\nls\n${indent}\`\`\`\n\n~~~bash client\npwd\n${indent}~~~~\n`);
+	expect(cells.map((c) => [c.kind, c.code, c.diagnostic])).toEqual([
+		["run", "ls", undefined],
+		["run", "pwd", undefined],
+	]);
+});
+test("a fence indented by four spaces stays in the body", () => {
+	expect(parseNotebook("```unlab\nls\n    ```\n```\n").map((c) => [c.kind, c.code])).toEqual([["run", "ls\n    ```"]]);
+});
+test.each(["```", " ```", "   ````", "  ``` \t", "\t```"])(
+	"a body line %j never closes the fence written around it",
+	(line) => {
+		const code = `echo hi\n${line}\necho bye`;
+		const cells = parseNotebook(`${fence("bash client", code)}\n\n${fence("unlab", "help")}\n`);
+		expect(cells.map((c) => [c.kind, c.code])).toEqual([
+			["run", code],
+			["run", "help"],
+		]);
+	},
+);
+test("a written fence holds any mix of indented backtick runs", () => {
+	const line = fc
+		.tuple(fc.integer({ min: 0, max: 4 }), fc.integer({ min: 0, max: 6 }), fc.constantFrom("", " ", "x", "\t", "~"))
+		.map(([indent, ticks, rest]) => " ".repeat(indent) + "`".repeat(ticks) + rest);
+	fc.assert(
+		fc.property(fc.array(line, { maxLength: 6 }), (lines) => {
+			const code = lines.join("\n");
+			const cells = parseNotebook(`before\n\n${fence("bash client", code)}\n\n${fence("unlab", "help")}\n`);
+			expect(cells.map((c) => c.code)).toEqual([code, "help"]);
+		}),
+	);
+});

@@ -441,6 +441,17 @@ test("editing a target, duplicating, lengthening a fence and reloading retains s
 	await expect(page.getByLabel("Edit destination").nth(1)).toHaveText("bash server:sh1");
 	await expect(page.getByLabel("Edit command").nth(2)).toHaveText("peer=server");
 });
+test("an indented fence line typed in a command stays inside it", async ({ page }) => {
+	await open(page, "fence", "Intro\n\n```bash client\necho hi\n```\n\n```unlab\nhelp\n```\n");
+	await page.getByLabel("Edit command").first().click();
+	await page.keyboard.press("Control+End");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("   ```");
+	await expect.poll(() => saved(page)).toBe("Intro\n\n````bash client\necho hi\n   ```\n````\n\n```unlab\nhelp\n```\n");
+	await page.reload();
+	await expect(page.getByLabel("Edit command")).toHaveText([/^echo hi\n {3}```$/, "help"]);
+	await expect(page.locator(".diagnostic")).toHaveCount(0);
+});
 test("a second tab copies a draft without acquiring the desktop lock", async ({ context, page }) => {
 	await open(page, "reproducible");
 	const second = await context.newPage();

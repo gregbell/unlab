@@ -50,7 +50,9 @@ export function parseNotebook(source: string) {
 		const end = at + raw.replace(/\n$/, "").length;
 		const headerEnd = at + (open?.[0].length ?? 0);
 		const start = Math.min(end, headerEnd + 1);
-		const close = open && new RegExp(`^${open[1][0]}{${open[1].length},}[ \\t]*$`, "m").exec(text.slice(start, end));
+		// CommonMark lets a closing fence sit up to three spaces in.
+		const close =
+			open && new RegExp(`^ {0,3}${open[1][0]}{${open[1].length},}[ \\t]*$`, "m").exec(text.slice(start, end));
 		const bodyEnd = close ? Math.max(start, start + close.index - 1) : end;
 		const cell: Cell = {
 			...range(at, end),
@@ -83,7 +85,8 @@ export function splice(source: string, range: Range, replacement: string) {
 	return source.slice(0, range.start) + replacement + source.slice(range.end);
 }
 export function fence(info: string, code: string, eol = "\n") {
-	const longest = Math.max(2, ...Array.from(code.matchAll(/^`+/gm), (m) => m[0].length));
+	let longest = 2;
+	for (const [, run] of code.matchAll(/^ {0,3}(`+)/gm)) longest = Math.max(longest, run.length);
 	const ticks = "`".repeat(longest + 1);
 	return [ticks + info, code.replace(/\r?\n/g, eol), ticks].join(eol);
 }
