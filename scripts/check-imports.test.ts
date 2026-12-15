@@ -33,7 +33,7 @@ describe("checkImports", () => {
 	it("lets the confirmation surfaces mint approvals, and nobody else", () => {
 		const bar = file("src/ui/command-bar/model.ts", `import { grantApproval } from "../../commands/approval.ts";`);
 		const rail = file("src/ui/rail/details.ts", `import { grantApproval } from "../../commands/approval.ts";`);
-		const runner = file("src/notebook-run.ts", `import { runConfirmed } from "./commands/approval.ts";`);
+		const runner = file("src/ui/notebook/execute.ts", `import { runConfirmed } from "../../commands/approval.ts";`);
 		const page = file("src/notebook.ts", `import { runConfirmed } from "./commands/approval.ts";`);
 		expect(checkImports([bar])).toEqual([]);
 		expect(checkImports([runner])).toEqual([]);

@@ -3,9 +3,8 @@ import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
 import { machineList, parseSessionId, type SessionId } from "./model/index.ts";
-import { type Attendant, runCell } from "./notebook-run.ts";
-import { networkFigure, windows } from "./notebook-windows.ts";
 import {
+	type Attendant,
 	button,
 	type Cell,
 	type Draft,
@@ -56,6 +55,9 @@ export async function openNotebook({ labs }: NotebookServices) {
 		saveDraft,
 		title,
 		editor,
+		executeCell,
+		floatingTools,
+		networkFigure,
 		parseNotebook,
 		resultText,
 		isLive,
@@ -99,7 +101,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 		notice.textContent = text;
 	};
 	const error = (reason: unknown) => tell(reason instanceof Error ? reason.message : String(reason));
-	const tools = windows(overlay, tell);
+	const tools = floatingTools(overlay, tell);
 	const copy = (text: string, copied?: string) =>
 		navigator.clipboard.writeText(text).then(
 			() => copied && tell(copied),
@@ -592,7 +594,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 		controller.signal.addEventListener("abort", stop, { once: true });
 		try {
 			// The runner answers with an outcome. A rejection is a fault of its own, after which nothing is certain.
-			const event = await runCell(current, cell, {
+			const event = await executeCell(current, cell, {
 				signal: controller.signal,
 				submitted: () => on({ kind: "submitted" }),
 				stream: (text) => {
@@ -739,7 +741,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 				if (clean) {
 					const deadline = AbortSignal.timeout(180000);
 					const signal = AbortSignal.any([controller.signal, deadline]);
-					const event = await untilAborted(runCell(current, cell, { signal }), signal);
+					const event = await untilAborted(executeCell(current, cell, { signal }), signal);
 					signal.throwIfAborted();
 					const { outcome } = event;
 					if (outcome.kind !== "exited" && outcome.kind !== "done") throw new Error(outputOf(event));

@@ -1,7 +1,9 @@
-import { runConfirmed } from "./commands/approval.ts";
-import { isLineError } from "./commands/index.ts";
-import type { SessionId } from "./model/index.ts";
-import type { Cell, LinesOutcome, NotebookLab, Settling } from "./ui/index.ts";
+import { runConfirmed } from "../../commands/approval.ts";
+import { isLineError } from "../../commands/index.ts";
+import type { SessionId } from "../../model/index.ts";
+import type { NotebookLab } from "./lab.ts";
+import type { LinesOutcome, Settling } from "./outcome.ts";
+import type { Cell } from "./source.ts";
 
 export interface CellRun {
 	readonly signal: AbortSignal;
@@ -23,7 +25,7 @@ export interface Attendant {
 const active = new WeakSet<NotebookLab>();
 
 /** Runs one cell and says what became of it. A stop, a refusal and a failure are all answers, never rejections. */
-export async function runCell(lab: NotebookLab, cell: Cell, run: CellRun): Promise<Settling> {
+export async function executeCell(lab: NotebookLab, cell: Cell, run: CellRun): Promise<Settling> {
 	const signal = AbortSignal.any([run.signal, lab.lifetime]);
 	if (cell.kind !== "run")
 		return {

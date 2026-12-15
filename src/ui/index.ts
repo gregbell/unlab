@@ -11,6 +11,7 @@ export const exerciseReader = () => import("./exercise/index.ts");
 
 export { button, el, menu } from "./notebook/dom.ts";
 export type { Draft } from "./notebook/draft.ts";
+export type { Attendant } from "./notebook/execute.ts";
 export type {
 	LabEvents,
 	LabId,

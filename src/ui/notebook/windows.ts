@@ -1,7 +1,8 @@
-import type { CaptureRow, CaptureView } from "./capture/index.ts";
-import { addressOf, heldPorts, machineList, PORTS, type SessionId } from "./model/index.ts";
-import { ip4str } from "./net/index.ts";
-import { button, el, type NotebookLab } from "./ui/index.ts";
+import type { CaptureRow, CaptureView } from "../../capture/index.ts";
+import { addressOf, heldPorts, machineList, PORTS, type SessionId } from "../../model/index.ts";
+import { ip4str } from "../../net/index.ts";
+import { button, el } from "./dom.ts";
+import type { NotebookLab } from "./lab.ts";
 
 export function topology(lab: NotebookLab) {
 	return machineList(lab.store.state)
@@ -29,7 +30,7 @@ function packetsIn(capture: CaptureView, [start, end]: [number, number]) {
 		? ["Earlier packets in this interval have expired.", ...rows].join("\n")
 		: "This interval has expired from the capture.";
 }
-export function windows(layer: HTMLElement, tell: (text: string) => void) {
+export function floatingTools(layer: HTMLElement, tell: (text: string) => void) {
 	let z = 1;
 	const dock = el("div", "minimized");
 	layer.append(dock);

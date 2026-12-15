@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { storeLab } from "../test/support/store-lab.ts";
-import { createCommandService, type ParsedLine, VERBS } from "./commands/index.ts";
-import { type Attendant, runCell } from "./notebook-run.ts";
-import type { Cell, NotebookLab } from "./ui/index.ts";
-import { outputOf } from "./ui/notebook/outcome.ts";
+import { storeLab } from "../../../test/support/store-lab.ts";
+import { createCommandService, type ParsedLine, VERBS } from "../../commands/index.ts";
+import { type Attendant, executeCell } from "./execute.ts";
+import type { NotebookLab } from "./lab.ts";
+import { outputOf } from "./outcome.ts";
+import type { Cell } from "./source.ts";
 
 const NOTEBOOK_VERBS =
 	"spawn rm ls exec write sh link plug unplug mkswitch rmswitch cable uncable vlan trunk stp priority cost topology macs capture pcap focus boot reboot poweroff checkpoint restore forget help";
@@ -30,7 +31,7 @@ function notebookOf(lab: ReturnType<typeof storeLab>, confirm = true) {
 	return { notebook, commands, asked, run: { signal: never, attendant } };
 }
 
-describe("runCell", () => {
+describe("executeCell", () => {
 	it("runs exactly the verbs that Notebooks offer", async () => {
 		const { notebook, commands, run } = notebookOf(storeLab());
 		commands.parse = (line) =>
@@ -41,7 +42,7 @@ describe("runCell", () => {
 			}) as unknown as ParsedLine;
 		const ran: string[] = [];
 		for (const { name } of VERBS) {
-			const { outcome } = await runCell(notebook, cell(name), run);
+			const { outcome } = await executeCell(notebook, cell(name), run);
 			if (outcome.kind === "done") ran.push(name);
 			else
 				expect(outcome).toEqual({
@@ -58,7 +59,7 @@ describe("runCell", () => {
 		const lab = storeLab();
 		await lab.lab(2);
 		const { notebook, asked, run } = notebookOf(lab);
-		expect(await runCell(notebook, cell("rm node2"), run)).toMatchObject({ outcome: { kind: "done" } });
+		expect(await executeCell(notebook, cell("rm node2"), run)).toMatchObject({ outcome: { kind: "done" } });
 		expect(asked).toEqual([expect.stringMatching(/^Remove node2\?\n\n/)]);
 		expect(lab.store.state.machines.node2).toBeUndefined();
 	});
@@ -67,7 +68,7 @@ describe("runCell", () => {
 		const lab = storeLab();
 		await lab.lab(2);
 		const { notebook, run } = notebookOf(lab, false);
-		const stopped = await runCell(notebook, cell("ls\nrm node2"), run);
+		const stopped = await executeCell(notebook, cell("ls\nrm node2"), run);
 		expect(stopped.outcome).toEqual({ kind: "rejected", line: 3, reason: "Cancelled.", dispatched: false });
 		expect(outputOf(stopped)).toBe("Line 3 · Cancelled.");
 		expect(lab.store.state.machines.node2).toBeDefined();
@@ -77,7 +78,7 @@ describe("runCell", () => {
 		const lab = storeLab();
 		await lab.lab(2);
 		const { notebook } = notebookOf(lab);
-		const { outcome } = await runCell(notebook, cell("rm node2"), { signal: never });
+		const { outcome } = await executeCell(notebook, cell("rm node2"), { signal: never });
 		expect(outcome).toEqual({ kind: "rejected", line: 2, reason: "Confirmation required for rm.", dispatched: false });
 		expect(lab.store.state.machines.node2).toBeDefined();
 	});

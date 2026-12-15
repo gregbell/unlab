@@ -35,7 +35,7 @@ const NAMED_EXCEPTIONS: ReadonlyArray<{ from: string; to: string }> = [
 	// Only interfaces that confirm a destructive command may grant its approval.
 	{ from: "src/ui/exercise/execution.ts", to: "src/commands/approval.ts" },
 	{ from: "src/ui/command-bar/", to: "src/commands/approval.ts" },
-	{ from: "src/notebook-run.ts", to: "src/commands/approval.ts" },
+	{ from: "src/ui/notebook/execute.ts", to: "src/commands/approval.ts" },
 	{ from: "src/agent/", to: "src/commands/approval.ts" },
 	{ from: "src/link/", to: "src/commands/approval.ts" },
 ];
@@ -61,16 +61,7 @@ function layerOf(path: string): Layer | null {
 }
 
 function moduleOf(path: string): Module | null {
-	if (
-		[
-			"src/main.ts",
-			"src/notebook.ts",
-			"src/notebook-lab.ts",
-			"src/notebook-run.ts",
-			"src/notebook-windows.ts",
-		].includes(path)
-	)
-		return "main";
+	if (["src/main.ts", "src/notebook.ts", "src/notebook-lab.ts"].includes(path)) return "main";
 	if (path.startsWith("cli/src/")) return "cli";
 	return layerOf(path);
 }
