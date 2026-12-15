@@ -77,6 +77,8 @@ export type ToVm =
 	| { type: "checkpoint"; copy: DiskCopy }
 	/** Put a file in the guest. Answered with `wrote`. */
 	| { type: "write"; id: number; name: string; file: GuestFile }
+	/** Take a file out of the guest, once every file given before it is written. Not answered. */
+	| { type: "remove"; path: string }
 	/** Where the CLI is, or null when there is no link. Taken at once, whatever the guest is doing. */
 	| { type: "link"; target: LinkTarget | null }
 	/** Stop the kernel, for a thread that is about to be dropped. */

@@ -73,6 +73,7 @@ export const spawn = defineVerb({
 	about: "boot machines",
 	description: `Boot new Linux machines and return their names. Each boots on its own: ls (machines_list) says when it is ready, or failed and why. A NIC that is plugged in takes the lowest free one of its switch's 8 ports. The package gateway gives eth0 10.0.2.15 and a default route, for package installs only. gateway off leaves it out, so DHCP on eth0 goes to the other machines. Chosen addresses are set again at every boot, and each machine's /etc/hosts names the others.`,
 	danger: false,
+	inNotebooks: true,
 	grammar: {
 		count: slots.count(`How many machines. The lab holds ${MAX_MACHINES}.`, {
 			suggest: (lab) => [1, 2, 3].filter((n) => n <= MAX_MACHINES - lab.rail.length),

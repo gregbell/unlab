@@ -22,7 +22,14 @@ import {
 	workspaceSaver,
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, type Engine, startTailcat, sweepDisks } from "./runtime/index.ts";
-import { type AppServices, createShareService, download, exerciseReader, type TerminalHost } from "./ui/index.ts";
+import {
+	type AppServices,
+	createShareService,
+	download,
+	exerciseReader,
+	notebookPage,
+	type TerminalHost,
+} from "./ui/index.ts";
 
 interface Manifest extends DistroManifest {
 	readonly distros: readonly {
@@ -264,6 +271,8 @@ async function main(): Promise<void> {
 }
 
 async function openWorkspace(): Promise<void> {
+	// The page finds its files relative to the site root, where /notebook is and /notebook/ is not.
+	if (location.pathname === "/notebook/") history.replaceState(null, "", `/notebook${location.search}${location.hash}`);
 	// Reload once under the scoped worker on static hosts without COOP/COEP.
 	if (
 		import.meta.env.PROD &&
@@ -279,6 +288,14 @@ async function openWorkspace(): Promise<void> {
 		} catch (error) {
 			console.warn("Cross-origin isolation unavailable.", error);
 		}
+	}
+	if (location.pathname === "/notebook") {
+		const [{ openNotebookPage }, { notebookServices }] = await Promise.all([
+			notebookPage(),
+			import("./notebook-lab.ts"),
+		]);
+		await openNotebookPage(document.body, notebookServices(loadManifest));
+		return;
 	}
 	await navigator.locks.request("unlab.workspace.v1", { ifAvailable: true }, async (lock) => {
 		if (!lock) {

@@ -42,7 +42,7 @@ function webUrl(href: string, base?: string): URL {
 	return url;
 }
 
-function rawUrl(href: string): URL {
+export function rawUrl(href: string): URL {
 	const url = webUrl(href);
 	if (url.origin === "https://github.com" && /^\/[^/]+\/[^/]+\/blob\/.+\/.+/.test(url.pathname)) {
 		url.hostname = "raw.githubusercontent.com";

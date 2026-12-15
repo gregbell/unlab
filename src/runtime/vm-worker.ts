@@ -3,7 +3,7 @@
 
 import { CowDisk, createKernel } from "unkernel";
 import { disksOf } from "../model/index.ts";
-import { rootStore } from "./disk-stores.ts";
+import { rootStore, scopeWorker, workerScope } from "./disk-stores.ts";
 import { keepSaved, openExtraDisk } from "./extra-disk.ts";
 import { MemoryDisk } from "./image.ts";
 import { copyLive, watchable } from "./live-copy.ts";
@@ -40,7 +40,10 @@ const session = createVmSession({
 			...options,
 			kernel: c.kernel,
 			distro: new MemoryDisk(c.image),
-			disks: [{ kind: "data", template: "bundled", name: rootStore(c.n, c.set), size: root.gib * 2 ** 30 }, ...extras],
+			disks: [
+				{ kind: "data", template: "bundled", name: rootStore(c.n, c.set, workerScope()), size: root.gib * 2 ** 30 },
+				...extras,
+			],
 			// The extra disks report their own.
 			onDiskError: (_, error) => unsaved(root.device, error),
 			memoryFallbackMiB: [],
@@ -66,4 +69,13 @@ const session = createVmSession({
 	programs: fetchSshPrograms,
 });
 
-self.addEventListener("message", (ev: MessageEvent<ToVm>) => session.handle(ev.data));
+let temporary = false;
+self.addEventListener("message", ({ data }: MessageEvent<ToVm | { type: "scope"; id: string }>) => {
+	if (data.type === "scope") {
+		scopeWorker(data.id);
+		temporary = true;
+		return;
+	}
+	if (temporary && (data.type === "link" || data.type === "share-ssh")) return;
+	session.handle(data);
+});

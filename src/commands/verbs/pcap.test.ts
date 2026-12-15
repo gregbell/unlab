@@ -3,6 +3,7 @@ import { NAMES, ping } from "../../../test/support/frames.ts";
 import { storeLab } from "../../../test/support/store-lab.ts";
 import type { PortNo } from "../../model/index.ts";
 import { type CapturedFrame, PCAP_TYPE } from "../../net/index.ts";
+import { createRegistry, isLineError, parseLine, VERBS } from "../index.ts";
 import { MAX_PCAP_BYTES, narrowerThan, type PcapData } from "./pcap.ts";
 
 const carried = (on: string, bytes: Uint8Array, t: number, from = 1 as PortNo, to = 2 as PortNo): CapturedFrame => ({
@@ -57,6 +58,16 @@ describe("pcap", () => {
 		expect(called).toMatchObject({ kind: "visible", text: "unlab-switch0-port1.pcap · 2 frames" });
 		expect(called.kind === "visible" && decoded(called.data)).toEqual(bytes);
 		expect(lab.downloads).toHaveLength(1);
+	});
+
+	it("does not say saved to downloads where the person is offered the file to save", async () => {
+		const lab = await twoSwitches();
+		const offering = createRegistry({ ...lab.deps, offersDownloads: true }, VERBS);
+		const line = parseLine(offering, "pcap switch0:1", lab.store.state);
+		if (isLineError(line) || line.danger) throw new Error("pcap parses as a safe line");
+		const offered = await line.run({ source: "bar", signal: lab.signal });
+		expect(offered).toMatchObject({ kind: "visible", text: "unlab-switch0-port1.pcap · 2 frames" });
+		expect(lab.downloads.map(({ name }) => name)).toEqual(["unlab-switch0-port1.pcap"]);
 	});
 
 	it("saves what a switch or a cable shows, and every frame for a filter that names neither", async () => {

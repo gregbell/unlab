@@ -170,6 +170,11 @@ function read(machine: string, path: string, [word, ...about]: readonly string[]
 }
 
 /** Never rejects. */
+export async function removeFile(vm: Pick<KernelHandle, "exec">, path: string, ms = WRITE_MS): Promise<void> {
+	await execAsRoot(vm, 'rm -f -- "$1"', [path], { signal: AbortSignal.timeout(ms) }).catch(() => {});
+}
+
+/** Never rejects. */
 export async function writeFile(
 	vm: Pick<KernelHandle, "exec">,
 	machine: string,

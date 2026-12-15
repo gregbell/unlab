@@ -3,12 +3,16 @@
 // capture log and the screens. Needs the mirrored image (npm run distros).
 import "@wterm/dom/css";
 import { afterAll, describe, expect, test } from "vitest";
+import { userEvent } from "vitest/browser";
 import { port0 } from "../../test/support/ports.ts";
 import { createCaptureLog } from "../capture/index.ts";
 import type { BootConfig, Effect, HostEntry, RuntimeEvent } from "../model/index.ts";
+import { parseSessionId } from "../model/index.ts";
 import { defaultAddress, macStr, nodeMac } from "../net/index.ts";
+import { sweepDisks } from "./disk-stores.ts";
 import type { DistroManifest } from "./image.ts";
 import { createRuntime } from "./runtime.ts";
+import { reclaimTemporaryDisks, reserveTemporaryDisks } from "./temporary-disks.ts";
 
 const manifest: DistroManifest | null = await fetch("/distros/distros.json")
 	.then((r) => (r.ok ? r.json() : null))
@@ -33,7 +37,7 @@ const config = (n: number): BootConfig => ({
 	hosts: HOSTS,
 });
 
-function lab() {
+function lab(scope?: string) {
 	if (!manifest) throw new Error("No mirrored images. Run: npm run distros alpine");
 	const t0 = performance.now();
 	const now = () => performance.now() - t0;
@@ -41,6 +45,7 @@ function lab() {
 	const waiting = new Set<() => void>();
 	const capture = createCaptureLog({ now, schedule: (fn) => requestAnimationFrame(fn) });
 	const engine = createRuntime({
+		scope,
 		store: {
 			dispatchRuntime(e) {
 				events.push(e);
@@ -207,4 +212,251 @@ describe.skipIf(!haveImage)("real kernels", () => {
 		engine.dispose();
 		expect([el.childElementCount, shellPane.childElementCount]).toEqual([0, 0]);
 	});
+});
+
+test.skipIf(!manifest?.distros.some((d) => d.name === "debian"))(
+	"Debian Notebook console retains state before and after mount",
+	async () => {
+		const { engine, run, until } = lab();
+		const boot = config(1);
+		const address = parseSessionId("client:console");
+		const second = parseSessionId("client:sh1")?.session;
+		if (!address || !second) throw new Error("invalid sessions");
+		const { machine, session } = address;
+		run({ type: "clock", hz: 10 });
+		try {
+			run(
+				{ type: "screen/create", session },
+				{ type: "port/attach", port: port0(1), machine, nic: 0 },
+				{
+					type: "vm/boot",
+					machine,
+					attempt: 1,
+					config: {
+						...boot,
+						set: 99,
+						identity: { ...boot.identity, name: machine },
+						spec: { ...boot.spec, image: "debian" },
+						hosts: [{ name: machine, ip: "10.88.0.11" }],
+					},
+				},
+			);
+			await until("client ready", (e) => e.type === "vm/ready");
+			for (const id of [session, second] as const) {
+				if (id !== session) {
+					run({ type: "screen/create", session: id }, { type: "pty/open", session: id });
+					await until("second prompt", (e) => e.type === "session/shell" && e.session === id && e.shell === "prompt");
+				}
+				const screen = engine.screens.get(id);
+				if (!screen) throw Error("missing screen");
+				let raw = "";
+				const cell = async (body: string, status = 0) => {
+					raw = "";
+					const result = await engine.block({
+						session: id,
+						body,
+						language: "bash",
+						signal: AbortSignal.timeout(15000),
+						stream: (t) => {
+							raw = t;
+						},
+					});
+					expect(result.exitCode).toBe(status);
+					expect(result.interpreter).toBe("bash");
+					return result.output;
+				};
+				const identity = await cell('echo "$BASH_VERSION pid=$$ peer=$peer"; peer=server\nf(){ echo ok; }\ncd /tmp');
+				expect(identity).toMatch(/^\d+\.\S+ pid=\d+ peer=$/);
+				expect(await cell('echo "$peer"; f; pwd; false', 1)).toContain("server\nok\n/tmp");
+				expect(await cell("for i in a b; do\n echo \"$i\"\ndone\ncat <<'EOF'\n$peer\nEOF")).toContain("a\nb\n$peer");
+				const host = pane();
+				await screen.mount(host);
+				screen.setFocused(true);
+				raw = "";
+				await userEvent.keyboard("peer=router{Enter}");
+				await expect.poll(() => screen.readText()).toContain("peer=router");
+				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
+				screen.setVisible(false);
+				expect(await cell('echo "$peer"')).toContain("router");
+				screen.setVisible(true);
+				screen.setFocused(true);
+				const reading = cell('echo waiting; read answer\necho "received=$answer"');
+				await expect.poll(() => raw, { timeout: 5000 }).toContain("waiting");
+				await expect(cell("echo conflict")).rejects.toThrow("running");
+				await userEvent.keyboard("keyboard{Enter}");
+				expect(await reading).toContain("received=keyboard");
+				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
+				expect(await cell('echo "$BASH_VERSION pid=$$ peer=$peer"')).toEqual(identity?.replace("peer=", "peer=router"));
+				const interrupt = new AbortController();
+				raw = "";
+				const task = engine.block({
+					session: id,
+					body: "sh -c 'echo started; exec sleep 60'",
+					language: "bash",
+					signal: interrupt.signal,
+					stream: (t) => {
+						raw = t;
+					},
+				});
+				await expect.poll(() => raw, { timeout: 5000 }).toContain("started");
+				interrupt.abort(new Error("Interrupted"));
+				const interrupted = await task;
+				expect(interrupted.exitCode).toBe(130);
+				expect(interrupted.output).toContain("started");
+				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
+				expect(await cell("echo recovered")).toBe("recovered");
+
+				const ignored = new AbortController();
+				raw = "";
+				let settled = false;
+				const stubborn = engine.block({
+					session: id,
+					body: "(trap '' INT; echo started; sleep 2; echo finished)",
+					language: "bash",
+					signal: ignored.signal,
+					stream: (t) => {
+						raw = t;
+					},
+				});
+				void stubborn.finally(() => {
+					settled = true;
+				});
+				await expect.poll(() => raw, { timeout: 5000 }).toContain("started");
+				ignored.abort();
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				expect(settled).toBe(false);
+				const finished = await stubborn;
+				expect(finished.exitCode).toBe(0);
+				expect(finished.output).toContain("finished");
+
+				const early = new AbortController();
+				const unsent = engine.block({ session: id, body: "echo unsent", language: "bash", signal: early.signal });
+				early.abort(new Error("Cancelled"));
+				await expect(unsent).rejects.toThrow("Cancelled");
+				expect(await cell("echo recovered")).toBe("recovered");
+				expect(screen.readText()).not.toContain("unsent");
+				expect(await cell("ls -a /tmp")).not.toContain(".unlab-");
+			}
+		} finally {
+			engine.dispose();
+		}
+	},
+	120000,
+);
+
+test.skipIf(!haveImage)(
+	"desktop and two temporary labs isolate identical machine names",
+	async () => {
+		const open = async (temporary: boolean) => {
+			const owner = temporary ? await reserveTemporaryDisks() : undefined;
+			const { engine, run, until } = lab(owner?.id);
+			const close = async () => {
+				await engine.shutdown();
+				await owner?.dispose();
+			};
+			try {
+				run(
+					{ type: "screen/create", session: "node1:console" },
+					{ type: "port/attach", port: port0(1), machine: "node1", nic: 0 },
+					{ type: "vm/boot", machine: "node1", attempt: 1, config: config(1) },
+				);
+				await until("boot", (e) => e.type === "vm/ready");
+				const check = async (line: string) =>
+					(await engine.exec.inject("node1:console", line, "bar", AbortSignal.timeout(10000))).exitCode;
+				return { owner, check, close, engine };
+			} catch (error) {
+				await close();
+				throw error;
+			}
+		};
+		const labs = [];
+		try {
+			for (const name of ["desktop", "working", "verify"]) {
+				const current = await open(name !== "desktop");
+				labs.push(current);
+				expect(await current.check(`echo ${name} > ~/identity`)).toBe(0);
+			}
+			const [desktop, working, verify] = labs;
+			expect(() => working.engine.link(null)).toThrow("CLI");
+			await reclaimTemporaryDisks();
+			await sweepDisks(() => false);
+			const names = await indexedDB.databases();
+			for (const current of [working, verify])
+				expect(names.some((db) => db.name?.includes(String(current.owner?.id)))).toBe(true);
+			await working.close();
+			await working.close();
+			expect((await indexedDB.databases()).some((db) => db.name?.includes(String(working.owner?.id)))).toBe(false);
+			const fresh = await open(true);
+			labs.push(fresh);
+			expect(await fresh.check("test ! -e ~/identity")).toBe(0);
+			expect(await desktop.check('test "$(cat ~/identity)" = desktop')).toBe(0);
+			expect(await verify.check('test "$(cat ~/identity)" = verify')).toBe(0);
+		} finally {
+			await Promise.all(labs.map((l) => l.close()));
+		}
+	},
+	120000,
+);
+
+test("failed temporary startup leaves no owner or disk and sweeping skips active owners", async () => {
+	const owner = await reserveTemporaryDisks();
+	const name = `kwdisk:nb.${owner.id}.unlab-node1-v1`;
+	try {
+		await new Promise<void>((resolve, reject) => {
+			const request = indexedDB.open(name);
+			request.onsuccess = () => {
+				request.result.close();
+				resolve();
+			};
+			request.onerror = () => reject(request.error);
+		});
+		await sweepDisks(() => true);
+		await reclaimTemporaryDisks();
+		expect((await indexedDB.databases()).some((db) => db.name === name)).toBe(true);
+		if (!manifest) throw new Error("Missing manifest");
+		const failed = lab(owner.id);
+		try {
+			failed.run(
+				{ type: "screen/create", session: "node1:console" },
+				{
+					type: "vm/boot",
+					machine: "node1",
+					attempt: 1,
+					config: { ...config(1), spec: { ...config(1).spec, image: "missing" } },
+				},
+			);
+			await failed.until("boot failure", (e) => e.type === "vm/failed", 10000);
+		} finally {
+			await failed.engine.shutdown();
+		}
+	} finally {
+		await owner.dispose();
+	}
+	expect((await indexedDB.databases()).some((db) => db.name === name)).toBe(false);
+	expect((await navigator.locks.query()).held?.some((lock) => lock.name?.includes(owner.id))).toBe(false);
+});
+
+test("disposing temporary disks finishes once a connection still open closes", async () => {
+	const owner = await reserveTemporaryDisks();
+	const name = `kwdisk:nb.${owner.id}.unlab-node1-v1`;
+	const db = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open(name);
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	let outcome = "pending";
+	const disposed = owner.dispose().then(
+		() => {
+			outcome = "disposed";
+		},
+		(error: Error) => {
+			outcome = `failed: ${error.message}`;
+		},
+	);
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(outcome).toBe("pending");
+	db.close();
+	await disposed;
+	expect(outcome).toBe("disposed");
+	expect((await indexedDB.databases()).some((d) => d.name === name)).toBe(false);
 });

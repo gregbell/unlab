@@ -160,6 +160,7 @@ const EMPTY_CAPTURE: CaptureView = {
 	matchedFrames: 0,
 	counters: { in: 0, delivered: 0, flooded: 0 },
 	startedAt: 0,
+	expiredThrough: Number.NEGATIVE_INFINITY,
 	tail: () => [],
 	window: () => [],
 	indexOf: () => -1,

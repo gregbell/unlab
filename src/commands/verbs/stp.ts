@@ -54,6 +54,7 @@ export const stp = defineVerb({
 	description:
 		"Turn rapid spanning tree (RSTP) on or off for switches: lan, switch0,lan or all. It is off on a new switch, where a loop of cables storms. Switches with it on send each other BPDUs, choose a root, and block the ports that would close a loop, so a lab can have spare cables. If a cable in use is cut, a blocked port takes over. A switch with it off passes no BPDU on, so a loop through it still storms. priority and cost steer the root and which port blocks. topology has each port's role and state.",
 	danger: false,
+	inNotebooks: true,
 	grammar: {
 		stp: slots.choice("on to take part in the spanning tree, off to take none.", ["on", "off"]),
 		switches: slots.switches(),
@@ -101,6 +102,7 @@ export const priority = defineVerb({
 	description:
 		"Set the spanning tree priority of switches: lan, switch0,lan or all. It is a step of 4096 from 0 to 61440, and 32768 on a new switch. The lowest priority is the root, and of two the same, the lower address. So priority lan 4096 makes lan the root, and which ports block can change with it. A switch keeps its priority while spanning tree is off for it. topology has each switch's bridge ID, its priority and address, and its root. Returns the switches and the priority.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { switches: slots.switches(), priority: slots.priority() },
 	example: { switches: "lan", priority: 4096 },
 	plan(a, lab): PriorityPlan {
@@ -150,6 +152,7 @@ export const cost = defineVerb({
 	description:
 		"Set a port's path cost in the spanning tree, from 1 to 200000000, and 20000 on a new port. Name the port (lan:3), or the NIC whose cable is in it (node2). A switch's way to the root costs what the ports it enters by add up to, and each switch takes the way that costs least, so a dearer port is the one to block. A port costs 20000 again once nothing is in it. Returns the port and its cost.",
 	danger: false,
+	inNotebooks: true,
 	phases: HOLDING,
 	grammar: { port: slots.port(), cost: slots.cost() },
 	example: { port: "lan:3", cost: 200_000 },

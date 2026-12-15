@@ -8,3 +8,7 @@ export type { AppServices, TerminalHost } from "./services.ts";
 export { createShareService } from "./share-ssh/service.ts";
 
 export const exerciseReader = () => import("./exercise/index.ts");
+
+export type { LabEvents, LabId, NotebookLab, NotebookServices, ShellRequest } from "./notebook/lab.ts";
+export type { ShellOutcome } from "./notebook/outcome.ts";
+export const notebookPage = () => import("./notebook/index.ts");

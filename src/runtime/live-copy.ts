@@ -7,7 +7,7 @@
 import type { CowDisk, OverlayStore } from "unkernel";
 import { type Block, PACK } from "./checkpoint-store.ts";
 import { type BlockReader, bytesIn, counter, type Opened, openCopy, type Progress, type SetCopy } from "./disk-copy.ts";
-import { deleteDisks } from "./disk-stores.ts";
+import { deleteDisks, workerScope } from "./disk-stores.ts";
 
 const isFull = (error: unknown): boolean => error instanceof DOMException && error.name === "QuotaExceededError";
 
@@ -177,7 +177,7 @@ export function copyLive(
 		failed ??= { error };
 		// A write that is under way is let finish before the connection it is on closes, and the deletion waits for that.
 		close();
-		return deleteDisks(copy.n, [copy.to], copy.extras);
+		return deleteDisks(copy.n, [copy.to], copy.extras, workerScope());
 	};
 
 	const open = async (): Promise<Opened> => {

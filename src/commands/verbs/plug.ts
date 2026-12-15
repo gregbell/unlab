@@ -54,6 +54,7 @@ export const plug = defineVerb({
 	description:
 		"Plug one NIC into a switch, or move its cable there. lan:3 is port 3 of lan. A switch's name alone is its lowest free port, or the port the NIC is in already. The machine runs on, and later boots and reloads use the new place. The switch that the cable leaves forgets what it learned from it. A cut cable moves as it is, and link up reconnects it. A package gateway that eth0 has works on any switch, and plug adds none. Returns the switch, port and link.",
 	danger: false,
+	inNotebooks: true,
 	phases: ["ready", "off"],
 	grammar: { nic: slots.nic(), to: slots.place() },
 	example: { nic: "node2", to: "lan:3" },
@@ -92,6 +93,7 @@ export const unplug = defineVerb({
 	description:
 		"Take one NIC's cable out of its switch, which frees the port, until plug puts one in. Later boots and reloads leave it out. The machine runs on. To cut a cable that keeps its port, use link down.",
 	danger: false,
+	inNotebooks: true,
 	phases: ["ready", "off"],
 	grammar: { nic: slots.nic() },
 	example: { nic: "node2" },

@@ -38,7 +38,7 @@ import { shareGuestSsh } from "./shared-ssh.ts";
 import { createShellTracker } from "./shell-tracker.ts";
 import { copyFailure, memoryShortage, storageFailure } from "./shortage.ts";
 import type { SshPrograms } from "./ssh-server.ts";
-import { writeFile } from "./write-file.ts";
+import { removeFile, writeFile } from "./write-file.ts";
 
 /** What the session tells the kernel whatever the host. */
 export type KernelOptions = Required<
@@ -108,6 +108,7 @@ export function createVmSession(host: VmHost): VmSession {
 	let booting = true;
 	/** Host tables and files, in the order they came: two of them can be for the same file. */
 	let filesWritten = Promise.resolve();
+	let hostsFailure: string | undefined;
 
 	function handle(m: ToVm): void {
 		if (m.type === "boot") {
@@ -177,15 +178,23 @@ export function createVmSession(host: VmHost): VmSession {
 				filesWritten = filesWritten
 					.then(() => reconfigure(m))
 					.catch((error: unknown) => {
-						fail(`reconfigure: ${error instanceof Error ? error.message : String(error)}`, false);
+						hostsFailure = `reconfigure: ${error instanceof Error ? error.message : String(error)}`;
+						fail(hostsFailure, false);
 					});
 				return;
 			case "write": {
 				const guest = vm;
 				const { id, name, file } = m;
 				filesWritten = filesWritten.then(async () => {
-					post({ type: "wrote", id, outcome: await writeFile(guest, name, file) });
+					if (file.requireHosts && hostsFailure)
+						post({ type: "wrote", id, outcome: { kind: "refused", reason: hostsFailure } });
+					else post({ type: "wrote", id, outcome: await writeFile(guest, name, file) });
 				});
+				return;
+			}
+			case "remove": {
+				const guest = vm;
+				filesWritten = filesWritten.then(() => removeFile(guest, m.path));
 				return;
 			}
 			case "pty-open":
@@ -220,7 +229,8 @@ export function createVmSession(host: VmHost): VmSession {
 	async function reconfigure(m: Extract<ToVm, { type: "reconfigure" }>): Promise<void> {
 		if (!vm) return;
 		const r = await execAsRoot(vm, hostsScript({ hostname: m.name, hosts: m.hosts }));
-		if (r.exitCode !== 0) fail(`reconfigure: ${String(r.stderr).trim()}`, false);
+		hostsFailure = r.exitCode === 0 ? undefined : `reconfigure: ${String(r.stderr).trim()}`;
+		if (hostsFailure) fail(hostsFailure, false);
 	}
 
 	async function checkpoint(copy: DiskCopy): Promise<void> {

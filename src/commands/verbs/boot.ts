@@ -11,6 +11,7 @@ export const boot = defineVerb({
 	description:
 		"Boot machines that are off or failed, with the disks they had. Returns each machine's state once it is ready or failed, which takes seconds and at most two minutes.",
 	danger: false,
+	inNotebooks: true,
 	phases: ["off", "failed"],
 	grammar: { names: slots.machines() },
 	example: { names: "node2" },

@@ -12,6 +12,7 @@ export const mkswitch = defineVerb({
 	about: "add a switch",
 	description: `Add a switch of 8 ports with nothing plugged in, and return its name. A lab has up to ${MAX_SWITCHES} switches. No frame passes from one to another except over a cable between them, which cable puts in, or through a machine with a NIC on each. spawn plugs NICs into it with net, and plug moves them there.`,
 	danger: false,
+	inNotebooks: true,
 	grammar: { name: slots.optional(slots.newSwitch()) },
 	example: { name: "lan" },
 	plan(a, lab) {

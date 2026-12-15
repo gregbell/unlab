@@ -24,6 +24,7 @@ export const exercise = defineVerb({
 	description:
 		"Fetch a Markdown exercise in the browser, open its window and return its steps, commands and checks. Opening it runs no commands.",
 	danger: false,
+	inNotebooks: false,
 	grammar: { url },
 	example: { url: "https://github.com/gregbell/unlab/blob/main/docs/exercises/connect-two-switches.md" },
 	plan: ({ url }) => ({ url }),

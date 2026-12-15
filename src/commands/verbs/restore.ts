@@ -29,6 +29,7 @@ export const restore = defineVerb({
 	description:
 		"Put all of a machine's disks back to a checkpoint and boot it. What was written to them since is lost, and so is what it runs. Every checkpoint stays. Returns the machine's state once it is ready or failed. A machine that could not be restored has failed with its disks as they were.",
 	danger: true,
+	inNotebooks: true,
 	phases: ["ready", "off", "failed"],
 	grammar: { machine: slots.machine(), checkpoint: slots.checkpoint() },
 	example: { machine: "node2", checkpoint: "before" },

@@ -30,11 +30,22 @@ export const LAYERS: Readonly<Record<Module, Rule>> = {
 	main: { values: ALL, types: [] },
 };
 
+/** The files of src outside every layer, each with the module it is checked as. Any other file outside them is an error. */
+const ROOT_FILES: Readonly<Record<string, Module | "unchecked">> = {
+	"src/main.ts": "main",
+	"src/notebook-lab.ts": "main",
+	// Declarations only.
+	"src/env.d.ts": "unchecked",
+	// Runs the adapter's lab on the Notebook's cell runner, which the ui index does not export.
+	"src/notebook.browser.test.ts": "unchecked",
+};
+
 /** Deep imports allowed across layers, each with the reason it exists. */
 const NAMED_EXCEPTIONS: ReadonlyArray<{ from: string; to: string }> = [
 	// Only interfaces that confirm a destructive command may grant its approval.
 	{ from: "src/ui/exercise/execution.ts", to: "src/commands/approval.ts" },
 	{ from: "src/ui/command-bar/", to: "src/commands/approval.ts" },
+	{ from: "src/ui/notebook/execute.ts", to: "src/commands/approval.ts" },
 	{ from: "src/agent/", to: "src/commands/approval.ts" },
 	{ from: "src/link/", to: "src/commands/approval.ts" },
 ];
@@ -59,8 +70,8 @@ function layerOf(path: string): Layer | null {
 	return dir !== undefined && (ALL as readonly string[]).includes(dir) ? (dir as Layer) : null;
 }
 
-function moduleOf(path: string): Module | null {
-	if (path === "src/main.ts") return "main";
+function moduleOf(path: string): Module | "unchecked" | null {
+	if (Object.hasOwn(ROOT_FILES, path)) return ROOT_FILES[path];
 	if (path.startsWith("cli/src/")) return "cli";
 	return layerOf(path);
 }
@@ -76,7 +87,11 @@ export function checkImports(files: readonly SourceFile[]): Violation[] {
 	const out: Violation[] = [];
 	for (const file of files) {
 		const from = moduleOf(file.path);
-		if (!from) continue;
+		if (from === "unchecked") continue;
+		if (!from) {
+			out.push({ file: file.path, specifier: "", reason: "in no layer: move it into one, or name it in ROOT_FILES" });
+			continue;
+		}
 		const isTest = file.path.endsWith(".test.ts");
 		for (const { specifier, typeOnly } of importsOf(file.text)) {
 			const target = normalize(join(dirname(file.path), specifier)).replaceAll("\\", "/");
@@ -111,7 +126,7 @@ if (import.meta.main) {
 		.flatMap((dir) => listTs(root, dir))
 		.map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 	const violations = checkImports(files);
-	for (const v of violations) console.error(`${v.file}: "${v.specifier}" (${v.reason})`);
+	for (const v of violations) console.error(`${v.file}: ${v.specifier && `"${v.specifier}" `}(${v.reason})`);
 	if (violations.length) {
 		console.error(
 			`${violations.length} import boundary violation(s). The rules are LAYERS in scripts/check-imports.ts.`,

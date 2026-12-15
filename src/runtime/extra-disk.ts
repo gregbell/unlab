@@ -1,5 +1,5 @@
 import { CowDisk, IdbStore, ZeroBase } from "unkernel";
-import { extraStore } from "./disk-stores.ts";
+import { extraStore, workerScope } from "./disk-stores.ts";
 
 export interface ExtraDisk {
 	/** The machine's number. */
@@ -14,7 +14,7 @@ export interface ExtraDisk {
 
 /** A disk that reads as zeros where no one has written. Rejects when the browser cannot keep it. */
 export function openExtraDisk({ n, set, k, gib, onError }: ExtraDisk): Promise<CowDisk> {
-	const name = extraStore(n, set, k);
+	const name = extraStore(n, set, k, workerScope());
 	const base = new ZeroBase(gib * 2 ** 30);
 	base.identity = `${name} size=${base.size}`;
 	return new CowDisk(base, { store: new IdbStore(name), onError }).open({ onMismatch: "refuse" });

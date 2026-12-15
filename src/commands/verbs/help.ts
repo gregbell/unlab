@@ -44,6 +44,7 @@ export function helpFor(verbs: () => readonly AnyVerb[]) {
 		description:
 			"Explain the lab's verbs, which are also its tools. With no verb, returns each with one line of what it does and its tool. With one, returns its arguments, each under its tool field and as typed in the command bar, and one example.",
 		danger: false,
+		inNotebooks: true,
 		grammar: { verb: slots.optional(verbName(manuals)) },
 		example: { verb: "spawn" },
 		plan: ({ verb }) => ({ verb }),

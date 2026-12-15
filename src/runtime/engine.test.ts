@@ -26,6 +26,7 @@ import {
 } from "../model/index.ts";
 
 import { defaultAddress, isForBridges } from "../net/index.ts";
+import { NotRun } from "./block.ts";
 import { createEngine, ExecRefused } from "./engine.ts";
 import { Fabric } from "./fabric.ts";
 import type { CopyJob, CopyReport } from "./protocol.ts";
@@ -90,6 +91,7 @@ function fakeVms() {
 			link: (target) => sent.push(["link", target]),
 			checkpoint: (copy) => sent.push(["checkpoint", copy]),
 			writeFile: (id, file) => sent.push(["writeFile", id, file]),
+			removeFile: (path) => sent.push(["removeFile", path]),
 			deliver: (nic, frame) => sent.push(["deliver", nic, frame]),
 			stop(how) {
 				vm.stops.push(how);
@@ -1424,6 +1426,71 @@ describe("files", () => {
 		vm.sink.wrote(vm.ref, 1, WRITTEN);
 		await expect(t.engine.files.write("node1", FILE, abort.signal)).rejects.toThrow("Stopped by you.");
 		expect(vm.sent).toHaveLength(1);
+	});
+});
+
+describe("block", () => {
+	/** Hands node1's console a shell cell. The engine stages it in a file before it types anything. */
+	function cell(t: Setup, vm: FakeVm, language: "bash" | "sh" = "sh") {
+		let submitted = 0;
+		const done = t.engine.block({
+			session: "node1:console",
+			body: "true",
+			language,
+			signal: never,
+			onSubmitted: () => submitted++,
+		});
+		done.catch(() => {});
+		const [, id, file] = vm.sent.find(([kind]) => kind === "writeFile") as [string, number, GuestFile];
+		return { done, id, file, submitted: () => submitted };
+	}
+
+	test("says once that a cell is submitted, as its line is typed", async () => {
+		const t = setup();
+		const vm = t.atPrompt(1);
+		const staged = cell(t, vm);
+		expect(staged.submitted()).toBe(0);
+		vm.sink.wrote(vm.ref, staged.id, { kind: "written", path: staged.file.path, owner: "user:user", mode: "600" });
+		await vi.waitFor(() => expect(vm.sent.at(-1)).toEqual(["write", "console", `. ${staged.file.path}\r`]));
+		expect(staged.submitted()).toBe(1);
+	});
+
+	test("never says so of a cell that is refused before its line is typed", async () => {
+		const t = setup();
+		const vm = t.atPrompt(1);
+		const staged = cell(t, vm);
+		vm.sink.wrote(vm.ref, staged.id, { kind: "refused", reason: "No." });
+		await expect(staged.done).rejects.toThrow("No.");
+		expect(staged.submitted()).toBe(0);
+		expect(vm.sent.filter(([kind]) => kind === "write")).toEqual([]);
+	});
+
+	test("takes a cell cancelled while it is staged back out of the guest, and types nothing", async () => {
+		const t = setup();
+		const vm = t.atPrompt(1);
+		const cancel = new AbortController();
+		const done = t.engine.block({ session: "node1:console", body: "true", language: "sh", signal: cancel.signal });
+		const [, id, file] = vm.sent.find(([kind]) => kind === "writeFile") as [string, number, GuestFile];
+		cancel.abort(new Error("Cancelled"));
+		await expect(done).rejects.toThrow("Cancelled");
+		vm.sink.wrote(vm.ref, id, { kind: "written", path: file.path, owner: "user:user", mode: "600" });
+		await settle();
+		expect(vm.sent.slice(-2)).toEqual([
+			["writeFile", id, file],
+			["removeFile", file.path],
+		]);
+	});
+
+	test("says that nothing ran when a Bash cell finds another shell", async () => {
+		const t = setup();
+		const vm = t.atPrompt(1);
+		const staged = cell(t, vm, "bash");
+		vm.sink.wrote(vm.ref, staged.id, { kind: "written", path: staged.file.path, owner: "user:user", mode: "600" });
+		await vi.waitFor(() => expect(staged.submitted()).toBe(1));
+		const id = staged.file.path.replace("/tmp/.unlab-", "");
+		vm.sink.consoleBytes(vm.ref, bytes(`\r\n\x1e${id}:412:sh\x1f${prompt(126)}`));
+		await expect(staged.done).rejects.toThrow(NotRun);
+		await expect(staged.done).rejects.toThrow("Found sh. Choose Bash or use sh.");
 	});
 });
 

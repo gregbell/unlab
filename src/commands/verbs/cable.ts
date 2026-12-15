@@ -66,6 +66,7 @@ export const cable = defineVerb({
 	description:
 		"Put a cable between two switches, at a port such as lan:3 or at a switch's lowest free one, so that their machines share a segment. Two switches can have several, and both ends can be on one. A loop of cables is allowed: a broadcast goes round until a cable of it is cut, topology marks the switches as storming, and the lab lets 1,000 looped frames a second along each cable. link cuts and reconnects the cable, and uncable removes it. Returns both ports, and whether it closed a loop.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { from: slots.place(), to: slots.place() },
 	example: { from: "lan", to: "wan:8" },
 	plan({ from, to }, lab) {
@@ -112,6 +113,7 @@ export const uncable = defineVerb({
 	description:
 		"Take out a cable between two switches, named by either of the ports it is in, which frees both. Each switch forgets what it learned over it. To cut a cable that keeps its ports, use link down. A NIC's cable comes out with unplug.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { cable: slots.switchCable() },
 	example: { cable: "lan:3" },
 	plan({ cable: port }, lab) {

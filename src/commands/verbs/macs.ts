@@ -55,6 +55,7 @@ export const macs = defineVerb({
 	description:
 		"List each switch's MAC table and counters. Each address has its port, its VLAN, the machine and NIC that have it, and its age in seconds. One is flushed while its port's link is down. The counters are the frames the switch took in, the copies it delivered to ports, and those it flooded, since it was added.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { switches: { ...slots.optional(switches), about: `${switches.about} Left out, every switch.` } },
 	example: { switches: "switch0" },
 	plan: (a, lab) => ({ switches: a.switches?.switches ?? lab.switches }),

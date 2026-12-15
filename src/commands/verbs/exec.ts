@@ -100,8 +100,8 @@ function consoles(): slots.Live<
 			}
 			return { picks, skipped, written: text };
 		},
-		/** A bare machine is its active session now, and a busy session is skipped. */
-		resolve(read, { lab }) {
+		/** A bare machine is its active session now, or its console when no one is watching, and a busy session is skipped. */
+		resolve(read, { lab, unattended }) {
 			const targets: Target[] = [];
 			const skipped: Skip[] = [...read.skipped];
 			for (const pick of read.picks) {
@@ -113,7 +113,7 @@ function consoles(): slots.Live<
 					skipped.push({ target: named, machine, hue, reason: reason ?? "gone" });
 					continue;
 				}
-				const session = pick.session ?? m.activeSession;
+				const session: SessionId = pick.session ?? (unattended ? `${machine}:console` : m.activeSession);
 				const shell = lab.sessions[session]?.shell;
 				if (shell === undefined || shell === "running") {
 					skipped.push({ target: session, machine, hue, reason: shell ? BUSY : "closed" });
@@ -174,6 +174,7 @@ export const exec = defineVerb({
 	description:
 		"Type a shell command into machines' sessions, as a person would, and wait for each to finish. It runs as user, who has sudo without a password. Returns each exit code and output, in which kernel messages can appear. Long output keeps only its end and has truncated set. A program that does not end keeps its session busy, so start one in the background. What ip, sysctl and mount set is gone at the next boot. The output comes from the guests.",
 	danger: false,
+	inNotebooks: true,
 	grammar: {
 		targets: consoles(),
 		command: slots.passthrough("command", "The shell command, on one line, passed on untouched."),
@@ -191,8 +192,9 @@ export const exec = defineVerb({
 	},
 	async execute(plan, ctx, deps) {
 		const started = deps.now();
+		const { targets } = plan;
 		const settled = await Promise.allSettled(
-			plan.targets.map((t) => deps.exec.inject(t.session, plan.command, ctx.source, ctx.signal)),
+			targets.map((t) => deps.exec.inject(t.session, plan.command, ctx.source, ctx.signal)),
 		);
 		ctx.signal.throwIfAborted();
 		const seconds = ((deps.now() - started) / 1000).toFixed(1);
@@ -201,7 +203,7 @@ export const exec = defineVerb({
 		const busy: Skip[] = [];
 		const blocks: ReportBlock[] = [];
 		settled.forEach((outcome, i) => {
-			const t = plan.targets[i];
+			const t = targets[i];
 			if (outcome.status === "rejected") {
 				const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
 				busy.push({ target: t.session, machine: t.machine, hue: t.hue, reason });

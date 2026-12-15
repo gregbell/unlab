@@ -1,4 +1,4 @@
-import { grantApproval } from "../../commands/approval.ts";
+import { runConfirmed } from "../../commands/approval.ts";
 import {
 	boot,
 	type CommandDeps,
@@ -61,15 +61,7 @@ async function runLine(
 	const parsed = parseLine(registry, line, state);
 	if (isLineError(parsed)) throw new Error(parsed.message);
 	const context = { source: "button", signal, waitForCompletion: true } as const;
-	let result: Result;
-	if (parsed.danger) {
-		const asked = parsed.confirm(state);
-		if (isLineError(asked)) throw new Error(asked.message);
-		if (!ask(`${asked.question}\n\n${asked.detail}`)) throw new Error("Cancelled.");
-		result = await parsed.run({ ...context, approval: grantApproval(parsed.line, asked) });
-	} else {
-		result = await parsed.run(context);
-	}
+	const result = await runConfirmed(parsed, state, context, ask);
 	if (result.kind === "failed") throw new Error(result.error.message);
 	if (result.kind === "report") {
 		for (const block of result.blocks) {

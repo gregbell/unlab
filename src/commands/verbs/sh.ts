@@ -9,6 +9,7 @@ export const sh = defineVerb({
 	description:
 		"Open another shell on a machine and move the keyboard to it. It is a session, such as node2:sh1, that exec can name.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { machine: slots.machine() },
 	example: { machine: "node2" },
 	plan({ machine: m }) {
@@ -19,8 +20,11 @@ export const sh = defineVerb({
 	window: (plan) => ({ kind: "terminal", session: plan.session, max: false }),
 	async execute(plan, ctx, deps) {
 		deps.dispatch({ type: "cmd/shell", machine: plan.machine });
-		deps.dispatch({ type: "cmd/focus", target: plan.session, mode: "plain" });
-		await deps.until((s) => s.sessions[plan.session] !== undefined, ctx.signal);
+		if (!ctx.unattended) deps.dispatch({ type: "cmd/focus", target: plan.session, mode: "plain" });
+		await deps.until(
+			(s) => (ctx.unattended ? s.sessions[plan.session]?.shell === "prompt" : s.sessions[plan.session] !== undefined),
+			ctx.signal,
+		);
 		return { kind: "visible", text: `opened ${plan.session}`, data: { session: plan.session } };
 	},
 });

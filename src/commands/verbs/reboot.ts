@@ -9,6 +9,7 @@ export const reboot = defineVerb({
 	description:
 		"Shut machines down and boot them again, with the same disks, name, cables and addresses that the lab set. Running programs end, and what ip, sysctl and mount set is gone. Returns each machine's state once it is ready or failed, which takes seconds and at most two and a half minutes.",
 	danger: false,
+	inNotebooks: true,
 	grammar: { names: slots.machines() },
 	example: { names: "node2" },
 	plan: (a) => planStop(a.names),

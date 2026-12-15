@@ -39,6 +39,7 @@ export const write = defineVerb({
 	description:
 		"Put a text in a file on a machine, as root, in place of what is there. No terminal sees it. The text arrives byte for byte, so end it with a newline if the file should. A link is followed. The file is replaced whole or left as it was, and is on the machine's disk when this returns. Returns the file's path, size, owner and mode.",
 	danger: false,
+	inNotebooks: true,
 	grammar: {
 		machine: slots.machine(),
 		path: slots.filePath(),

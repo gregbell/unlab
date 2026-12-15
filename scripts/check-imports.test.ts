@@ -30,11 +30,15 @@ describe("checkImports", () => {
 		expect(checkImports([f])).toEqual([]);
 	});
 
-	it("lets the bar and the agent mint approvals, and nobody else", () => {
+	it("lets the confirmation surfaces mint approvals, and nobody else", () => {
 		const bar = file("src/ui/command-bar/model.ts", `import { grantApproval } from "../../commands/approval.ts";`);
 		const rail = file("src/ui/rail/details.ts", `import { grantApproval } from "../../commands/approval.ts";`);
+		const runner = file("src/ui/notebook/execute.ts", `import { runConfirmed } from "../../commands/approval.ts";`);
+		const page = file("src/ui/notebook/page.ts", `import { runConfirmed } from "../../commands/approval.ts";`);
 		expect(checkImports([bar])).toEqual([]);
+		expect(checkImports([runner])).toEqual([]);
 		expect(checkImports([rail])).toHaveLength(1);
+		expect(checkImports([page])).toHaveLength(1);
 	});
 
 	it("lets the CLI import only the streams, through their index", () => {
@@ -48,12 +52,28 @@ describe("checkImports", () => {
 		expect(checkImports([net])).toEqual([expect.objectContaining({ reason: "cli may not import net" })]);
 	});
 
+	it("holds the Notebook to the ui rules, apart from the adapter that builds its lab", () => {
+		const adapter = file("src/notebook-lab.ts", `import { createEngine } from "./runtime/index.ts";`);
+		const page = file("src/ui/notebook/page.ts", `import { createEngine } from "../../runtime/index.ts";`);
+		expect(checkImports([adapter])).toEqual([]);
+		expect(checkImports([page])).toEqual([expect.objectContaining({ reason: "ui may not import runtime" })]);
+	});
+
 	it("lets the composition root import every layer, through its index", () => {
 		const ok = file("src/main.ts", `import "./ui/index.ts";`, `import { createRuntime } from "./runtime/index.ts";`);
 		const deep = file("src/main.ts", `import { startTailcat } from "./runtime/tailcat.ts";`);
 		expect(checkImports([ok])).toEqual([]);
 		expect(checkImports([deep])).toEqual([
 			expect.objectContaining({ reason: "import runtime through src/runtime/index.ts" }),
+		]);
+	});
+
+	it("refuses a file in no layer, so that none goes unchecked", () => {
+		const root = file("src/exercise-lab.ts", `import { startTailcat } from "./runtime/tailcat.ts";`);
+		const folder = file("src/lessons/plan.ts");
+		expect(checkImports([root, folder])).toEqual([
+			expect.objectContaining({ file: "src/exercise-lab.ts", reason: expect.stringContaining("in no layer") }),
+			expect.objectContaining({ file: "src/lessons/plan.ts", reason: expect.stringContaining("in no layer") }),
 		]);
 	});
 
