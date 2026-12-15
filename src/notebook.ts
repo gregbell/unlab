@@ -7,19 +7,29 @@ import { createNotebookLab, type NotebookLab } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
 import { networkFigure, windows } from "./notebook-windows.ts";
 import type { DistroManifest } from "./runtime/index.ts";
-import { button, type Cell, type Draft, download, el, menu, notebookEditor } from "./ui/index.ts";
+import {
+	button,
+	type Cell,
+	type Draft,
+	download,
+	type Execution,
+	el,
+	menu,
+	notebookEditor,
+	type Settling,
+} from "./ui/index.ts";
 
 interface Result {
 	previous?: Result;
 	session?: SessionId;
+	target: string;
 	generation?: string;
 	gone?: boolean;
 	historical?: boolean;
 	number: number;
 	source: string;
 	output: string;
-	status: string;
-	details: string;
+	execution: Execution;
 	start: number;
 	end: number;
 	lab: string;
@@ -36,8 +46,21 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal) {
 	});
 }
 export async function openNotebook(load: () => Promise<DistroManifest>) {
-	const { drafts, newDraft, openFile, openUrl, readDraft, saveDraft, title, editor, parseNotebook } =
-		await notebookEditor();
+	const {
+		drafts,
+		newDraft,
+		openFile,
+		openUrl,
+		readDraft,
+		saveDraft,
+		title,
+		editor,
+		parseNotebook,
+		resultText,
+		isLive,
+		outputOf,
+		step,
+	} = await notebookEditor();
 	document.title = "Notebook · unLAB";
 	const root = el("div", "unlab-notebook"),
 		bar = el("header", "notebook-bar"),
@@ -240,34 +263,37 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		if (!r) return;
 		const stale = r.source !== draft.source.slice(c.start, c.end);
 		const line = el("div", "result");
-		const interrupting = Boolean(r.controller?.signal.aborted);
+		const { lines, details } = resultText(r, {
+			edited: stale,
+			sessionGone: Boolean(r.gone),
+			earlierState: Boolean(r.historical) || r.lab !== lab?.id,
+		});
+		const passed = r.execution.kind === "passed";
+		const live = isLive(r.execution);
+		const interrupting = r.execution.kind === "interrupting";
 		const detail = button(
-			r.status === "Passed" ? "✓" : r.controller ? "■" : "!",
-			interrupting ? "Interrupt sent" : r.controller ? "Interrupt" : "Run details",
-			() => (r.controller ? r.controller.abort() : tell(r.details)),
-			r.status === "Passed" ? "good" : "error",
+			passed ? "✓" : live ? "■" : "!",
+			interrupting ? "Interrupt sent" : live ? "Interrupt" : "Run details",
+			() => (live ? r.controller?.abort() : tell(details)),
+			passed ? "good" : "error",
 		);
 		detail.disabled = interrupting;
-		const output = el(
-			"pre",
-			"",
-			[
-				stale ? "Edited" : r.gone ? "Session gone" : r.historical || r.lab !== lab?.id ? "Earlier state" : "",
-				interrupting
-					? "Interrupt sent. The command may still be running. Open terminal or Restart lab to end it."
-					: r.status === "Passed"
-						? ""
-						: r.status,
-				r.output,
-			]
-				.filter(Boolean)
-				.join("\n"),
-		);
-		const extras = button("•••", "Result actions", () =>
+		const output = el("pre", "", lines.join("\n"));
+		const extras = button("•••", "Result actions", () => {
+			const { previous } = r;
 			menu(extras, {
 				"Submitted source": () => tell(r.source),
-				...(r.previous
-					? { "Previous run": () => tell([r.previous?.details, r.previous?.source, r.previous?.output].join("\n")) }
+				...(previous
+					? {
+							"Previous run": () =>
+								tell(
+									[
+										resultText(previous, { edited: false, sessionGone: false, earlierState: false }).details,
+										previous.source,
+										previous.output,
+									].join("\n"),
+								),
+						}
 					: {}),
 				"Copy output": () => copy(r.output),
 				"Show packets": () => {
@@ -284,8 +310,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 						node.replaceChildren();
 					}
 				},
-			}),
-		);
+			});
+		});
 		if (r.figure && !stale) {
 			const summary = el("details");
 			summary.append(el("summary", "", "Command output"), output);
@@ -539,10 +565,10 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			session: cell.session,
 			previous,
 			lab: current.id,
+			target: cell.session ?? cell.info,
 			source: draft.source.slice(cell.start, cell.end),
-			status: "Running",
+			execution: { kind: "preparing" },
 			output: "",
-			details: "",
 			start: current.now(),
 			end: 0,
 			controller,
@@ -553,47 +579,43 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			const index = [...results].find(([, result]) => result === r)?.[0];
 			if (index !== undefined) refresh(index);
 		};
-		controller.signal.addEventListener("abort", redraw, { once: true });
+		const on = (event: Parameters<typeof step>[1]) => {
+			r.execution = step(r.execution, event);
+		};
+		const stop = () => {
+			on({ kind: "stop" });
+			redraw();
+		};
+		controller.signal.addEventListener("abort", stop, { once: true });
 		try {
-			const response = await runCell(
-				current,
-				cell,
-				controller.signal,
-				(text) => {
+			// The runner answers with an outcome. A rejection is a fault of its own, after which nothing is certain.
+			const event = await runCell(current, cell, {
+				signal: controller.signal,
+				submitted: () => on({ kind: "submitted" }),
+				stream: (text) => {
 					r.output = text;
 					refresh(i);
 				},
 				stillCurrent,
+			}).catch(
+				(e: unknown): Settling => ({
+					kind: "shell",
+					outcome: { kind: "lost", reason: e instanceof Error ? e.message : String(e) },
+				}),
 			);
-			const interrupted = controller.signal.aborted;
-			const exit = `exit ${response.exitCode}`;
-			if ("generation" in response) r.generation = response.generation;
-			r.status = interrupted ? `Interrupted · ${exit}` : response.exitCode === 0 ? "Passed" : "Failed";
-			r.output = response.output + (response.truncated ? "\nOutput truncated" : "");
-			if (cell.language === "unlab" && cell.code.split("\n").some((l) => l.trim() === "topology"))
+			on(event);
+			r.output = outputOf(event);
+			if (event.kind === "shell" && event.outcome.kind === "exited") r.generation = event.outcome.generation;
+			if (
+				event.kind === "lines" &&
+				event.outcome.kind === "done" &&
+				cell.code.split("\n").some((l) => l.trim() === "topology")
+			)
 				r.figure = networkFigure(current);
-			r.details = `${cell.session ?? cell.info} · ${interrupted ? r.status : `${r.status} · ${exit}`}${"generation" in response ? ` · ${response.generation}` : ""}`;
-			return !interrupted && response.exitCode === 0;
-		} catch (e) {
-			r.status = controller.signal.aborted
-				? "Interrupted"
-				: e instanceof Error && /unknown|shell changed|before the command returned/i.test(e.message)
-					? "Unknown"
-					: "Blocked";
-			r.output =
-				e === controller.signal.reason
-					? cell.session
-						? "Interrupted before the command was sent."
-						: "Interrupted. Later lines did not run."
-					: e instanceof Error
-						? e.message
-						: String(e);
-			r.details = r.output;
-			return false;
+			return r.execution.kind === "passed";
 		} finally {
-			controller.signal.removeEventListener("abort", redraw);
+			controller.signal.removeEventListener("abort", stop);
 			r.end = current.now();
-			r.details = `Run ${r.number} · ${r.details} · ${Math.round(r.end - r.start)} ms`;
 			r.controller = undefined;
 			let remaining = 8 * 1024 * 1024;
 			for (const [index, entry] of [...results].sort((a, b) => b[1].start - a[1].start)) {
@@ -715,14 +737,16 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				if (clean) {
 					const deadline = AbortSignal.timeout(180000);
 					const signal = AbortSignal.any([controller.signal, deadline]);
-					const result = await untilAborted(runCell(current, cell, signal), signal);
+					const event = await untilAborted(runCell(current, cell, { signal }), signal);
 					signal.throwIfAborted();
-					const bytes = new TextEncoder().encode(result.output).length;
-					reportBytes += bytes;
+					const { outcome } = event;
+					if (outcome.kind !== "exited" && outcome.kind !== "done") throw new Error(outputOf(event));
+					const exit = outcome.kind === "exited" ? outcome.exit : 0;
+					reportBytes += new TextEncoder().encode(outcome.output).length;
 					report.push(
-						`${cell.info} · exit ${result.exitCode}\n${reportBytes <= 8 * 1024 * 1024 ? result.output : "Output expired"}${result.truncated ? "\nOutput truncated" : ""}`,
+						`${cell.info} · exit ${exit}\n${reportBytes <= 8 * 1024 * 1024 ? outcome.output : "Output expired"}${outcome.kind === "exited" && outcome.truncated ? "\nOutput truncated" : ""}`,
 					);
-					if (result.exitCode !== 0) throw new Error(`Line ${cell.line} · exit ${result.exitCode}`);
+					if (exit !== 0) throw new Error(`Line ${cell.line} · exit ${exit}`);
 				} else if (
 					!(await untilAborted(
 						execute(current, cell, i, controller, () => reviewedEdits === edits),

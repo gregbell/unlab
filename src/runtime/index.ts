@@ -2,6 +2,7 @@
 // renderer are reachable only through an Engine; vm.ts, fabric.ts and the
 // worker protocol are not exported.
 
+export { NotRun } from "./block.ts";
 export { sweepDisks } from "./disk-stores.ts";
 export type { Engine, EngineDeps, ExecOutcome, ExecPort, RuntimeStore } from "./engine.ts";
 export { createEngine, ExecRefused } from "./engine.ts";

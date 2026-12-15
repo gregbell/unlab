@@ -10,8 +10,13 @@ export interface Submission {
 	onSubmitted?: () => void;
 }
 export interface BlockResult extends ExecOutcome {
+	exitCode: number;
 	generation: string;
 	interpreter: string;
+}
+/** The shell took a cell and ran none of its body. */
+export class NotRun extends Error {
+	override readonly name = "NotRun";
 }
 
 const LIMIT = 256 * 1024;

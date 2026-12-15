@@ -3,6 +3,7 @@ import source from "../test/notebooks/two-crossings.unlab.md?raw";
 import type { MachineName, SessionId } from "./model/index.ts";
 import { createNotebookLab } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
+import { outputOf, step } from "./ui/notebook/outcome.ts";
 import { parseNotebook } from "./ui/notebook/source.ts";
 
 const manifest = await (await fetch("/distros/distros.json")).json();
@@ -14,9 +15,9 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 			const cells = parseNotebook(source);
 			expect(cells).toHaveLength(6);
 			const run = async (i: number) => {
-				const result = await runCell(lab, cells[i], AbortSignal.timeout(60000));
-				expect(result.exitCode, result.output).toBe(0);
-				return result.output;
+				const event = await runCell(lab, cells[i], { signal: AbortSignal.timeout(60000) });
+				expect(step({ kind: "preparing" }, event), outputOf(event)).toEqual({ kind: "passed" });
+				return outputOf(event);
 			};
 			await run(0);
 			expect(await run(1)).toContain("10.88.0.12");
@@ -38,7 +39,11 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 			await run(4);
 			expect(icmp()).toHaveLength(before);
 			expect(await run(5)).not.toContain("40ms");
-			await expect(run(0)).rejects.toThrow(/client/);
+			expect((await runCell(lab, cells[0], { signal: AbortSignal.timeout(60000) })).outcome).toMatchObject({
+				kind: "rejected",
+				reason: expect.stringContaining("client"),
+				dispatched: false,
+			});
 		} finally {
 			await lab.dispose();
 		}
@@ -56,14 +61,15 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 			const command = parseNotebook(source)[0];
 			const controller = new AbortController();
 			try {
-				const boot = runCell(verifier, { ...command, code: "spawn 1 debian --name client" }, controller.signal);
+				const { signal } = controller;
+				const boot = runCell(verifier, { ...command, code: "spawn 1 debian --name client" }, { signal });
 				if (cycle === 2) {
 					controller.abort();
-					await expect(boot).rejects.toThrow();
+					expect((await boot).outcome).toEqual({ kind: "stopped" });
 				} else {
-					await boot;
+					expect((await boot).outcome.kind).toBe("done");
 					const cell = parseNotebook('~~~bash client\ntest -z "$peer" && peer=server\n~~~')[0];
-					expect((await runCell(verifier, cell, controller.signal)).exitCode).toBe(0);
+					expect((await runCell(verifier, cell, { signal })).outcome).toMatchObject({ kind: "exited", exit: 0 });
 				}
 			} finally {
 				await verifier.dispose();
@@ -72,7 +78,7 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 				false,
 			);
 			expect((await indexedDB.databases()).some((db) => owned.some((id) => db.name?.includes(id)))).toBe(false);
-			await expect(runCell(verifier, command, controller.signal)).rejects.toThrow();
+			expect((await runCell(verifier, command, { signal: controller.signal })).outcome).toEqual({ kind: "stopped" });
 		}
 	},
 	240000,
@@ -93,20 +99,25 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 			);
 			const signal = AbortSignal.timeout(90000);
 			const sleeping = async (i: number, session: SessionId) => {
-				const done = runCell(lab, cells[i], signal).catch((error: Error) => error);
+				const done = runCell(lab, cells[i], { signal }).then((event) => event.outcome);
 				await expect.poll(() => lab.store.state.sessions[session]?.shell, { timeout: 10000 }).toBe("running");
 				return { done };
 			};
-			await runCell(lab, cells[0], signal);
+			await runCell(lab, cells[0], { signal });
 			expect(lab.store.state.machines["web" as MachineName]?.activeSession).toBe("web:sh1");
 			const console = await sleeping(1, "web:console" as SessionId);
-			await expect(runCell(lab, cells[3], signal)).rejects.toThrow(
-				"and web:console is running a program. Nothing was changed.",
-			);
-			expect(await console.done).toMatchObject({ exitCode: 0 });
+			expect((await runCell(lab, cells[3], { signal })).outcome).toMatchObject({
+				kind: "rejected",
+				reason: expect.stringContaining("and web:console is running a program. Nothing was changed."),
+				dispatched: false,
+			});
+			expect(await console.done).toMatchObject({ exit: 0 });
 			const shell = await sleeping(2, "web:sh1" as SessionId);
-			expect((await runCell(lab, cells[3], signal)).output).toMatch(/ran in 1 console/);
-			expect(await shell.done).toMatchObject({ exitCode: 0 });
+			expect((await runCell(lab, cells[3], { signal })).outcome).toMatchObject({
+				kind: "done",
+				output: expect.stringMatching(/ran in 1 console/),
+			});
+			expect(await shell.done).toMatchObject({ exit: 0 });
 		} finally {
 			await lab.dispose();
 		}

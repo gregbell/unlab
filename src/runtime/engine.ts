@@ -22,7 +22,7 @@ import {
 	type SessionId,
 	type StopHow,
 } from "../model/index.ts";
-import { type BlockResult, blockOutput, type Submission } from "./block.ts";
+import { type BlockResult, blockOutput, NotRun, type Submission } from "./block.ts";
 import type { Clock } from "./clock.ts";
 import type { Fabric, FabricEvents } from "./fabric.ts";
 import type { LinkTarget } from "./machine-link.ts";
@@ -748,7 +748,7 @@ export function createEngine(deps: EngineDeps): Engine {
 					try {
 						const { pid, interpreter, output, truncated } = capture.finish();
 						if (language === "bash" && interpreter !== "bash")
-							throw new Error(`Found ${interpreter}. Choose Bash or use sh.`);
+							throw new NotRun(`Found ${interpreter}. Choose Bash or use sh.`);
 						if (exitCode === null) throw new Error("Unknown exit status. Check the terminal.");
 						const generation = `${entry.attempt}:${session}:${pid}`;
 						if (s.generation && s.generation !== generation) {

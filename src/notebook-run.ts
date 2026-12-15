@@ -1,77 +1,91 @@
 import { runConfirmed } from "./commands/approval.ts";
 import { isLineError } from "./commands/index.ts";
 import type { NotebookLab } from "./notebook-lab.ts";
-import type { Cell } from "./ui/index.ts";
+import type { Cell, LinesOutcome, Settling } from "./ui/index.ts";
+
+export interface CellRun {
+	readonly signal: AbortSignal;
+	/** Called when the cell first hands a command to the lab. */
+	readonly submitted?: () => void;
+	readonly stream?: (text: string) => void;
+	/** Asked before each Lab Command line. False stops the cell there. */
+	readonly stillCurrent?: () => boolean;
+}
 
 const active = new WeakSet<NotebookLab>();
-export async function runCell(
-	lab: NotebookLab,
-	cell: Cell,
-	signal: AbortSignal,
-	stream?: (text: string) => void,
-	stillCurrent?: () => boolean,
-) {
-	signal = AbortSignal.any([signal, lab.signal]);
-	signal.throwIfAborted();
-	if (cell.kind !== "run") throw new Error(cell.diagnostic ?? "Nothing to run");
-	if (cell.session) {
-		const session = cell.session;
-		if (!lab.store.state.sessions[session]) throw new Error(`Open ${session} before running this cell.`);
-		return lab.engine.block({
-			session,
-			body: cell.code,
-			language: cell.language === "bash" ? "bash" : "sh",
-			signal,
-			stream,
-		});
-	}
-	if (active.has(lab)) throw new Error("Another Lab Command is running.");
+
+/** Runs one cell and says what became of it. A stop, a refusal and a failure are all answers, never rejections. */
+export async function runCell(lab: NotebookLab, cell: Cell, run: CellRun): Promise<Settling> {
+	const signal = AbortSignal.any([run.signal, lab.signal]);
+	if (cell.kind !== "run")
+		return {
+			kind: "lines",
+			outcome: { kind: "rejected", reason: cell.diagnostic ?? "Nothing to run", dispatched: false },
+		};
+	if (!cell.session) return { kind: "lines", outcome: await lines(lab, cell, signal, run) };
+	const session = cell.session;
+	if (signal.aborted) return { kind: "shell", outcome: { kind: "withdrawn" } };
+	if (!lab.store.state.sessions[session])
+		return { kind: "shell", outcome: { kind: "refused", reason: `Open ${session} before running this cell.` } };
+	const outcome = await lab.shell({
+		session,
+		body: cell.code,
+		language: cell.language === "bash" ? "bash" : "sh",
+		signal,
+		submitted: () => run.submitted?.(),
+		stream: (text) => run.stream?.(text),
+	});
+	return { kind: "shell", outcome };
+}
+
+async function lines(lab: NotebookLab, cell: Cell, signal: AbortSignal, run: CellRun): Promise<LinesOutcome> {
+	if (signal.aborted) return { kind: "stopped" };
+	if (active.has(lab)) return { kind: "rejected", reason: "Another Lab Command is running.", dispatched: false };
 	active.add(lab);
-	const lines: string[] = [];
+	const printed: string[] = [];
+	let submitted = false;
 	try {
-		for (const [i, line] of cell.code.split("\n").entries()) {
-			if (!line.trim()) continue;
-			signal.throwIfAborted();
-			if (stillCurrent && !stillCurrent()) throw new Error("Source changed. Replay stopped.");
-			const parsed = lab.commands.parse(line);
-			const where = `Line ${cell.line + i + 1}`;
-			if (isLineError(parsed)) throw new Error(`${where} · ${parsed.message}`);
+		for (const [i, text] of cell.code.split("\n").entries()) {
+			if (!text.trim()) continue;
+			if (signal.aborted) return { kind: "stopped" };
+			if (run.stillCurrent && !run.stillCurrent())
+				return { kind: "rejected", reason: "Source changed. Replay stopped.", dispatched: false };
+			const line = cell.line + i + 1;
+			const rejected = (reason: string): LinesOutcome => ({ kind: "rejected", line, reason, dispatched: false });
+			const parsed = lab.commands.parse(text);
+			if (isLineError(parsed)) return rejected(parsed.message);
 			if (!lab.commands.registry.find(parsed.verb)?.inNotebooks)
-				throw new Error(`${where} · ${parsed.verb} is unavailable in Notebooks.`);
-			if (parsed.danger && !lab.actions) throw new Error(`${where} · Confirmation required for ${parsed.verb}.`);
+				return rejected(`${parsed.verb} is unavailable in Notebooks.`);
+			if (parsed.danger && !lab.actions) return rejected(`Confirmation required for ${parsed.verb}.`);
+			if (!submitted) run.submitted?.();
+			submitted = true;
 			const context = { source: "bar", signal, waitForCompletion: true, unattended: true } as const;
 			const result = await runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q)).catch(
-				(error: unknown) => {
-					if (signal.aborted) throw error;
-					throw new Error(`${where} · ${error instanceof Error ? error.message : String(error)}`);
-				},
+				(error: unknown) => (error instanceof Error ? error : new Error(String(error))),
 			);
-			if (result.kind === "failed") throw new Error(`${where} · ${result.error.message}`);
+			if (signal.aborted && result instanceof Error) return { kind: "stopped" };
+			if (result instanceof Error) return rejected(result.message);
+			if (result.kind === "failed") return rejected(result.error.message);
 			if (parsed.verb === "capture") lab.actions?.show();
 			if (parsed.verb === "focus") {
 				const { keyboard, machines } = lab.store.state;
 				if (keyboard.kind === "pane") lab.actions?.show(machines[keyboard.machine]?.activeSession);
 			}
-			if (result.kind === "visible") lines.push(result.text);
+			if (result.kind === "visible") printed.push(result.text);
 			else {
-				lines.push(
+				printed.push(
 					result.header,
 					...result.blocks.map((b) => `${b.machine} · ${b.lastLine}`),
 					...(result.rows?.map((r) => `${r.term} · ${r.text}`) ?? []),
 				);
-				if (
-					result.blocks.some(
-						(b) =>
-							b.status.kind === "skipped" ||
-							b.status.kind === "unknown" ||
-							(b.status.kind === "exit" && b.status.code !== 0),
-					)
-				)
-					throw new Error(`${where} · ${lines.join("\n")}`);
+				if (result.blocks.some((b) => b.status.kind === "unknown"))
+					return { kind: "uncertain", line, reason: printed.join("\n") };
+				if (result.blocks.some((b) => b.status.kind === "skipped" || (b.status.kind === "exit" && b.status.code !== 0)))
+					return { kind: "rejected", line, reason: printed.join("\n"), dispatched: true };
 			}
-			stream?.(lines.join("\n"));
+			run.stream?.(printed.join("\n"));
 		}
-		return { output: lines.join("\n"), exitCode: 0, truncated: false };
+		return { kind: "done", output: printed.join("\n") };
 	} finally {
 		active.delete(lab);
 	}

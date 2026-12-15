@@ -4,6 +4,7 @@ import { createCommandService, type ParsedLine, VERBS } from "./commands/index.t
 import type { NotebookLab } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
 import type { Cell } from "./ui/index.ts";
+import { outputOf } from "./ui/notebook/outcome.ts";
 
 const NOTEBOOK_VERBS =
 	"spawn rm ls exec write sh link plug unplug mkswitch rmswitch cable uncable vlan trunk stp priority cost topology macs capture pcap focus boot reboot poweroff checkpoint restore forget help";
@@ -32,6 +33,8 @@ function notebookOf(lab: ReturnType<typeof storeLab>, confirm = true) {
 	return { notebook: notebook as unknown as NotebookLab, commands, asked };
 }
 
+const never = new AbortController().signal;
+
 afterEach(() => {
 	vi.unstubAllGlobals();
 });
@@ -47,12 +50,15 @@ describe("runCell", () => {
 			}) as unknown as ParsedLine;
 		const ran: string[] = [];
 		for (const { name } of VERBS) {
-			const outcome = await runCell(notebook, cell(name), new AbortController().signal).then(
-				() => "ran",
-				(error: Error) => error.message,
-			);
-			if (outcome === "ran") ran.push(name);
-			else expect(outcome).toBe(`Line 2 · ${name} is unavailable in Notebooks.`);
+			const { outcome } = await runCell(notebook, cell(name), { signal: never });
+			if (outcome.kind === "done") ran.push(name);
+			else
+				expect(outcome).toEqual({
+					kind: "rejected",
+					line: 2,
+					reason: `${name} is unavailable in Notebooks.`,
+					dispatched: false,
+				});
 		}
 		expect(ran).toEqual(NOTEBOOK_VERBS.split(" "));
 	});
@@ -61,7 +67,7 @@ describe("runCell", () => {
 		const lab = storeLab();
 		await lab.lab(2);
 		const { notebook, asked } = notebookOf(lab);
-		await runCell(notebook, cell("rm node2"), new AbortController().signal);
+		expect(await runCell(notebook, cell("rm node2"), { signal: never })).toMatchObject({ outcome: { kind: "done" } });
 		expect(asked).toEqual([expect.stringMatching(/^Remove node2\?\n\n/)]);
 		expect(lab.store.state.machines.node2).toBeUndefined();
 	});
@@ -70,9 +76,9 @@ describe("runCell", () => {
 		const lab = storeLab();
 		await lab.lab(2);
 		const { notebook } = notebookOf(lab, false);
-		await expect(runCell(notebook, cell("ls\nrm node2"), new AbortController().signal)).rejects.toThrow(
-			/^Line 3 · Cancelled\.$/,
-		);
+		const stopped = await runCell(notebook, cell("ls\nrm node2"), { signal: never });
+		expect(stopped.outcome).toEqual({ kind: "rejected", line: 3, reason: "Cancelled.", dispatched: false });
+		expect(outputOf(stopped)).toBe("Line 3 · Cancelled.");
 		expect(lab.store.state.machines.node2).toBeDefined();
 	});
 });

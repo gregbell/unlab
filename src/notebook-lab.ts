@@ -4,12 +4,30 @@ import {
 	clockHz,
 	createStore,
 	initialState,
+	type SessionId,
 	type Store,
 	selectNames,
 	severalNics,
 	switchLabel,
 } from "./model/index.ts";
-import { createRuntime, type DistroManifest, reclaimTemporaryDisks, reserveTemporaryDisks } from "./runtime/index.ts";
+import {
+	createRuntime,
+	type DistroManifest,
+	NotRun,
+	reclaimTemporaryDisks,
+	reserveTemporaryDisks,
+} from "./runtime/index.ts";
+import type { ShellOutcome } from "./ui/index.ts";
+
+interface ShellRequest {
+	readonly session: SessionId;
+	readonly language: "bash" | "sh";
+	readonly body: string;
+	readonly signal: AbortSignal;
+	/** Called once, as the cell's line is typed into the shell. */
+	readonly submitted: () => void;
+	readonly stream: (text: string) => void;
+}
 
 export async function createNotebookLab(
 	manifest: DistroManifest,
@@ -88,7 +106,23 @@ export async function createNotebookLab(
 			VERBS,
 		);
 		const commands = createCommandService({ registry, store });
-		return { actions, id: disks.id, store, engine, capture, commands, now, signal: lifetime.signal, dispose };
+		/** Runs a shell cell. Where a failure fell, before or after its line was typed, says what it means. */
+		async function shell({ submitted, ...request }: ShellRequest): Promise<ShellOutcome> {
+			let sent = false;
+			const onSubmitted = () => {
+				sent = true;
+				submitted();
+			};
+			try {
+				const { exitCode, output, truncated, generation } = await engine.block({ ...request, onSubmitted });
+				return { kind: "exited", exit: exitCode, output, truncated, generation };
+			} catch (error) {
+				if (!sent && request.signal.aborted) return { kind: "withdrawn" };
+				const reason = error instanceof Error ? error.message : String(error);
+				return sent && !(error instanceof NotRun) ? { kind: "lost", reason } : { kind: "refused", reason };
+			}
+		}
+		return { actions, id: disks.id, store, engine, shell, capture, commands, now, signal: lifetime.signal, dispose };
 	} catch (error) {
 		await dispose();
 		throw error;
