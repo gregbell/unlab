@@ -15,7 +15,8 @@ async function open(page: Page, name: string, source?: string) {
 	);
 	await expect(page).toHaveURL(/draft=/);
 }
-test("a static host without a fallback serves the built Notebook at /notebook", async ({ page }) => {
+/** Serve the build as a static host does, without COOP or COEP: the file, the file with .html, the folder's index.html, then `fallback` or 404. */
+async function staticHost(fallback?: string) {
 	const types: Record<string, string> = {
 		html: "text/html",
 		js: "text/javascript",
@@ -25,11 +26,10 @@ test("a static host without a fallback serves the built Notebook at /notebook", 
 		woff2: "font/woff2",
 		png: "image/png",
 	};
-	// Like GitHub Pages: the file, then the file with .html, then the folder's index.html, and otherwise 404.
 	const server = createServer(async (request, response) => {
 		const path = decodeURIComponent(new URL(request.url ?? "/", "http://host").pathname);
-		for (const candidate of [path, `${path}.html`, `${path.replace(/\/?$/, "/")}index.html`]) {
-			const body = await readFile(`dist${candidate}`).catch(() => null);
+		for (const candidate of [path, `${path}.html`, `${path.replace(/\/?$/, "/")}index.html`, fallback ?? ""]) {
+			const body = candidate && (await readFile(`dist${candidate}`).catch(() => null));
 			if (!body) continue;
 			response.writeHead(200, {
 				"Content-Type": types[candidate.split(".").pop() ?? ""] ?? "application/octet-stream",
@@ -40,13 +40,39 @@ test("a static host without a fallback serves the built Notebook at /notebook", 
 		response.writeHead(404).end();
 	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() };
+}
+test("a static host without a fallback, like GitHub Pages, serves the built Notebook at /notebook", async ({
+	page,
+}) => {
+	const host = await staticHost();
 	try {
-		const { port } = server.address() as AddressInfo;
-		await page.goto(`http://127.0.0.1:${port}/notebook`);
+		await page.goto(`${host.url}/notebook`);
 		await expect(page.getByRole("button", { name: "File menu" })).toBeVisible();
 		await expect(page).toHaveTitle("Notebook · unLAB");
 	} finally {
-		server.close();
+		host.close();
+	}
+});
+test("the Notebook opens at /notebook/ with its isolation and images", async ({ page }) => {
+	const host = await staticHost("/index.html");
+	const remote = "https://example.test/slash.md";
+	await page.route(remote, (route) =>
+		route.fulfill({
+			headers: { "Access-Control-Allow-Origin": "*" },
+			contentType: "text/markdown",
+			body: "```unlab\nls\n```\n",
+		}),
+	);
+	page.on("dialog", (d) => d.accept());
+	try {
+		await page.goto(`${host.url}/notebook/?url=${encodeURIComponent(remote)}`);
+		await expect(page.getByRole("button", { name: "File menu" })).toBeVisible();
+		expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+		await page.getByLabel("Run cell").click();
+		await expect(page.getByLabel("Run details")).toHaveText("✓", { timeout: 60000 });
+	} finally {
+		host.close();
 	}
 });
 test("create and reload a local Notebook", async ({ page }) => {

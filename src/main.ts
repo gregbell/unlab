@@ -264,6 +264,8 @@ async function main(): Promise<void> {
 }
 
 async function openWorkspace(): Promise<void> {
+	// The page finds its files relative to the site root, where /notebook is and /notebook/ is not.
+	if (location.pathname === "/notebook/") history.replaceState(null, "", `/notebook${location.search}${location.hash}`);
 	// Reload once under the scoped worker on static hosts without COOP/COEP.
 	if (
 		import.meta.env.PROD &&
