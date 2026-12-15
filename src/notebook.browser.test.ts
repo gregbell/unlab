@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import source from "../test/notebooks/two-crossings.unlab.md?raw";
+import type { MachineName, SessionId } from "./model/index.ts";
 import { createNotebookLab } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
 import { parseNotebook } from "./ui/notebook/source.ts";
@@ -75,4 +76,40 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 		}
 	},
 	240000,
+);
+
+test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian"))(
+	"exec with a bare machine means its console, not the shell opened last",
+	async () => {
+		const lab = await createNotebookLab(manifest, () => {});
+		try {
+			const cells = parseNotebook(
+				[
+					"```unlab\nspawn 1 debian --name web\nsh web\n```",
+					"```sh web:console\nsleep 10\n```",
+					"```sh web:sh1\nsleep 10\n```",
+					"```unlab\nexec web -- tty\n```",
+				].join("\n\n"),
+			);
+			const signal = AbortSignal.timeout(90000);
+			const sleeping = async (i: number, session: SessionId) => {
+				const done = runCell(lab, cells[i], signal).catch((error: Error) => error);
+				await expect.poll(() => lab.store.state.sessions[session]?.shell, { timeout: 10000 }).toBe("running");
+				return { done };
+			};
+			await runCell(lab, cells[0], signal);
+			expect(lab.store.state.machines["web" as MachineName]?.activeSession).toBe("web:sh1");
+			const console = await sleeping(1, "web:console" as SessionId);
+			await expect(runCell(lab, cells[3], signal)).rejects.toThrow(
+				"and web:console is running a program. Nothing was changed.",
+			);
+			expect(await console.done).toMatchObject({ exitCode: 0 });
+			const shell = await sleeping(2, "web:sh1" as SessionId);
+			expect((await runCell(lab, cells[3], signal)).output).toMatch(/ran in 1 console/);
+			expect(await shell.done).toMatchObject({ exitCode: 0 });
+		} finally {
+			await lab.dispose();
+		}
+	},
+	180000,
 );

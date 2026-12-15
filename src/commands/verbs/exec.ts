@@ -100,8 +100,8 @@ function consoles(): slots.Live<
 			}
 			return { picks, skipped, written: text };
 		},
-		/** A bare machine is its active session now, and a busy session is skipped. */
-		resolve(read, { lab }) {
+		/** A bare machine is its active session now, or its console when no one is watching, and a busy session is skipped. */
+		resolve(read, { lab, unattended }) {
 			const targets: Target[] = [];
 			const skipped: Skip[] = [...read.skipped];
 			for (const pick of read.picks) {
@@ -113,7 +113,7 @@ function consoles(): slots.Live<
 					skipped.push({ target: named, machine, hue, reason: reason ?? "gone" });
 					continue;
 				}
-				const session = pick.session ?? m.activeSession;
+				const session: SessionId = pick.session ?? (unattended ? `${machine}:console` : m.activeSession);
 				const shell = lab.sessions[session]?.shell;
 				if (shell === undefined || shell === "running") {
 					skipped.push({ target: session, machine, hue, reason: shell ? BUSY : "closed" });
@@ -192,9 +192,7 @@ export const exec = defineVerb({
 	},
 	async execute(plan, ctx, deps) {
 		const started = deps.now();
-		const targets = plan.targets.map((t) =>
-			ctx.unattended && t.label === t.machine ? { ...t, session: `${t.machine}:console` as SessionId } : t,
-		);
+		const { targets } = plan;
 		const settled = await Promise.allSettled(
 			targets.map((t) => deps.exec.inject(t.session, plan.command, ctx.source, ctx.signal)),
 		);

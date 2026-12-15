@@ -315,14 +315,14 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 	const example: Example = def.example;
 	const manual = manualOf(def, example);
 	const phases = def.phases ?? ["ready"];
-	const context = (lab: LabState): ReadContext => ({ verb: def.name, lab, phases });
+	const context = (lab: LabState, unattended?: boolean): ReadContext => ({ verb: def.name, lab, phases, unattended });
 	const format = (args: Args) => formatLine(def.name, def.grammar, args);
 	const brief = (line: string) => shown(def.grammar, line);
 
 	const live = Object.entries(def.grammar).flatMap(([key, slot]) => (isLive(slot) ? [[key, slot] as const] : []));
 
-	const planned = (args: Args, lab: LabState, tokenOf?: Parsed<Args>["tokenOf"]): Planned => {
-		const ctx = context(lab);
+	const planned = (args: Args, lab: LabState, tokenOf?: Parsed<Args>["tokenOf"], unattended?: boolean): Planned => {
+		const ctx = context(lab, unattended);
 		const now: Record<string, unknown> = { ...args };
 		for (const [key, slot] of live) {
 			const found = slot.resolve(now[key], ctx);
@@ -342,13 +342,19 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 		const p = planned(args, lab, tokenOf);
 		return p.ok ? null : p.error;
 	};
-	const approved = (args: Args, line: string, approval: Approval | undefined, lab: LabState): Planned => {
-		if (!def.danger) return planned(args, lab);
+	const approved = (
+		args: Args,
+		line: string,
+		ctx: RunContext & { readonly approval?: Approval },
+		lab: LabState,
+	): Planned => {
+		const { approval, unattended } = ctx;
+		if (!def.danger) return planned(args, lab, undefined, unattended);
 		if (approval?.line !== line) {
 			const error = lineError(`That approval was for ${approval?.line ?? "nothing"}, not ${line}.`);
 			return { ok: false, error };
 		}
-		const p = planned(args, lab);
+		const p = planned(args, lab, undefined, unattended);
 		const changed = p.ok ? changedSinceAsked(approval.asked, def.confirm(p.plan, lab)) : null;
 		return changed ? { ok: false, error: changed } : p;
 	};
@@ -376,7 +382,7 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 	const bind = (deps: CommandDeps): Command<Args, boolean> => {
 		const run = async (args: Args, ctx: RunContext & { readonly approval?: Approval }): Promise<Result> => {
 			const line = format(args);
-			const p = approved(args, line, ctx.approval, deps.state());
+			const p = approved(args, line, ctx, deps.state());
 			const window = (!ctx.unattended && p.ok && def.window?.(p.plan)) || null;
 			const log = (outcome: "ok" | "failed") =>
 				deps.dispatch({

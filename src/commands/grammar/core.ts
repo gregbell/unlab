@@ -6,6 +6,8 @@ export interface ReadContext {
 	readonly lab: LabState;
 	/** The lifecycle phases this verb acts on. Machines in other phases are skipped or refused. */
 	readonly phases: readonly Phase[];
+	/** The line runs with no one at the lab's windows, so a bare machine is its console. */
+	readonly unattended?: boolean;
 }
 
 /**
