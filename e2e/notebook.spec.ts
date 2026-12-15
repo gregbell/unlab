@@ -78,6 +78,19 @@ test("working run and Verify use independent Debian guests", async ({ page }) =>
 	await page.locator(".run").last().click();
 	await expect(page.locator(".result").last()).toContainText("Failed");
 });
+test("keys typed as soon as a terminal opens reach its shell", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.locator(".run").first().click();
+	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 60000 });
+	await page.locator(".command").nth(1).hover();
+	await page.getByLabel("Cell actions").nth(1).click();
+	await page.getByText("Open terminal").click();
+	await expect(page.locator(".window")).toBeVisible();
+	await page.keyboard.type("echo typed-$((6*7))");
+	await page.keyboard.press("Enter");
+	await expect(page.locator(".window")).toContainText("typed-42");
+});
 test("Verify fails when a required assignment was only made manually", async ({ page }) => {
 	page.on("dialog", (d) => d.accept());
 	await open(page, "terminal-only");

@@ -76,7 +76,12 @@ export function windows(layer: HTMLElement) {
 		if (screen) {
 			body.classList.add("terminal");
 			body.onclick = () => screen.setFocused(true);
-			void screen.mount(body).then(restore);
+			// Show the window once its terminal can take the keyboard, or what is typed into it goes nowhere.
+			panel.style.visibility = "hidden";
+			void screen.mount(body).then(() => {
+				panel.style.visibility = "";
+				restore();
+			});
 		} else {
 			const pre = el("pre");
 			body.append(pre);
