@@ -288,15 +288,21 @@ export async function openNotebookPage(host: HTMLElement, { labs }: NotebookServ
 	let incoming: AbortController | undefined;
 	async function replace(next: Draft) {
 		if ((session.lab || autosave.dirty) && !confirm("Replace this document and discard its running machines?")) return;
-		await autosave.flush();
-		if (autosave.dirty && !confirm("Local save failed. Discard unsaved edits?")) return;
-		verifier.cancel();
-		await session.restart();
-		panel.hide();
-		tell("");
-		const copied = await autosave.adopt(next);
-		if (copied) tell(copied);
-		render();
+		// The reader has left this document. What was typed in it from here on would be saved nowhere.
+		paper.inert = true;
+		try {
+			await autosave.flush();
+			if (autosave.dirty && !confirm("Local save failed. Discard unsaved edits?")) return;
+			verifier.cancel();
+			await session.restart();
+			panel.hide();
+			tell("");
+			const copied = await autosave.adopt(next);
+			if (copied) tell(copied);
+			render();
+		} finally {
+			paper.inert = false;
+		}
 		await autosave.settle();
 		if (!autosave.draft.source) paper.querySelector<HTMLElement>(".prose")?.focus();
 	}

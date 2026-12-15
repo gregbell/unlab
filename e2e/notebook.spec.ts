@@ -626,7 +626,7 @@ test("edits discarded after a failed save leave the next document with nothing u
 		"Local save failed. Discard unsaved edits?",
 	]);
 });
-test("text typed while the next draft is being locked stays out of it", async ({ page }) => {
+test("the document being left takes no text while the next draft is being locked", async ({ page }) => {
 	type Held = { hold?: PromiseWithResolvers<void>; waiting?: boolean };
 	await page.addInitScript(() => {
 		const request = LockManager.prototype.request;
@@ -647,10 +647,20 @@ test("text typed while the next draft is being locked stays out of it", async ({
 	await page.getByRole("button", { name: "File menu" }).click();
 	await page.getByRole("button", { name: "New", exact: true }).click();
 	await page.waitForFunction(() => (window as unknown as Held).waiting);
-	await page.getByLabel("Write Markdown").fill("# Typed late");
+	const editor = page.getByLabel("Write Markdown");
+	await editor.click({ force: true });
+	await page.keyboard.type(" typed late");
+	await expect(editor).toHaveText("Before");
 	await page.evaluate(() => (window as unknown as Held).hold?.resolve());
 	await expect(page).toHaveURL(/\/notebook$/);
-	await expect(page.getByLabel("Write Markdown")).toHaveText("");
+	await expect(editor).toHaveText("");
+	await editor.click();
+	await page.keyboard.type("# After");
+	await expect(editor).toHaveText("# After");
+	await expect(page).toHaveURL(/draft=/);
+	await page.getByRole("button", { name: "File menu" }).click();
+	await page.getByRole("button", { name: /· Before$/ }).click();
+	await expect(editor).toHaveText("Before");
 });
 test("invalid and empty documents never pass Verify", async ({ page }) => {
 	await page.goto("/notebook");
