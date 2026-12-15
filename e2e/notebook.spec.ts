@@ -31,6 +31,7 @@ test("working run and Verify use independent Debian guests", async ({ page }) =>
 	await page.getByLabel("More options").click();
 	await page.getByRole("button", { name: "Verify", exact: true }).click();
 	await expect(page.getByRole("status")).toContainText("Verify passed", { timeout: 60000 });
+	await page.locator(".command").nth(1).hover();
 	await page.getByLabel("Cell actions").nth(1).click();
 	await page.getByText("Open terminal").click();
 	await expect(page.locator(".window")).toBeVisible();
@@ -115,6 +116,7 @@ test("editing a target, duplicating, lengthening a fence and reloading retains s
 	await page.getByLabel("Machine", { exact: true }).fill("server");
 	await page.getByLabel("Session", { exact: true }).fill("sh1");
 	await page.getByRole("button", { name: "Apply" }).click();
+	await page.locator(".command").nth(1).hover();
 	await page.getByLabel("Cell actions").nth(1).click();
 	await page.getByText("Duplicate").click();
 	await page.getByLabel("Edit command").nth(1).fill("echo one\n```\necho two");
