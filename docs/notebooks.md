@@ -7,8 +7,9 @@ machines. Opening a document does not run its commands.
 
 ## Write and run
 
-Click prose to edit it. Type `/` at the start of a paragraph or use **+** to
-insert a command. Choose **unLAB** for Lab Commands and **Shell** for a shell
+Click prose to edit it. Type `/` on an empty line or use **+** to insert a
+command. The Arrow keys and Enter choose from the menu, and Escape closes it and
+keeps the slash. Choose **unLAB** for Lab Commands and **Shell** for a shell
 command. Choose a destination beside the code. A name can refer to a machine an
 earlier command will create.
 

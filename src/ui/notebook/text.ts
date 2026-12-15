@@ -49,3 +49,19 @@ export function caret(root: Node) {
 	if (!node || !root.contains(node)) return undefined;
 	return Math.min(scan(root, node, selection.focusOffset).length, read(root).length);
 }
+
+/** Selects `from` to `to` in the text of an editable whose line breaks are all characters, as after a write. */
+export function select(root: Node, from: number, to = from) {
+	const range = document.createRange();
+	range.selectNodeContents(root);
+	const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	let seen = 0;
+	for (let node = texts.nextNode(); node instanceof Text; node = texts.nextNode()) {
+		if (from >= seen && from <= seen + node.length) range.setStart(node, from - seen);
+		if (to >= seen && to <= seen + node.length) range.setEnd(node, to - seen);
+		seen += node.length;
+	}
+	const selection = document.getSelection();
+	selection?.removeAllRanges();
+	selection?.addRange(range);
+}

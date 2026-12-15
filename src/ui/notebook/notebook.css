@@ -367,6 +367,9 @@
 	.unlab-notebook .popover button {
 		text-align: left;
 	}
+	.unlab-notebook .popover button.active {
+		background: color-mix(in srgb, currentColor 8%, transparent);
+	}
 	.unlab-notebook .window {
 		position: absolute;
 		width: min(630px, 95vw);

@@ -3,7 +3,7 @@ import { Marked } from "marked";
 import { button, el, menu } from "./dom.ts";
 import { type Cell, fence, parseNotebook, type Range, splice } from "./source.ts";
 import { destination } from "./target.ts";
-import { caret, read, shown } from "./text.ts";
+import { caret, read, select, shown } from "./text.ts";
 
 const markdown = new Marked({ renderer: { html: () => "", image: ({ text }) => text } });
 function renderProse(node: HTMLElement, text: string) {
@@ -102,26 +102,36 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		area.setAttribute("role", "textbox");
 		area.setAttribute("aria-label", "Write Markdown");
 		area.dataset.placeholder = prev ? "Type / to insert a command" : "Untitled";
+		area.dataset.source = String(start);
 		preview();
-		function insert(pos: number) {
+		/** Offers the blocks that can replace the text from `from` to `to`. `mark` is what to select in a block of prose. */
+		function insert(from: number, to = from) {
 			const before = current();
-			const add = (block: string) => {
-				const left = before.slice(0, pos).replace(/\n+$/, "");
-				const right = before.slice(pos).replace(/^\n+/, "");
+			const pick = (block: string, mark?: [number, number]) => () => {
+				const left = before.slice(0, from).replace(/\n+$/, "");
+				const right = before.slice(to).replace(/^\n+/, "");
 				const lead = left && `${left}\n\n`;
 				if (!right) tail ||= eol + eol;
 				write(lead + block + (right && `\n\n${right}`), true);
-				const at = range.start + head.length + lead.replace(/\n/g, eol).length;
-				Array.from(root.querySelectorAll<HTMLElement>(".command pre"))
-					.find((n) => Number(n.dataset.source) >= at)
-					?.focus();
+				if (!mark) {
+					const at = range.start + head.length + lead.replace(/\n/g, eol).length;
+					root.querySelector<HTMLElement>(`.command pre[data-source="${at}"]`)?.focus();
+					return;
+				}
+				const redrawn = root.querySelector<HTMLElement>(`.prose[data-source="${range.start}"]`);
+				redrawn?.focus();
+				if (redrawn) select(redrawn, lead.length + mark[0], lead.length + mark[1]);
 			};
-			menu(area, {
-				Shell: () => add(fence("bash client", "")),
-				unLAB: () => add(fence("unlab", "")),
-				Heading: () => add("## Heading"),
-				"Code example": () => add(fence("text", "")),
-			});
+			menu(
+				area,
+				{
+					Shell: pick(fence("bash client", "")),
+					unLAB: pick(fence("unlab", "")),
+					Heading: pick("## Heading", [3, 10]),
+					"Code example": pick(fence("text", ""), [8, 8]),
+				},
+				area,
+			);
 		}
 		area.onfocus = () => {
 			structure = parseNotebook(source)
@@ -130,7 +140,14 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			area.textContent = shown(current());
 			area.classList.add("writing");
 		};
-		area.oninput = () => write(read(area));
+		area.oninput = (e) => {
+			const text = read(area);
+			write(text);
+			if (!(e instanceof InputEvent) || e.inputType !== "insertText" || e.isComposing || e.data !== "/") return;
+			const at = caret(area);
+			if (at !== undefined && text.slice(0, at).split("\n").at(-1) === "/" && (text[at] ?? "\n") === "\n")
+				insert(at - 1, at);
+		};
 		area.onblur = () => {
 			area.classList.remove("writing");
 			if (
@@ -145,27 +162,16 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			}
 			preview();
 		};
-		area.onkeydown = (e) => {
-			if (
-				e.key === "/" &&
-				!(document.getSelection()?.anchorNode?.textContent ?? "")
-					.slice(0, document.getSelection()?.anchorOffset ?? 0)
-					.split("\n")
-					.at(-1)
-					?.trim()
-			) {
-				e.preventDefault();
-				insert(caret(area) ?? current().length);
-			}
-		};
 		const wrap = el("div", "paragraph");
 		const plus = button(
 			"+",
 			"Insert block",
 			() => {
-				const at = document.activeElement === area ? caret(area) : undefined;
-				area.focus();
-				insert(at ?? current().length);
+				if (document.activeElement !== area) {
+					area.focus();
+					select(area, current().length);
+				}
+				insert(caret(area) ?? current().length);
 			},
 			"insert",
 		);
