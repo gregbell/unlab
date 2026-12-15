@@ -280,6 +280,11 @@ async function openWorkspace(): Promise<void> {
 			console.warn("Cross-origin isolation unavailable.", error);
 		}
 	}
+	if (location.pathname === "/notebook") {
+		const { openNotebook } = await import("./notebook.ts");
+		await openNotebook(loadManifest);
+		return;
+	}
 	await navigator.locks.request("unlab.workspace.v1", { ifAvailable: true }, async (lock) => {
 		if (!lock) {
 			const asked = linkAsked(location.hash);
