@@ -1,7 +1,7 @@
+import { runConfirmed } from "./commands/approval.ts";
 import { isLineError } from "./commands/index.ts";
 import type { NotebookLab } from "./notebook-lab.ts";
 import type { Cell } from "./ui/index.ts";
-import { exerciseReader } from "./ui/index.ts";
 
 const active = new WeakSet<NotebookLab>();
 export async function runCell(
@@ -40,9 +40,7 @@ export async function runCell(
 				throw new Error(`${where} · ${parsed.verb} is unavailable in Notebooks.`);
 			if (parsed.danger && !lab.actions) throw new Error(`${where} · Confirmation required for ${parsed.verb}.`);
 			const context = { source: "bar", signal, waitForCompletion: true, unattended: true } as const;
-			const result = parsed.danger
-				? await (await exerciseReader()).runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q))
-				: await parsed.run(context);
+			const result = await runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q));
 			if (result.kind === "failed") throw new Error(`${where} · ${result.error.message}`);
 			if (parsed.verb === "capture") lab.actions?.show();
 			if (parsed.verb === "focus") {

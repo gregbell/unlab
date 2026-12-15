@@ -5,8 +5,6 @@ import type { NotebookLab } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
 import type { Cell } from "./ui/index.ts";
 
-vi.mock("./ui/index.ts", () => ({ exerciseReader: () => import("./ui/exercise/execution.ts") }));
-
 const NOTEBOOK_VERBS =
 	"spawn rm ls exec write sh link plug unplug mkswitch rmswitch cable uncable vlan trunk stp priority cost topology macs capture pcap focus boot reboot poweroff checkpoint restore forget help";
 

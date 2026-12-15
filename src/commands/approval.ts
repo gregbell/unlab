@@ -1,10 +1,11 @@
-import type { ConfirmText } from "./types.ts";
+import type { LabState } from "../model/index.ts";
+import type { ParsedLine } from "./define.ts";
+import { type ConfirmText, isLineError, type RunContext } from "./types.ts";
 
 /**
  * A person said yes to one line, for what they read of it. The private field makes the type nominal and
  * the class is never exported as a value, so `grantApproval` is the only way
- * to make one. index.ts does not re-export it: only the bar, the agent module
- * and the link, which own the confirmation surfaces, import this file.
+ * to make one. index.ts does not re-export it: only the confirmation surfaces import this file.
  */
 class ApprovalToken {
 	readonly #line: string;
@@ -27,4 +28,18 @@ export type Approval = ApprovalToken;
 
 export function grantApproval(line: string, asked: ConfirmText): Approval {
 	return new ApprovalToken(line, asked);
+}
+
+/** Runs a dangerous line only once `ask` says yes to its question, and a safe one as it is. */
+export async function runConfirmed(
+	parsed: ParsedLine,
+	state: LabState,
+	context: RunContext,
+	ask: (question: string) => boolean,
+) {
+	if (!parsed.danger) return parsed.run(context);
+	const asked = parsed.confirm(state);
+	if (isLineError(asked)) throw new Error(asked.message);
+	if (!ask(`${asked.question}\n\n${asked.detail}`)) throw new Error("Cancelled.");
+	return parsed.run({ ...context, approval: grantApproval(parsed.line, asked) });
 }

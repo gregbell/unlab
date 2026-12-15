@@ -1,4 +1,4 @@
 import "./view.ts";
 
-export { createExerciseExecution, runConfirmed } from "./execution.ts";
+export { createExerciseExecution } from "./execution.ts";
 export { loadExercise } from "./format.ts";

@@ -30,11 +30,15 @@ describe("checkImports", () => {
 		expect(checkImports([f])).toEqual([]);
 	});
 
-	it("lets the bar and the agent mint approvals, and nobody else", () => {
+	it("lets the confirmation surfaces mint approvals, and nobody else", () => {
 		const bar = file("src/ui/command-bar/model.ts", `import { grantApproval } from "../../commands/approval.ts";`);
 		const rail = file("src/ui/rail/details.ts", `import { grantApproval } from "../../commands/approval.ts";`);
+		const runner = file("src/notebook-run.ts", `import { runConfirmed } from "./commands/approval.ts";`);
+		const page = file("src/notebook.ts", `import { runConfirmed } from "./commands/approval.ts";`);
 		expect(checkImports([bar])).toEqual([]);
+		expect(checkImports([runner])).toEqual([]);
 		expect(checkImports([rail])).toHaveLength(1);
+		expect(checkImports([page])).toHaveLength(1);
 	});
 
 	it("lets the CLI import only the streams, through their index", () => {
