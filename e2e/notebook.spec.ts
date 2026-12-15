@@ -617,6 +617,8 @@ test("Interrupt reports once the prompt returns and keeps the output of a job th
 		await result.getByLabel("Interrupt").click();
 		if (exit === 0) {
 			await expect(result).toContainText("Interrupt sent");
+			await expect(result.getByRole("button", { name: "Interrupt sent" })).toBeDisabled();
+			await expect(result.getByRole("button", { name: "Interrupt", exact: true })).toHaveCount(0);
 			await expect(result).not.toContainText("Interrupted");
 		}
 		await expect(result).toContainText(`Interrupted · exit ${exit}`, { timeout: 30000 });

@@ -240,18 +240,20 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		if (!r) return;
 		const stale = r.source !== draft.source.slice(c.start, c.end);
 		const line = el("div", "result");
+		const interrupting = Boolean(r.controller?.signal.aborted);
 		const detail = button(
 			r.status === "Passed" ? "✓" : r.controller ? "■" : "!",
-			r.controller ? "Interrupt" : "Run details",
+			interrupting ? "Interrupt sent" : r.controller ? "Interrupt" : "Run details",
 			() => (r.controller ? r.controller.abort() : tell(r.details)),
 			r.status === "Passed" ? "good" : "error",
 		);
+		detail.disabled = interrupting;
 		const output = el(
 			"pre",
 			"",
 			[
 				stale ? "Edited" : r.gone ? "Session gone" : r.historical || r.lab !== lab?.id ? "Earlier state" : "",
-				r.controller?.signal.aborted
+				interrupting
 					? "Interrupt sent. The command may still be running. Open terminal or Restart lab to end it."
 					: r.status === "Passed"
 						? ""
