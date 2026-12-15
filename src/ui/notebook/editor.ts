@@ -1,12 +1,13 @@
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
 import { button, el, menu } from "./dom.ts";
+import { type HueOf, hueStyle } from "./hue.ts";
 import { type Cell, fence, parseNotebook, type Range, splice } from "./source.ts";
 import { destination } from "./target.ts";
 import { caret, point, read, select, shown } from "./text.ts";
 
 const markdown = new Marked({ renderer: { html: () => "", image: ({ text }) => text } });
-function renderProse(node: HTMLElement, text: string) {
+function renderProse(node: HTMLElement, text: string, hueOf: HueOf) {
 	node.innerHTML = DOMPurify.sanitize(markdown.parse(text, { async: false }), {
 		ALLOWED_TAGS: [
 			"h1",
@@ -37,14 +38,16 @@ function renderProse(node: HTMLElement, text: string) {
 	});
 	for (const child of [...node.childNodes])
 		if (child.nodeType === Node.TEXT_NODE && !child.textContent?.trim()) child.remove();
-	for (const inline of node.querySelectorAll("code"))
-		if (["client", "server"].includes(inline.textContent))
-			inline.style.setProperty("--identity", `var(--${inline.textContent})`);
+	for (const inline of node.querySelectorAll("code")) {
+		const identity = hueStyle(hueOf(inline.textContent));
+		if (identity) inline.style.setProperty("--identity", identity);
+	}
 }
 
 export interface EditorActions {
 	save: (source: string) => void;
 	targets: () => string[];
+	hue: HueOf;
 	reconcile: (before: readonly Cell[], after: readonly Cell[]) => void;
 	run: (cell: Cell, index: number, advance: boolean) => void;
 	terminal: (cell: Cell) => void;
@@ -60,6 +63,8 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 	// one area since it took the focus, and never the changes made after it.
 	let typing: Range | undefined;
 	const rangeOf = new WeakMap<Element, Range>();
+	// What draws the machine names of each area that is on the page.
+	let colorings: (() => void)[] = [];
 	const kinds = () =>
 		parseNotebook(source)
 			.map((c) => c.kind)
@@ -129,7 +134,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			update(range, head + text.replace(/\n/g, eol) + tail, structural);
 		};
 		let structure = "";
-		const preview = () => renderProse(area, current());
+		const preview = () => renderProse(area, current(), a.hue);
 		area.contentEditable = "plaintext-only";
 		area.setAttribute("role", "textbox");
 		area.setAttribute("aria-label", "Write Markdown");
@@ -192,6 +197,9 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 						if (root.contains(area)) draw();
 					});
 			});
+		colorings.push(() => {
+			if (!area.classList.contains("writing")) preview();
+		});
 		const wrap = el("div", "paragraph");
 		const plus = button(
 			"+",
@@ -232,17 +240,11 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 					continue;
 				}
 				const color = word.startsWith("-")
-					? "flag"
-					: word === "server" || word === "client"
-						? word
-						: word.includes("$")
-							? "variable"
-							: first
-								? "keyword"
-								: null;
+					? "var(--flag)"
+					: (hueStyle(a.hue(word)) ?? (word.includes("$") ? "var(--variable)" : first ? "var(--keyword)" : null));
 				if (color) {
 					const span = el("span", "", word);
-					span.style.color = `var(--${color})`;
+					span.style.color = color;
 					code.append(span);
 				} else code.append(word);
 				first = word === ";";
@@ -253,6 +255,9 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		};
 		code.onblur = () => highlight(read(code));
 		highlight(c.code);
+		colorings.push(() => {
+			if (document.activeElement !== code) highlight(read(code));
+		});
 		code.setAttribute("aria-label", "Edit command");
 		code.setAttribute("role", "textbox");
 		// Prose typed since the last redraw can add or remove cells, so the cell's place is read from the source.
@@ -343,6 +348,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			at: caret(active),
 		};
 		ranges = [];
+		colorings = [];
 		root.replaceChildren();
 		let offset = source.startsWith("\ufeff") ? 1 : 0;
 		let prev = false;
@@ -365,5 +371,13 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		if (again && kept.at !== undefined) select(again, kept.at);
 	}
 	draw();
-	return { draw, undo, source: () => source };
+	return {
+		draw,
+		undo,
+		source: () => source,
+		/** Draws the machine names again, after the lab gained or lost a machine. */
+		recolor() {
+			for (const color of colorings) color();
+		},
+	};
 }

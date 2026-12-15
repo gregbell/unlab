@@ -1,7 +1,8 @@
 import type { CaptureRow, CaptureView } from "../../capture/index.ts";
-import { addressOf, heldPorts, machineList, PORTS, type SessionId } from "../../model/index.ts";
+import { addressOf, type HueNo, heldPorts, machineList, PORTS, type SessionId } from "../../model/index.ts";
 import { ip4str } from "../../net/index.ts";
 import { button, el } from "./dom.ts";
+import { hueStyle } from "./hue.ts";
 import type { NotebookLab } from "./lab.ts";
 
 export function topology(lab: NotebookLab) {
@@ -146,33 +147,28 @@ export function networkFigure(lab: NotebookLab) {
 		const ports = heldPorts(state, name);
 		const row = el("div", "network-row");
 		const devices = ports.map((p) => {
-			if (!("machine" in p)) return device(p.far.switch, `Port ${p.far.port}`, "switch");
+			if (!("machine" in p)) return device(p.far.switch, `Port ${p.far.port}`);
 			const ip = addressOf(p.machine);
-			return device(p.machine.name, ip ? ip4str(ip.ip) : "No address", p.machine.n % 2 ? "client" : "server");
+			return device(p.machine.name, ip ? ip4str(ip.ip) : "No address", p.machine.hue);
 		});
-		devices.splice(
-			Math.floor(devices.length / 2),
-			0,
-			device(name, `${ports.length} of ${PORTS.length} ports`, "switch"),
-		);
+		devices.splice(Math.floor(devices.length / 2), 0, device(name, `${ports.length} of ${PORTS.length} ports`));
 		row.append(...devices);
 		figure.append(row);
 	}
 	return figure;
 }
-function device(name: string, label: string, kind: string) {
-	const node = el("div", `device ${kind}`);
+/** A machine in its identity hue, or a switch when no hue is given. */
+function device(name: string, label: string, hue: HueNo | null = null) {
+	const node = el("div", "device");
+	const identity = hueStyle(hue);
+	if (identity) node.style.color = identity;
 	const icon = el("span", "symbol");
 	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
 	svg.setAttribute("viewBox", "0 0 24 24");
 	const path = document.createElementNS(svg.namespaceURI, "path");
 	path.setAttribute(
 		"d",
-		kind === "switch"
-			? "M2 7h20v10H2z M6 11v2m4-2v2m4-2v2m4-2v2"
-			: kind === "server"
-				? "M2 4h20v6H2z M2 14h20v6H2z M6 7h2m-2 10h2"
-				: "M2 4h20v12H2z M12 16v4m-5 0h10 M6 8l2 2-2 2m4 0h4",
+		hue === null ? "M2 7h20v10H2z M6 11v2m4-2v2m4-2v2m4-2v2" : "M2 4h20v12H2z M12 16v4m-5 0h10 M6 8l2 2-2 2m4 0h4",
 	);
 	svg.append(path);
 	icon.append(svg);

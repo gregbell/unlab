@@ -406,6 +406,35 @@ test("Neighbors document fits desktop and narrow screens", async ({ page }) => {
 	}
 });
 
+test("a machine's name takes the machine's color once the lab has it, whatever the name", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(
+		page,
+		"hues",
+		[
+			"Ping `db` from `web`.",
+			"```unlab\nspawn 1 alpine --name web\nspawn 1 alpine --name db\n```",
+			"```sh web\nping -c 1 db\n```",
+		].join("\n\n"),
+	);
+	/** The color that the page gives identity hue `n`. */
+	const hue = (n: number) =>
+		page.locator(".unlab-notebook").evaluate((root, n) => {
+			const probe = root.appendChild(document.createElement("span"));
+			probe.style.color = `var(--hue-${n})`;
+			const { color } = getComputedStyle(probe);
+			probe.remove();
+			return color;
+		}, n);
+	const inCommand = page.getByLabel("Edit command").last().locator("span", { hasText: /^db$/ });
+	const inProse = page.locator(".prose code", { hasText: /^web$/ });
+	await expect(inCommand).toHaveCount(0);
+	await page.getByLabel("Run cell").first().click();
+	await expect(page.getByLabel("Run details")).toHaveText("✓", { timeout: 60000 });
+	await expect(inCommand).toHaveCSS("color", await hue(2));
+	await expect(inProse).toHaveCSS("color", await hue(1));
+	expect(await hue(1)).not.toBe(await hue(2));
+});
 test("Two crossings verifies and replays an edited delay, then exports only source", async ({ page }) => {
 	test.setTimeout(240000);
 	page.on("dialog", (d) => d.accept());

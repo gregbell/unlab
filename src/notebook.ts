@@ -2,7 +2,7 @@ import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
-import { machineList, parseSessionId, type SessionId } from "./model/index.ts";
+import { type MachineName, machineList, parseSessionId, type SessionId } from "./model/index.ts";
 import {
 	type Attendant,
 	button,
@@ -194,7 +194,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 	brand.setAttribute("aria-label", "unLAB");
 	brand.setAttribute("role", "img");
 	brand.innerHTML =
-		'<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 10v5a9 9 0 0 0 18 0v-5" stroke="var(--client)" stroke-width="2.6"/><path d="M2 3h6v7H2zM20 3h6v7h-6zM4 3v3m2-3v3m16-3v3m2-3v3"/></svg>';
+		'<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 10v5a9 9 0 0 0 18 0v-5" stroke="var(--accent)" stroke-width="2.6"/><path d="M2 3h6v7H2zM20 3h6v7h-6zM4 3v3m2-3v3m16-3v3m2-3v3"/></svg>';
 	bar.append(brand, file, status, el("span", "space"), machines, all, more);
 	function update() {
 		const filename = draft.origin.startsWith("File · ") ? draft.origin.slice(7) : title(draft.source);
@@ -332,6 +332,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 		slots.clear();
 		view = editor(paper, draft.source, {
 			targets: () => Object.keys(lab?.store.state.sessions ?? {}),
+			hue: (name) => lab?.store.state.machines[name as MachineName]?.hue ?? null,
 			reconcile(before, after) {
 				const entries = [...results];
 				results.clear();
@@ -379,6 +380,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 		const previous = lab ?? (await opening?.catch(() => undefined));
 		lab = undefined;
 		opening = undefined;
+		recolor();
 		await previous?.dispose();
 		update();
 	}
@@ -526,12 +528,28 @@ export async function openNotebook({ labs }: NotebookServices) {
 					downloads.append(save);
 				},
 			})
+			.then((opened) => {
+				opened.lifetime.addEventListener("abort", opened.store.subscribe(recolor), { once: true });
+				return opened;
+			})
 			.catch((e) => {
 				opening = undefined;
 				throw e;
 			});
 		lab = await opening;
 		return lab;
+	}
+	let colored = "";
+	/** Draws the machine names again when the lab gained or lost a machine. */
+	function recolor() {
+		const now = lab
+			? machineList(lab.store.state)
+					.map((m) => `${m.name} ${m.hue}`)
+					.join()
+			: "";
+		if (now === colored) return;
+		colored = now;
+		view.recolor();
 	}
 	const attendant: Attendant = {
 		confirm: (question) => confirm(question),

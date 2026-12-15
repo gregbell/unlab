@@ -12,8 +12,15 @@
 		--detail: #5c5f77;
 		--divider: #e6e9ef;
 		--control: #ccd0da;
-		--client: #7e3dda;
-		--server: #107078;
+		--accent: #7e3dda;
+		--hue-1: #7e3dda;
+		--hue-2: #107078;
+		--hue-3: #a74312;
+		--hue-4: #aa498b;
+		--hue-5: #0b6a94;
+		--hue-6: #4f5fd0;
+		--hue-7: #a84848;
+		--hue-8: #9d5540;
 		--keyword: #2861d6;
 		--flag: #a74312;
 		--variable: #aa498b;
@@ -43,8 +50,15 @@
 		--detail: #a6adc8;
 		--divider: #313244;
 		--control: #45475a;
-		--client: #cba6f7;
-		--server: #94e2d5;
+		--accent: #cba6f7;
+		--hue-1: #cba6f7;
+		--hue-2: #94e2d5;
+		--hue-3: #fab387;
+		--hue-4: #f5c2e7;
+		--hue-5: #89dceb;
+		--hue-6: #b4befe;
+		--hue-7: #f2cdcd;
+		--hue-8: #f5e0dc;
 		--keyword: #89b4fa;
 		--flag: #fab387;
 		--variable: #f5c2e7;
@@ -63,7 +77,7 @@
 		color: inherit;
 	}
 	.unlab-notebook :is(button, select, a):focus-visible {
-		outline: 2px solid var(--client);
+		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
 	.unlab-notebook .notebook-bar {
@@ -134,7 +148,7 @@
 		padding: 16px 10px 16px 4px;
 	}
 	.unlab-notebook .command:focus-within {
-		outline: 1px solid var(--client);
+		outline: 1px solid var(--accent);
 	}
 	.unlab-notebook .command pre {
 		grid-area: 1 / 2;
@@ -287,7 +301,7 @@
 		font-size: 13px;
 	}
 	.unlab-notebook .accent {
-		color: var(--client);
+		color: var(--accent);
 		font-weight: 600;
 	}
 	.unlab-notebook .paragraph {
@@ -324,7 +338,7 @@
 	}
 	.unlab-notebook .run,
 	.unlab-notebook .destination {
-		color: var(--client);
+		color: var(--accent);
 	}
 	.unlab-notebook .destination {
 		max-width: 22vw;
@@ -460,7 +474,7 @@
 		white-space: normal;
 	}
 	.unlab-notebook .run {
-		color: var(--client);
+		color: var(--accent);
 		font-size: 17px;
 	}
 	.unlab-notebook .run::before,
@@ -570,12 +584,6 @@
 		position: relative;
 		font: 500 14px / 20px var(--mono);
 		min-width: 104px;
-	}
-	.unlab-notebook .device.client {
-		color: var(--client);
-	}
-	.unlab-notebook .device.server {
-		color: var(--server);
 	}
 	.unlab-notebook .device small {
 		font-size: 12px;
