@@ -61,7 +61,7 @@ function layerOf(path: string): Layer | null {
 }
 
 function moduleOf(path: string): Module | null {
-	if (["src/main.ts", "src/notebook.ts", "src/notebook-lab.ts"].includes(path)) return "main";
+	if (["src/main.ts", "src/notebook-lab.ts"].includes(path)) return "main";
 	if (path.startsWith("cli/src/")) return "cli";
 	return layerOf(path);
 }

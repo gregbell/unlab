@@ -34,7 +34,7 @@ describe("checkImports", () => {
 		const bar = file("src/ui/command-bar/model.ts", `import { grantApproval } from "../../commands/approval.ts";`);
 		const rail = file("src/ui/rail/details.ts", `import { grantApproval } from "../../commands/approval.ts";`);
 		const runner = file("src/ui/notebook/execute.ts", `import { runConfirmed } from "../../commands/approval.ts";`);
-		const page = file("src/notebook.ts", `import { runConfirmed } from "./commands/approval.ts";`);
+		const page = file("src/ui/notebook/page.ts", `import { runConfirmed } from "../../commands/approval.ts";`);
 		expect(checkImports([bar])).toEqual([]);
 		expect(checkImports([runner])).toEqual([]);
 		expect(checkImports([rail])).toHaveLength(1);
@@ -50,6 +50,13 @@ describe("checkImports", () => {
 			expect.objectContaining({ reason: "import streams through src/streams/index.ts" }),
 		]);
 		expect(checkImports([net])).toEqual([expect.objectContaining({ reason: "cli may not import net" })]);
+	});
+
+	it("holds the Notebook to the ui rules, apart from the adapter that builds its lab", () => {
+		const adapter = file("src/notebook-lab.ts", `import { createEngine } from "./runtime/index.ts";`);
+		const page = file("src/ui/notebook/page.ts", `import { createEngine } from "../../runtime/index.ts";`);
+		expect(checkImports([adapter])).toEqual([]);
+		expect(checkImports([page])).toEqual([expect.objectContaining({ reason: "ui may not import runtime" })]);
 	});
 
 	it("lets the composition root import every layer, through its index", () => {

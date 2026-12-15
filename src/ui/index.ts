@@ -9,19 +9,6 @@ export { createShareService } from "./share-ssh/service.ts";
 
 export const exerciseReader = () => import("./exercise/index.ts");
 
-export type { CellId, KeyedCell, NotebookDocument } from "./notebook/document.ts";
-export { button, el, menu } from "./notebook/dom.ts";
-export type { Draft } from "./notebook/draft.ts";
-export type { Attendant } from "./notebook/execute.ts";
-export type {
-	LabEvents,
-	LabId,
-	NotebookLab,
-	NotebookServices,
-	ShellRequest,
-} from "./notebook/lab.ts";
-export type { Execution, LinesOutcome, Settling, ShellOutcome } from "./notebook/outcome.ts";
-export type { RunRecord } from "./notebook/results.ts";
-export type { Cell } from "./notebook/source.ts";
-export type { VerifyReport } from "./notebook/verify.ts";
-export const notebookEditor = () => import("./notebook/index.ts");
+export type { LabEvents, LabId, NotebookLab, NotebookServices, ShellRequest } from "./notebook/lab.ts";
+export type { ShellOutcome } from "./notebook/outcome.ts";
+export const notebookPage = () => import("./notebook/index.ts");

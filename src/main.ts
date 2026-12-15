@@ -22,7 +22,14 @@ import {
 	workspaceSaver,
 } from "./model/index.ts";
 import { createRuntime, type DistroManifest, type Engine, startTailcat, sweepDisks } from "./runtime/index.ts";
-import { type AppServices, createShareService, download, exerciseReader, type TerminalHost } from "./ui/index.ts";
+import {
+	type AppServices,
+	createShareService,
+	download,
+	exerciseReader,
+	notebookPage,
+	type TerminalHost,
+} from "./ui/index.ts";
 
 interface Manifest extends DistroManifest {
 	readonly distros: readonly {
@@ -283,11 +290,11 @@ async function openWorkspace(): Promise<void> {
 		}
 	}
 	if (location.pathname === "/notebook") {
-		const [{ openNotebook }, { notebookServices }] = await Promise.all([
-			import("./notebook.ts"),
+		const [{ openNotebookPage }, { notebookServices }] = await Promise.all([
+			notebookPage(),
 			import("./notebook-lab.ts"),
 		]);
-		await openNotebook(notebookServices(loadManifest));
+		await openNotebookPage(document.body, notebookServices(loadManifest));
 		return;
 	}
 	await navigator.locks.request("unlab.workspace.v1", { ifAvailable: true }, async (lock) => {

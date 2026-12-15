@@ -1,4 +1,5 @@
 import type { NotebookDocument } from "./document.ts";
+import { el } from "./dom.ts";
 import { executeCell } from "./execute.ts";
 import type { Environment, LabFactory, NotebookLab } from "./lab.ts";
 import { outputOf } from "./outcome.ts";
@@ -66,6 +67,37 @@ export function verifyText({ plan, saved, environment, cells, verdict, reason, m
 			: []),
 		...cells.map((cell) => `${cell.info} · exit ${cell.exit}\n${cell.output}`),
 	].join("\n");
+}
+
+/** Where the report of the last Verify is read. It says when the document is no longer the one that was verified. */
+export function verificationPanel(document: NotebookDocument) {
+	const node = el("details", "verification");
+	const summary = el("summary");
+	const text = el("pre");
+	node.hidden = true;
+	node.append(summary, text);
+	let shown: VerifyReport | undefined;
+	const earlier = (report: VerifyReport) => document.source !== report.plan.source;
+	document.subscribe(() => {
+		if (shown) summary.textContent = verifySummary(shown, earlier(shown));
+	});
+	return {
+		node,
+		/** Shows a report, and gives its text. */
+		show(report: VerifyReport) {
+			shown = report;
+			const full = verifyText(report, earlier(report));
+			node.hidden = false;
+			summary.textContent = verifySummary(report, earlier(report));
+			text.textContent = full;
+			return full;
+		},
+		hide() {
+			shown = undefined;
+			node.hidden = true;
+			text.textContent = "";
+		},
+	};
 }
 
 export function createVerifier(deps: VerifierDeps): Verifier {
