@@ -237,3 +237,56 @@ test("an unsupported draft version is left intact", async ({ page }) => {
 	await expect(page.getByRole("status")).toContainText("Unsupported draft format");
 	expect(await page.evaluate(() => localStorage.getItem("unlab.notebook.v1.future"))).toBe(record);
 });
+
+test.describe("touch authoring", () => {
+	test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+	test("insert by touch, type a slash in code, undo and repeat", async ({ page }) => {
+		await page.goto("/notebook");
+		await page.getByRole("textbox").first().fill("# Touch");
+		await page.getByLabel("Insert block").first().tap();
+		await page.getByRole("button", { name: "Shell", exact: true }).tap();
+		await page.keyboard.type("/bin/true");
+		await expect(page.getByLabel("Edit command")).toHaveText("/bin/true");
+		await page.getByLabel("More options").focus();
+		await page.keyboard.press("Enter");
+		await page.getByRole("button", { name: "Undo structural edit" }).press("Enter");
+		await expect(page.getByLabel("Edit command")).toHaveCount(0);
+		await page.getByLabel("Insert block").first().tap();
+		await page.getByRole("button", { name: "unLAB", exact: true }).tap();
+		await expect(page.getByLabel("Edit command")).toBeFocused();
+		await expect(page.getByRole("heading", { name: "Touch" })).toBeVisible();
+		await expect(page.locator(".result")).toHaveCount(0);
+	});
+});
+
+test("appearance changes retain a terminal, minimized tool and working shell", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.getByLabel("Run all").click();
+	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 60000 });
+	await page.getByLabel("More options").click();
+	await page.getByText("Topology", { exact: true }).click();
+	await page.getByLabel("Minimize").click();
+	await page.locator(".command").nth(1).hover();
+	await page.getByLabel("Cell actions").nth(1).click();
+	await page.getByText("Open terminal").click();
+	const terminal = page.locator(".terminal");
+	await expect(terminal).toBeVisible();
+	const rect = await terminal.boundingBox();
+	const code = page.getByLabel("Edit command").nth(1);
+	await code.focus();
+	await page.keyboard.press("Control+a");
+	const selection = () => page.evaluate(() => document.getSelection()?.toString());
+	expect(await selection()).toContain("peer=server");
+	for (const mode of ["Latte", "Mocha", "System appearance"]) {
+		await page.getByLabel("More options").click();
+		await page.getByRole("button", { name: mode, exact: true }).click();
+		expect(await terminal.boundingBox()).toEqual(rect);
+		expect(await selection()).toContain("peer=server");
+		await expect(page.getByLabel("Restore Topology")).toBeVisible();
+	}
+	await page.getByLabel("Restore Topology").click();
+	await expect(page.locator(".minimized button")).toHaveCount(0);
+	await page.locator(".run").last().click();
+	await expect(page.locator(".result").last().locator(".good")).toBeVisible();
+});

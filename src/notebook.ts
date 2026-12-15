@@ -77,9 +77,12 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	} catch {}
 	mode.onchange = () => theme(appearance);
 	theme(appearance);
+	let restoreSelection: (() => void) | undefined;
 	function setTheme(value: string) {
 		appearance = value;
 		theme(value);
+		restoreSelection?.();
+		restoreSelection = undefined;
 		try {
 			localStorage.setItem("unlab.notebook.theme", value);
 		} catch {
@@ -102,6 +105,51 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		);
 	});
 	const more = button("•••", "More options", options);
+	// Blurring the editor replaces text nodes with highlighted or rendered Markdown.
+	// Keep character offsets across the appearance menu instead of a live DOM range.
+	paper.addEventListener(
+		"blur",
+		(event) => {
+			restoreSelection = undefined;
+			const field = event.target;
+			const selection = document.getSelection();
+			if (
+				event.relatedTarget !== more ||
+				!(field instanceof HTMLElement) ||
+				!field.isContentEditable ||
+				!selection?.rangeCount
+			)
+				return;
+			const range = selection.getRangeAt(0);
+			if (!field.contains(range.commonAncestorContainer)) return;
+			const prefix = range.cloneRange();
+			prefix.selectNodeContents(field);
+			prefix.setEnd(range.startContainer, range.startOffset);
+			const start = prefix.toString().length;
+			const end = start + range.toString().length;
+			const scroll = main.scrollTop;
+			restoreSelection = () => {
+				if (!field.isConnected) return;
+				field.focus({ preventScroll: true });
+				const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+				const restored = document.createRange();
+				let offset = 0;
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+					const next = offset + (node.textContent?.length ?? 0);
+					if (start >= offset && start <= next) restored.setStart(node, start - offset);
+					if (end <= next) {
+						restored.setEnd(node, end - offset);
+						selection.removeAllRanges();
+						selection.addRange(restored);
+						break;
+					}
+					offset = next;
+				}
+				main.scrollTop = scroll;
+			};
+		},
+		true,
+	);
 	const brand = el("span", "brand");
 	brand.setAttribute("aria-label", "unLAB");
 	brand.setAttribute("role", "img");
