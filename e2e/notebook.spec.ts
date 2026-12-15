@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 
 async function open(page: Page, name: string) {
@@ -8,6 +11,40 @@ async function open(page: Page, name: string) {
 	await (await picking).setFiles(`test/notebooks/${name}.unlab.md`);
 	await expect(page).toHaveURL(/draft=/);
 }
+test("a static host without a fallback serves the built Notebook at /notebook", async ({ page }) => {
+	const types: Record<string, string> = {
+		html: "text/html",
+		js: "text/javascript",
+		css: "text/css",
+		json: "application/json",
+		wasm: "application/wasm",
+		woff2: "font/woff2",
+		png: "image/png",
+	};
+	// Like GitHub Pages: the file, then the file with .html, then the folder's index.html, and otherwise 404.
+	const server = createServer(async (request, response) => {
+		const path = decodeURIComponent(new URL(request.url ?? "/", "http://host").pathname);
+		for (const candidate of [path, `${path}.html`, `${path.replace(/\/?$/, "/")}index.html`]) {
+			const body = await readFile(`dist${candidate}`).catch(() => null);
+			if (!body) continue;
+			response.writeHead(200, {
+				"Content-Type": types[candidate.split(".").pop() ?? ""] ?? "application/octet-stream",
+			});
+			response.end(body);
+			return;
+		}
+		response.writeHead(404).end();
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	try {
+		const { port } = server.address() as AddressInfo;
+		await page.goto(`http://127.0.0.1:${port}/notebook`);
+		await expect(page.getByRole("button", { name: "File menu" })).toBeVisible();
+		await expect(page).toHaveTitle("Notebook · unLAB");
+	} finally {
+		server.close();
+	}
+});
 test("create and reload a local Notebook", async ({ page }) => {
 	await page.goto("/notebook");
 	const prose = page.getByRole("textbox").first();

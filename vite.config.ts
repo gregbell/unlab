@@ -27,8 +27,25 @@ function originTrials(): Plugin {
 	};
 }
 
+/**
+ * GitHub Pages has no single-page fallback, but it serves /notebook from
+ * notebook.html. The Notebook is the same page, routed by its path.
+ */
+function notebookPage(): Plugin {
+	return {
+		name: "unlab-notebook-page",
+		apply: "build",
+		enforce: "post",
+		generateBundle(_, bundle) {
+			const index = bundle["index.html"];
+			if (index?.type !== "asset") throw new Error("The build has no index.html to serve as notebook.html.");
+			this.emitFile({ type: "asset", fileName: "notebook.html", source: index.source });
+		},
+	};
+}
+
 export default defineConfig({
-	plugins: [originTrials()],
+	plugins: [originTrials(), notebookPage()],
 	// Each machine runs in its own ES module worker.
 	worker: { format: "es" },
 	// unkernel locates its kernel with new URL("unkernel.wasm", import.meta.url).
