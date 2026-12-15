@@ -370,7 +370,7 @@ export function defineVerb<N extends string, G extends Grammar, P>(
 		const run = async (args: Args, ctx: RunContext & { readonly approval?: Approval }): Promise<Result> => {
 			const line = format(args);
 			const p = approved(args, line, ctx.approval, deps.state());
-			const window = (p.ok && def.window?.(p.plan)) || null;
+			const window = (!ctx.notebook && p.ok && def.window?.(p.plan)) || null;
 			const log = (outcome: "ok" | "failed") =>
 				deps.dispatch({
 					type: "cmd/logged",

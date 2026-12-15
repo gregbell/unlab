@@ -192,7 +192,14 @@ export const exec = defineVerb({
 	async execute(plan, ctx, deps) {
 		const started = deps.now();
 		const settled = await Promise.allSettled(
-			plan.targets.map((t) => deps.exec.inject(t.session, plan.command, ctx.source, ctx.signal)),
+			plan.targets.map((t) =>
+				deps.exec.inject(
+					ctx.notebook && t.label === t.machine ? `${t.machine}:console` : t.session,
+					plan.command,
+					ctx.source,
+					ctx.signal,
+				),
+			),
 		);
 		ctx.signal.throwIfAborted();
 		const seconds = ((deps.now() - started) / 1000).toFixed(1);
