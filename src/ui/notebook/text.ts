@@ -50,10 +50,14 @@ export function caret(root: Node) {
 	return Math.min(scan(root, node, selection.focusOffset).length, read(root).length);
 }
 
-/** Selects `from` to `to` in the text of an editable whose line breaks are all characters, as after a write. */
+/**
+ * Selects `from` to `to` in the text of an editable whose line breaks are all characters, as after a write. An offset
+ * past the text means its end.
+ */
 export function select(root: Node, from: number, to = from) {
 	const range = document.createRange();
 	range.selectNodeContents(root);
+	range.collapse(false);
 	const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	let seen = 0;
 	for (let node = texts.nextNode(); node instanceof Text; node = texts.nextNode()) {

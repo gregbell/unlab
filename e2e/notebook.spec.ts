@@ -172,6 +172,44 @@ test("Undo steps back one group of changes and keeps the typing before it", asyn
 		await expect(page.getByText("Notes typed after the insert")).toHaveCount(0);
 	}
 });
+test("a click that follows a prose edit lands on what was clicked", async ({ page }) => {
+	let reviews = 0;
+	page.on("dialog", (dialog) => {
+		reviews++;
+		void dialog.dismiss();
+	});
+	const example = async (body: string) => {
+		await page.keyboard.press("Control+End");
+		for (const line of ["", "", "```text", body, "```"]) {
+			if (line) await page.keyboard.type(line);
+			else await page.keyboard.press("Enter");
+			if (line && line !== "```") await page.keyboard.press("Enter");
+		}
+	};
+	await open(page, "click", "# T\n\nIntro text.\n\n```unlab\nhelp\n```\n\nAfter\n");
+	await page.getByText("Intro text.").click();
+	await example("one");
+	await page.getByLabel("Run cell").click();
+	await expect.poll(() => reviews).toBe(1);
+	await expect(page.getByText("one", { exact: true })).toBeVisible();
+
+	await page.getByText("After").click();
+	await example("two");
+	await page.getByLabel("Edit command").click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(" me");
+	await expect(page.getByLabel("Edit command")).toBeFocused();
+	await expect
+		.poll(() => saved(page))
+		.toBe("# T\n\nIntro text.\n\n```text\none\n```\n\n```unlab\nhelp me\n```\n\nAfter\n\n```text\ntwo\n```\n");
+
+	await open(page, "shift", "First\n\n```bash all\nx\n```\n\nLast");
+	await page.getByText("First").click();
+	await page.getByText("Last").click();
+	await page.keyboard.press("Control+Home");
+	await page.keyboard.type("Y");
+	await expect.poll(() => saved(page)).toBe("First\n\n```bash all\nx\n```\n\nYLast");
+});
 test("line breaks typed in a command or inserted into prose are saved", async ({ page }) => {
 	await open(page, "lines", "Intro\n\n```unlab\nhelp\n```\n\nAfter\n");
 	const code = page.getByLabel("Edit command");
