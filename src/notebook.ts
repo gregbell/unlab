@@ -26,6 +26,15 @@ interface Result {
 	controller?: AbortController;
 	figure?: HTMLElement;
 }
+/** Stop waiting once the signal aborts. The work goes on and settles by itself. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal) {
+	return new Promise<T>((resolve, reject) => {
+		const abort = () => reject(signal.reason);
+		if (signal.aborted) abort();
+		signal.addEventListener("abort", abort, { once: true });
+		void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+	});
+}
 export async function openNotebook(load: () => Promise<DistroManifest>) {
 	const { drafts, newDraft, openFile, openUrl, readDraft, saveDraft, title, editor, parseNotebook } =
 		await notebookEditor();
@@ -219,7 +228,11 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			"",
 			[
 				stale ? "Edited" : r.gone ? "Session gone" : r.historical || r.lab !== lab?.id ? "Earlier state" : "",
-				r.status === "Passed" ? "" : r.status,
+				r.controller?.signal.aborted
+					? "Interrupt sent. The command may still be running. Open terminal or Restart lab to end it."
+					: r.status === "Passed"
+						? ""
+						: r.status,
 				r.output,
 			]
 				.filter(Boolean)
@@ -520,6 +533,11 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		};
 		results.set(i, r);
 		refresh(i);
+		const redraw = () => {
+			const index = [...results].find(([, result]) => result === r)?.[0];
+			if (index !== undefined) refresh(index);
+		};
+		controller.signal.addEventListener("abort", redraw, { once: true });
 		try {
 			const response = await runCell(
 				current,
@@ -531,24 +549,33 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				},
 				stillCurrent,
 			);
-			controller.signal.throwIfAborted();
+			const interrupted = controller.signal.aborted;
+			const exit = `exit ${response.exitCode}`;
 			if ("generation" in response) r.generation = response.generation;
-			r.status = response.exitCode === 0 ? "Passed" : "Failed";
+			r.status = interrupted ? `Interrupted · ${exit}` : response.exitCode === 0 ? "Passed" : "Failed";
 			r.output = response.output + (response.truncated ? "\nOutput truncated" : "");
 			if (cell.language === "unlab" && cell.code.split("\n").some((l) => l.trim() === "topology"))
 				r.figure = networkFigure(current);
-			r.details = `${cell.session ?? cell.info} · ${r.status} · exit ${response.exitCode}${"generation" in response ? ` · ${response.generation}` : ""}`;
-			return response.exitCode === 0;
+			r.details = `${cell.session ?? cell.info} · ${interrupted ? r.status : `${r.status} · ${exit}`}${"generation" in response ? ` · ${response.generation}` : ""}`;
+			return !interrupted && response.exitCode === 0;
 		} catch (e) {
 			r.status = controller.signal.aborted
 				? "Interrupted"
 				: e instanceof Error && /unknown|shell changed|before the command returned/i.test(e.message)
 					? "Unknown"
 					: "Blocked";
-			r.output = e instanceof Error ? e.message : String(e);
+			r.output =
+				e === controller.signal.reason
+					? cell.session
+						? "Interrupted before the command was sent."
+						: "Interrupted. Later lines did not run."
+					: e instanceof Error
+						? e.message
+						: String(e);
 			r.details = r.output;
 			return false;
 		} finally {
+			controller.signal.removeEventListener("abort", redraw);
 			r.end = current.now();
 			r.details = `Run ${r.number} · ${r.details} · ${Math.round(r.end - r.start)} ms`;
 			r.controller = undefined;
@@ -578,8 +605,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 					}
 				}
 			}
-			const currentIndex = [...results].find(([, result]) => result === r)?.[0];
-			if (currentIndex !== undefined) refresh(currentIndex);
+			redraw();
 			update();
 		}
 	}
@@ -673,7 +699,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				if (clean) {
 					const deadline = AbortSignal.timeout(180000);
 					const signal = AbortSignal.any([controller.signal, deadline]);
-					const result = await runCell(current, cell, signal);
+					const result = await untilAborted(runCell(current, cell, signal), signal);
 					signal.throwIfAborted();
 					const bytes = new TextEncoder().encode(result.output).length;
 					reportBytes += bytes;
@@ -681,7 +707,12 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 						`${cell.info} · exit ${result.exitCode}\n${reportBytes <= 8 * 1024 * 1024 ? result.output : "Output expired"}${result.truncated ? "\nOutput truncated" : ""}`,
 					);
 					if (result.exitCode !== 0) throw new Error(`Line ${cell.line} · exit ${result.exitCode}`);
-				} else if (!(await execute(current, cell, i, controller, () => reviewedEdits === edits)))
+				} else if (
+					!(await untilAborted(
+						execute(current, cell, i, controller, () => reviewedEdits === edits),
+						controller.signal,
+					))
+				)
 					throw new Error(`Stopped at line ${cell.line}. Check the result below.`);
 			}
 			controller.signal.throwIfAborted();

@@ -731,9 +731,11 @@ export function createEngine(deps: EngineDeps): Engine {
 				signal.removeEventListener("abort", abort);
 				if (s?.injection === job) s.injection = null;
 			}
+			// Before submission nothing has run, so cancel. After it, interrupt once and report what the prompt says,
+			// since a job can ignore the signal and go on.
 			function abort() {
-				if (sent && s && entry && readyVm(s.machine) === entry.vm) send(s, entry.vm, "\x03");
-				job.fail(signal.reason);
+				if (!sent) job.fail(signal.reason);
+				else if (s && entry && readyVm(s.machine) === entry.vm) send(s, entry.vm, "\x03");
 			}
 			const job: Injection = {
 				get staging() {

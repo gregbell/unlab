@@ -300,9 +300,41 @@ test.skipIf(!manifest?.distros.some((d) => d.name === "debian"))(
 				});
 				await expect.poll(() => raw, { timeout: 5000 }).toContain("started");
 				interrupt.abort(new Error("Interrupted"));
-				await expect(task).rejects.toThrow("Interrupted");
+				const interrupted = await task;
+				expect(interrupted.exitCode).toBe(130);
+				expect(interrupted.output).toContain("started");
 				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
 				expect(await cell("echo recovered")).toBe("recovered");
+
+				const ignored = new AbortController();
+				raw = "";
+				let settled = false;
+				const stubborn = engine.block({
+					session: id,
+					body: "(trap '' INT; echo started; sleep 2; echo finished)",
+					language: "bash",
+					signal: ignored.signal,
+					stream: (t) => {
+						raw = t;
+					},
+				});
+				void stubborn.finally(() => {
+					settled = true;
+				});
+				await expect.poll(() => raw, { timeout: 5000 }).toContain("started");
+				ignored.abort();
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				expect(settled).toBe(false);
+				const finished = await stubborn;
+				expect(finished.exitCode).toBe(0);
+				expect(finished.output).toContain("finished");
+
+				const early = new AbortController();
+				const unsent = engine.block({ session: id, body: "echo unsent", language: "bash", signal: early.signal });
+				early.abort(new Error("Cancelled"));
+				await expect(unsent).rejects.toThrow("Cancelled");
+				expect(await cell("echo recovered")).toBe("recovered");
+				expect(screen.readText()).not.toContain("unsent");
 			}
 		} finally {
 			engine.dispose();

@@ -271,6 +271,74 @@ test("a verifier waiting for terminal input expires and releases its lab", async
 	).toEqual([]);
 });
 
+const stubborn = "(trap '' INT; echo started; sleep 6; echo finished)";
+test("Interrupt reports once the prompt returns and keeps the output of a job that ignores it", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(
+		page,
+		"interrupts",
+		[
+			"```unlab\nspawn 1 debian --name client\n```",
+			"```bash client\necho started; sleep 30\n```",
+			`\`\`\`bash client\n${stubborn}\n\`\`\``,
+		].join("\n\n"),
+	);
+	await page.locator(".run").first().click();
+	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 60000 });
+	for (const [i, exit] of [
+		[1, 130],
+		[2, 0],
+	]) {
+		const result = page.locator(".feedback").nth(i);
+		await page.locator(".run").nth(i).click();
+		await expect(result).toContainText("started", { timeout: 30000 });
+		await result.getByLabel("Interrupt").click();
+		if (exit === 0) {
+			await expect(result).toContainText("Interrupt sent");
+			await expect(result).not.toContainText("Interrupted");
+		}
+		await expect(result).toContainText(`Interrupted · exit ${exit}`, { timeout: 30000 });
+		await expect(result).toContainText(exit === 0 ? "finished" : "started");
+		await expect(result).not.toContainText("signal");
+	}
+});
+test("Stop ends Run all at once and leaves an interrupted job to settle", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(
+		page,
+		"stop",
+		[
+			"```unlab\nspawn 1 debian --name client\n```",
+			`\`\`\`bash client\n${stubborn}\n\`\`\``,
+			"```bash client\necho later\n```",
+		].join("\n\n"),
+	);
+	await page.getByLabel("Run all").click();
+	const result = page.locator(".feedback").nth(1);
+	await expect(result).toContainText("started", { timeout: 60000 });
+	await page.getByLabel("Stop", { exact: true }).click();
+	await expect(page.getByRole("status")).toHaveText("Stopped", { timeout: 2000 });
+	await expect(page.getByLabel("Run all")).toBeVisible({ timeout: 2000 });
+	await expect(result).toContainText("Interrupt sent");
+	await expect(result).toContainText("Interrupted · exit 0", { timeout: 30000 });
+	await expect(result).toContainText("finished");
+	await expect(page.locator(".result")).toHaveCount(2);
+});
+test("cancelling Verify does not wait for a job that ignores the interrupt", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(
+		page,
+		"verify-stop",
+		["```unlab\nspawn 1 debian --name client\n```", "```bash client\n(trap '' INT; sleep 60)\n```"].join("\n\n"),
+	);
+	await page.getByLabel("More options").click();
+	await page.getByRole("button", { name: "Verify", exact: true }).click();
+	await expect(page.getByRole("status")).toContainText("2 of 2", { timeout: 60000 });
+	await page.waitForTimeout(2000);
+	await page.getByLabel("Stop verification").click();
+	await expect(page.locator(".verification summary")).toContainText("Cancelled", { timeout: 10000 });
+});
+
 test("truncated shell output retains failure and permits a subsequent run", async ({ page }) => {
 	page.on("dialog", (d) => d.accept());
 	await open(page, "reproducible");
