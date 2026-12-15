@@ -153,6 +153,8 @@ export interface CaptureView {
 	readonly counters: CaptureCounters;
 	/** The wall clock, in ms since 1970, when the log's clock read 0: what a .pcap stamps each frame from. */
 	readonly startedAt: number;
+	/** On the log's clock, when the newest entry it has let go of, for room or by clear, was added. -Infinity until then. */
+	readonly expiredThrough: number;
 	/** The newest k rows of the filtered view, oldest first. */
 	tail(k: number, on?: SwitchName): readonly CaptureRow[];
 	/** Rows [from, from + count) of the filtered view. */
@@ -235,6 +237,7 @@ export function createCaptureLog(opts: CaptureOptions): CaptureLog {
 
 	let filter = MATCH_ALL;
 	let paused = false;
+	let expiredThrough = Number.NEGATIVE_INFINITY;
 	let revision = 0;
 	const counters = { in: 0, delivered: 0, flooded: 0 };
 	// Once, so that every .pcap of the same frames has the same times.
@@ -301,6 +304,7 @@ export function createCaptureLog(opts: CaptureOptions): CaptureLog {
 	const push = (e: Stored) => {
 		if (next - first === limit) {
 			const old = ring[first % limit];
+			if (old) expiredThrough = old.t;
 			if (old?.kind === "frame") frameCount--;
 			if (matchLen && matchAt(0) === first) {
 				matchHead = (matchHead + 1) % limit;
@@ -349,6 +353,9 @@ export function createCaptureLog(opts: CaptureOptions): CaptureLog {
 		},
 		get matchCount() {
 			return matchLen;
+		},
+		get expiredThrough() {
+			return expiredThrough;
 		},
 		get matchedFrames() {
 			return matchedFrames;
@@ -471,6 +478,7 @@ export function createCaptureLog(opts: CaptureOptions): CaptureLog {
 		},
 
 		clear() {
+			expiredThrough = at(next - 1)?.t ?? expiredThrough;
 			ring.fill(undefined);
 			first = next;
 			frameCount = 0;

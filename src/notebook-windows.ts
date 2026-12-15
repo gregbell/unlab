@@ -1,3 +1,4 @@
+import type { CaptureRow, CaptureView } from "./capture/index.ts";
 import { addressOf, heldPorts, machineList, PORTS, type SessionId } from "./model/index.ts";
 import { ip4str } from "./net/index.ts";
 import type { NotebookLab } from "./notebook-lab.ts";
@@ -12,6 +13,22 @@ export function topology(lab: NotebookLab) {
 			);
 		})
 		.join("\n");
+}
+const packet = (row: CaptureRow) =>
+	row.kind === "frame" ? [`${row.time}  ${row.proto}  ${row.len} B  ${row.info}`] : [];
+function packetsIn(capture: CaptureView, [start, end]: [number, number]) {
+	const from = start - 10,
+		to = end + 10;
+	const rows: string[] = [];
+	for (const frame of capture.frames()) {
+		if (frame.t > to) break;
+		const at = frame.t < from ? -1 : capture.indexOf(frame.seq);
+		if (at >= 0) rows.push(...capture.window(at, 1).flatMap(packet));
+	}
+	if (capture.expiredThrough < from) return rows.join("\n") || "No packets in this interval.";
+	return rows.length
+		? ["Earlier packets in this interval have expired.", ...rows].join("\n")
+		: "This interval has expired from the capture.";
 }
 export function windows(layer: HTMLElement) {
 	let z = 1;
@@ -90,18 +107,9 @@ export function windows(layer: HTMLElement) {
 				pre.textContent =
 					title === "Topology"
 						? topology(lab)
-						: lab.capture
-								.tail(500)
-								.flatMap((row) => {
-									if (
-										row.kind !== "frame" ||
-										(interval &&
-											(Number(row.time) * 1000 < interval[0] - 10 || Number(row.time) * 1000 > interval[1] + 10))
-									)
-										return [];
-									return [`${row.time}  ${row.proto}  ${row.len} B  ${row.info}`];
-								})
-								.join("\n") || "No retained packets in this interval.";
+						: interval
+							? packetsIn(lab.capture, interval)
+							: lab.capture.tail(500).flatMap(packet).join("\n") || "No retained packets in this interval.";
 			};
 			update();
 			const timer = setInterval(update, 500);

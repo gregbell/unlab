@@ -524,6 +524,22 @@ describe("the ring", () => {
 		expect(Array.from(log.frames(), (e) => e.seq)).toEqual([3, 4, 5]);
 	});
 
+	test("says until when it has let entries go, to make room or by clear", () => {
+		const { log, frame, at } = setup(3);
+		for (let i = 1; i <= 3; i++) {
+			at(i * 100);
+			frame(ping(1, 2, i), 1, bit(2));
+		}
+		expect(log.expiredThrough).toBe(Number.NEGATIVE_INFINITY);
+		at(400);
+		frame(ping(1, 2, 4), 1, bit(2));
+		at(500);
+		frame(ping(1, 2, 5), 1, bit(2));
+		expect(log.expiredThrough).toBe(200);
+		log.clear();
+		expect(log.expiredThrough).toBe(500);
+	});
+
 	test("frames() ignores the filter and skips link rows", () => {
 		const { log, frame } = setup();
 		frame(arpRequest(1, 2), 1, bit(2), "group");

@@ -3,12 +3,16 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 
-async function open(page: Page, name: string) {
+async function open(page: Page, name: string, source?: string) {
 	await page.goto("/notebook");
 	await page.getByRole("button", { name: "File menu" }).click();
 	const picking = page.waitForEvent("filechooser");
 	await page.getByText("Open Markdown…").click();
-	await (await picking).setFiles(`test/notebooks/${name}.unlab.md`);
+	await (await picking).setFiles(
+		source === undefined
+			? `test/notebooks/${name}.unlab.md`
+			: { name: `${name}.unlab.md`, mimeType: "text/markdown", buffer: Buffer.from(source) },
+	);
 	await expect(page).toHaveURL(/draft=/);
 }
 test("a static host without a fallback serves the built Notebook at /notebook", async ({ page }) => {
@@ -90,6 +94,39 @@ test("keys typed as soon as a terminal opens reach its shell", async ({ page }) 
 	await page.keyboard.type("echo typed-$((6*7))");
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".window")).toContainText("typed-42");
+});
+test("Show packets keeps a run's packets until the capture drops them", async ({ page }) => {
+	test.setTimeout(300000);
+	page.on("dialog", (d) => d.accept());
+	const blast = (count: number) => `\`\`\`bash a\nfor i in $(seq ${count}); do echo x >/dev/udp/b/9; done\n\`\`\``;
+	await open(
+		page,
+		"packets",
+		[
+			"```unlab\nspawn 1 debian --name a\nspawn 1 debian --name b\n```",
+			"```bash a\nping -c 2 b\n```",
+			blast(1000),
+			blast(11000),
+		].join("\n\n"),
+	);
+	const run = async (i: number) => {
+		await page.locator(".run").nth(i).click();
+		await expect(page.locator(".feedback").nth(i).getByLabel("Run details")).toHaveText("✓", { timeout: 200000 });
+	};
+	const packets = page.locator('.window[aria-label^="Packets"] pre');
+	const show = async () => {
+		await page.locator(".feedback").nth(1).getByLabel("Result actions").click();
+		await page.getByRole("button", { name: "Show packets" }).click();
+	};
+	for (const i of [0, 1, 2]) await run(i);
+	await show();
+	await expect(packets).toContainText("ICMP");
+	await expect(packets).not.toContainText("expired");
+	await page.getByLabel("Close").click();
+	await run(3);
+	await show();
+	await expect(packets).toContainText("This interval has expired");
+	await expect(packets).not.toContainText("ICMP");
 });
 test("Verify fails when a required assignment was only made manually", async ({ page }) => {
 	page.on("dialog", (d) => d.accept());
