@@ -22,6 +22,7 @@ import {
 	type SessionId,
 	type StopHow,
 } from "../model/index.ts";
+import { type BlockResult, blockOutput, type Submission } from "./block.ts";
 import type { Clock } from "./clock.ts";
 import type { Fabric, FabricEvents } from "./fabric.ts";
 import type { LinkTarget } from "./machine-link.ts";
@@ -44,6 +45,7 @@ export class ExecRefused extends Error {
 }
 
 export interface Engine {
+	block(request: Submission): Promise<BlockResult>;
 	run(effect: Effect): void;
 	readonly exec: ExecPort;
 	readonly files: FilePort;
@@ -118,6 +120,8 @@ interface Job {
 
 /** An injected line, from the call to its result. */
 interface Injection {
+	readonly staging?: boolean;
+	bytes?(data: Uint8Array): void;
 	/** The shell reported a command finished. It is this line's only once the line has been typed. */
 	finish(exitCode: number | null): void;
 	fail(reason: unknown): void;
@@ -222,6 +226,7 @@ export function createEngine(deps: EngineDeps): Engine {
 		const s = sessions.get(session);
 		if (!s) return;
 		s.quietSince = null;
+		s.injection?.bytes?.(bytes);
 		const events = s.screen.write(bytes);
 		// A prompt that a guest prints as it goes down is not one to type at.
 		if (vms.get(s.machine)?.phase !== "ending") shellEvents(s, events);
@@ -236,6 +241,7 @@ export function createEngine(deps: EngineDeps): Engine {
 
 	/** What the session's terminal sends, from the person or answering the guest. */
 	const typed = (s: SessionEntry, data: string) => {
+		if (s.injection?.staging) return;
 		if (s.state === "opening") {
 			s.typedAhead.push(data);
 			return;
@@ -702,9 +708,88 @@ export function createEngine(deps: EngineDeps): Engine {
 			});
 		},
 	};
+	function block({ session, body, language, signal, stream }: Submission): Promise<BlockResult> {
+		return new Promise((resolve, reject) => {
+			const s = sessions.get(session);
+			const refused = refusal(s, session);
+			const entry = s && vms.get(s.machine);
+			if (!s || !entry || refused) throw refused;
+			signal.throwIfAborted();
+			if (body.includes("\0")) throw new Error("A shell cell cannot contain NUL.");
+			const id = crypto.randomUUID();
+			const path = `/tmp/.unlab-${id}`;
+			const capture = blockOutput(id, entry.promptToken, stream);
+			const start = now();
+			let sent = false;
+			function over() {
+				signal.removeEventListener("abort", abort);
+				if (s?.injection === job) s.injection = null;
+			}
+			function abort() {
+				if (sent && s && entry && readyVm(s.machine) === entry.vm) send(s, entry.vm, "\x03");
+				job.fail(signal.reason);
+			}
+			const job: Injection = {
+				get staging() {
+					return !sent;
+				},
+				bytes: capture.write,
+				finish(exitCode) {
+					if (!sent) return;
+					over();
+					try {
+						const { pid, interpreter, output, truncated } = capture.finish();
+						if (language === "bash" && interpreter !== "bash")
+							throw new Error(`Found ${interpreter}. Choose Bash or use sh.`);
+						if (exitCode === null) throw new Error("Unknown exit status. Check the terminal.");
+						resolve({
+							generation: `${entry.attempt}:${session}:${pid}`,
+							interpreter,
+							output,
+							truncated,
+							exitCode,
+							lastLine: lastLineOf(output),
+							ms: Math.round(now() - start),
+						});
+					} catch (error) {
+						reject(error);
+					}
+				},
+				fail(reason) {
+					over();
+					reject(reason);
+				},
+			};
+			s.injection = job;
+			signal.addEventListener("abort", abort, { once: true });
+			// Source one private file in the existing shell. Unlink it while still open.
+			const script = [
+				`command rm -f ${path}`,
+				'if [ -n "${BASH_VERSION-}" ]; then',
+				`printf '\\036${id}:%s:bash\\037' "$$"`,
+				"else",
+				`printf '\\036${id}:%s:sh\\037' "$$"`,
+				...(language === "bash" ? ["return 126"] : []),
+				"fi",
+				body.replaceAll("\r\n", "\n"),
+			].join("\n");
+			files
+				.write(s.machine, { path, text: script, mode: "600", owner: "user" }, signal)
+				.then((outcome) => {
+					if (s.injection !== job) return;
+					if (outcome.kind !== "written") throw new Error(outcome.reason);
+					if (readyVm(s.machine) !== entry.vm || s.screen.shell !== "prompt" || s.drafting)
+						throw new Error("The shell changed before submission.");
+					sent = true;
+					send(s, entry.vm, `. ${path}\r`);
+				})
+				.catch(job.fail);
+		});
+	}
 
 	return {
 		run,
+		block,
 		exec,
 		files,
 		screens,

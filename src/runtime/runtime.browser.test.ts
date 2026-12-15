@@ -249,48 +249,60 @@ test.skipIf(!manifest?.distros.some((d) => d.name === "debian"))(
 				}
 				const screen = engine.screens.get(id);
 				if (!screen) throw Error("missing screen");
-				// Observe bytes before the DOM renderer exists. The normal line mark needs a mounted screen.
-				const write = screen.write.bind(screen);
 				let raw = "";
-				const decoder = new TextDecoder();
-				screen.write = (bytes) => {
-					raw += decoder.decode(bytes, { stream: true });
-					return write(bytes);
-				};
 				const cell = async (body: string, status = 0) => {
 					raw = "";
-					const line =
-						"printf '\\036'; eval $'" +
-						body.replaceAll("\\", "\\\\").replaceAll("'", "\\'").replaceAll("\n", "\\n") +
-						"'";
-					const result = await engine.exec.inject(id, line, "bar", AbortSignal.timeout(15000));
+					const result = await engine.block({
+						session: id,
+						body,
+						language: "bash",
+						signal: AbortSignal.timeout(15000),
+						stream: (t) => {
+							raw = t;
+						},
+					});
 					expect(result.exitCode).toBe(status);
-					expect(raw).toContain("\x1e");
-					return raw.split("\x1e").at(-1)?.split("\x1b]133;D")[0];
+					expect(result.interpreter).toBe("bash");
+					return result.output;
 				};
 				const identity = await cell('echo "$BASH_VERSION pid=$$ peer=$peer"; peer=server\nf(){ echo ok; }\ncd /tmp');
-				expect(identity).toMatch(/^\d+\.\S+ pid=\d+ peer=\r\n/);
-				expect(await cell('echo "$peer"; f; pwd; false', 1)).toContain("server\r\nok\r\n/tmp");
-				expect(await cell("for i in a b; do\n echo \"$i\"\ndone\ncat <<'EOF'\n$peer\nEOF")).toContain(
-					"a\r\nb\r\n$peer",
-				);
+				expect(identity).toMatch(/^\d+\.\S+ pid=\d+ peer=$/);
+				expect(await cell('echo "$peer"; f; pwd; false', 1)).toContain("server\nok\n/tmp");
+				expect(await cell("for i in a b; do\n echo \"$i\"\ndone\ncat <<'EOF'\n$peer\nEOF")).toContain("a\nb\n$peer");
 				const host = pane();
 				await screen.mount(host);
 				screen.setFocused(true);
 				raw = "";
 				await userEvent.keyboard("peer=router{Enter}");
-				await expect.poll(() => raw).toContain("\x1b]133;D;0;");
+				await expect.poll(() => screen.readText()).toContain("peer=router");
 				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
 				screen.setVisible(false);
 				expect(await cell('echo "$peer"')).toContain("router");
 				screen.setVisible(true);
 				screen.setFocused(true);
 				const reading = cell('echo waiting; read answer\necho "received=$answer"');
-				await expect.poll(() => raw).toContain("\x1ewaiting\r\n");
+				await expect.poll(() => raw, { timeout: 5000 }).toContain("waiting");
+				await expect(cell("echo conflict")).rejects.toThrow("running");
 				await userEvent.keyboard("keyboard{Enter}");
 				expect(await reading).toContain("received=keyboard");
 				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
 				expect(await cell('echo "$BASH_VERSION pid=$$ peer=$peer"')).toEqual(identity?.replace("peer=", "peer=router"));
+				const interrupt = new AbortController();
+				raw = "";
+				const task = engine.block({
+					session: id,
+					body: "echo started; sleep 60",
+					language: "bash",
+					signal: interrupt.signal,
+					stream: (t) => {
+						raw = t;
+					},
+				});
+				await expect.poll(() => raw, { timeout: 5000 }).toContain("started");
+				interrupt.abort(new Error("Interrupted"));
+				await expect(task).rejects.toThrow("Interrupted");
+				await expect.poll(() => screen.shell, { timeout: 5000 }).toBe("prompt");
+				expect(await cell("echo recovered")).toBe("recovered");
 			}
 		} finally {
 			engine.dispose();
