@@ -1,3 +1,4 @@
+import { button, el } from "./dom.ts";
 import type { Cell } from "./source.ts";
 
 export interface ReviewRequest {
@@ -26,4 +27,26 @@ export function reviewText({ scope, origin, cells }: ReviewRequest): string {
 		`${runs.length} runnable · Ignored: ${ignored.join(", ") || "none"}`,
 		runs.map((cell) => `${cell.info}\n${cell.code}`).join("\n\n"),
 	].join("\n\n");
+}
+
+/** Asks in a dialog that scrolls, so the reader sees all of what they approve however long it is. */
+export function dialogReviewer(host: HTMLElement): Reviewer {
+	return (request) => {
+		const panel = el("dialog", "review");
+		panel.setAttribute("aria-label", "Review commands");
+		const answer = Promise.withResolvers<boolean>();
+		panel.append(
+			el("h2", "", "Review commands"),
+			el("pre", "", reviewText(request)),
+			button("Cancel", "Cancel", () => panel.close()),
+			button("Run", "Run reviewed commands", () => panel.close("run"), "accent"),
+		);
+		panel.onclose = () => {
+			answer.resolve(panel.returnValue === "run");
+			panel.remove();
+		};
+		host.append(panel);
+		panel.showModal();
+		return answer.promise;
+	};
 }

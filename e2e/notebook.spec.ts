@@ -15,6 +15,11 @@ async function open(page: Page, name: string, source?: string) {
 	);
 	await expect(page).toHaveURL(/draft=/);
 }
+/** Answers yes to every confirmation the browser shows, and approves every review of commands as it comes up. */
+async function approve(page: Page) {
+	page.on("dialog", (d) => d.accept());
+	await page.addLocatorHandler(page.getByRole("button", { name: "Run reviewed commands" }), (run) => run.click());
+}
 /** Serve the build as a static host does, without COOP or COEP: the file, the file with .html, the folder's index.html, then `fallback` or 404. */
 async function staticHost(fallback?: string) {
 	const types: Record<string, string> = {
@@ -67,7 +72,7 @@ test("the Notebook opens at /notebook/ with its isolation and images", async ({ 
 			body: "```unlab\nls\n```\n",
 		}),
 	);
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	try {
 		await page.goto(`${host.url}/notebook/?url=${encodeURIComponent(remote)}`);
 		await expect(page.getByRole("button", { name: "File menu" })).toBeVisible();
@@ -176,11 +181,7 @@ test("Undo steps back one group of changes and keeps the typing before it", asyn
 	}
 });
 test("a click that follows a prose edit lands on what was clicked", async ({ page }) => {
-	let reviews = 0;
-	page.on("dialog", (dialog) => {
-		reviews++;
-		void dialog.dismiss();
-	});
+	const review = page.getByRole("dialog", { name: "Review commands" });
 	const example = async (body: string) => {
 		await page.keyboard.press("Control+End");
 		for (const line of ["", "", "```text", body, "```"]) {
@@ -193,7 +194,12 @@ test("a click that follows a prose edit lands on what was clicked", async ({ pag
 	await page.getByText("Intro text.").click();
 	await example("one");
 	await page.getByLabel("Run cell").click();
-	await expect.poll(() => reviews).toBe(1);
+	await expect(review.locator("pre")).toHaveText(
+		/^Run cell\n\nFile · click\.unlab\.md\n\n.*\n\n1 runnable · Ignored: none\n\nunlab\nhelp$/,
+	);
+	await review.getByRole("button", { name: "Cancel" }).click();
+	await expect(review).toHaveCount(0);
+	await expect(page.locator(".result")).toHaveCount(0);
 	await expect(page.getByText("one", { exact: true })).toBeVisible();
 
 	await page.getByText("After").click();
@@ -266,7 +272,7 @@ test("typing at an edge of prose leaves the neighbouring commands intact", async
 	await expect.poll(() => saved(page)).toBe("```unlab\nhelp\n```\n\nend");
 });
 test("working run and Verify use independent Debian guests", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await expect(page.locator(".run")).toHaveCount(3);
 	await page.getByLabel("Run all").click();
@@ -285,7 +291,7 @@ test("working run and Verify use independent Debian guests", async ({ page }) =>
 	await expect(page.locator(".result").last()).toContainText("Failed");
 });
 test("keys typed as soon as a terminal opens reach its shell", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.locator(".run").first().click();
 	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 60000 });
@@ -299,7 +305,7 @@ test("keys typed as soon as a terminal opens reach its shell", async ({ page }) 
 });
 test("Show packets keeps a run's packets until the capture drops them", async ({ page }) => {
 	test.setTimeout(300000);
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	const blast = (count: number) => `\`\`\`bash a\nfor i in $(seq ${count}); do echo x >/dev/udp/b/9; done\n\`\`\``;
 	await open(
 		page,
@@ -331,7 +337,7 @@ test("Show packets keeps a run's packets until the capture drops them", async ({
 	await expect(packets).not.toContainText("ICMP");
 });
 test("Verify fails when a required assignment was only made manually", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "terminal-only");
 	await page.getByLabel("More options").click();
 	await page.getByRole("button", { name: "Verify", exact: true }).click();
@@ -355,12 +361,11 @@ test("remote source is inert, reviewed, edited and restored without refetch", as
 	await expect(page).toHaveURL(/draft=/);
 	await expect(page.locator(".result")).toHaveCount(0);
 	expect(requests.some((r) => r.endsWith("/pixel"))).toBe(false);
-	const dialog = page.waitForEvent("dialog");
-	const running = page.getByLabel("Run cell").click();
-	const review = await dialog;
-	expect(review.message()).toContain(remote);
-	await review.dismiss();
-	await running;
+	await page.getByLabel("Run cell").click();
+	const review = page.getByRole("dialog", { name: "Review commands" });
+	await expect(review).toContainText(remote);
+	await review.getByRole("button", { name: "Cancel" }).click();
+	await expect(review).toHaveCount(0);
 	await page.getByLabel("Edit command").fill("topology");
 	await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 	await page.reload();
@@ -381,7 +386,7 @@ test("copy actions say when the browser refuses the clipboard", async ({ page })
 			body: "```unlab\nls\n```\n",
 		}),
 	);
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await page.goto(`/notebook?url=${encodeURIComponent(remote)}`);
 	await expect(page).toHaveURL(/draft=/);
 	await page.getByLabel("More options").click();
@@ -407,7 +412,7 @@ test("Neighbors document fits desktop and narrow screens", async ({ page }) => {
 });
 
 test("a machine's name takes the machine's color once the lab has it, whatever the name", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(
 		page,
 		"hues",
@@ -437,7 +442,7 @@ test("a machine's name takes the machine's color once the lab has it, whatever t
 });
 test("Two crossings verifies and replays an edited delay, then exports only source", async ({ page }) => {
 	test.setTimeout(240000);
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "two-crossings");
 	await page.getByLabel("More options").click();
 	await page.getByRole("button", { name: "Verify", exact: true }).click();
@@ -607,7 +612,7 @@ test("invalid and empty documents never pass Verify", async ({ page }) => {
 
 test("a verifier waiting for terminal input expires and releases its lab", async ({ page }) => {
 	test.setTimeout(280000);
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.getByLabel("Edit command").nth(1).fill("read answer");
 	await page.getByLabel("More options").click();
@@ -624,7 +629,7 @@ test("a verifier waiting for terminal input expires and releases its lab", async
 
 const stubborn = "(trap '' INT; echo started; sleep 6; echo finished)";
 test("Interrupt reports once the prompt returns and keeps the output of a job that ignores it", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(
 		page,
 		"interrupts",
@@ -656,7 +661,7 @@ test("Interrupt reports once the prompt returns and keeps the output of a job th
 	}
 });
 test("Stop ends Run all at once and leaves an interrupted job to settle", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(
 		page,
 		"stop",
@@ -678,7 +683,7 @@ test("Stop ends Run all at once and leaves an interrupted job to settle", async 
 	await expect(page.locator(".result")).toHaveCount(2);
 });
 test("cancelling Verify does not wait for a job that ignores the interrupt", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(
 		page,
 		"verify-stop",
@@ -693,7 +698,7 @@ test("cancelling Verify does not wait for a job that ignores the interrupt", asy
 });
 
 test("truncated shell output retains failure and permits a subsequent run", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.getByLabel("Edit command").nth(1).fill("printf '%270000s' x; false");
 	await page.getByLabel("Run all").click();
@@ -706,7 +711,7 @@ test("truncated shell output retains failure and permits a subsequent run", asyn
 });
 
 test("moving a pending command during replay prevents later submissions", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.getByLabel("Edit command").nth(1).fill("echo waiting; sleep 5");
 	await page.getByLabel("Run all").click();
@@ -719,7 +724,7 @@ test("moving a pending command during replay prevents later submissions", async 
 	await expect(page.locator(".result").last()).toContainText("waiting");
 });
 test("a cell moved while it runs takes its output with it and stays busy", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(
 		page,
 		"moving",
@@ -751,7 +756,7 @@ test("a cell moved while it runs takes its output with it and stays busy", async
 	await expect(page.getByRole("status")).toContainText("Run 2 ·");
 });
 test("a result stays with its cell when the document has a twin of it and gains a block", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "twins", ["Twins.", "```unlab\nls\n```", "```unlab\nls\n```"].join("\n\n"));
 	await page.locator(".run").nth(1).click();
 	await expect(page.locator(".feedback").nth(1).getByLabel("Run details")).toBeVisible({ timeout: 30000 });
@@ -763,7 +768,7 @@ test("a result stays with its cell when the document has a twin of it and gains 
 	await expect(page.locator(".result")).toHaveCount(1);
 });
 test("Undo brings a deleted cell back with its result", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "undelete", ["Keep.", "```unlab\nls\n```", "```unlab\nhelp\n```"].join("\n\n"));
 	await page.locator(".run").first().click();
 	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 30000 });
@@ -778,7 +783,7 @@ test("Undo brings a deleted cell back with its result", async ({ page }) => {
 	await expect(page.locator(".feedback").first().getByLabel("Run details")).toBeVisible();
 });
 test("during Run all, More options watches and exports but leaves the lab and document alone", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.getByLabel("Edit command").nth(1).fill("echo waiting; sleep 8; peer=server");
 	await page.getByLabel("Run all").click();
@@ -805,7 +810,7 @@ test("during Run all, More options watches and exports but leaves the lab and do
 });
 
 test("restart during a submission discards old results before reusing a name", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.locator(".run").first().click();
 	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 60000 });
@@ -823,7 +828,7 @@ test("restart during a submission discards old results before reusing a name", a
 });
 
 test("Restart and run all takes the results of the discarded lab off the page", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.getByLabel("Run all").click();
 	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 60000 });
@@ -868,7 +873,7 @@ test.describe("touch authoring", () => {
 });
 
 test("appearance changes retain a terminal, minimized tool and working shell", async ({ page }) => {
-	page.on("dialog", (d) => d.accept());
+	await approve(page);
 	await open(page, "reproducible");
 	await page.getByLabel("Run all").click();
 	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 60000 });

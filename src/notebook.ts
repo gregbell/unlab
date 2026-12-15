@@ -14,7 +14,6 @@ import {
 	menu,
 	type NotebookServices,
 	notebookEditor,
-	type ReviewRequest,
 	type RunRecord,
 	type VerifyReport,
 } from "./ui/index.ts";
@@ -32,10 +31,10 @@ export async function openNotebook({ labs }: NotebookServices) {
 		createResultBook,
 		createVerifier,
 		createWorkingSession,
+		dialogReviewer,
 		drawResult,
 		editor,
 		floatingTools,
-		reviewText,
 		verifySummary,
 		verifyText,
 	} = await notebookEditor();
@@ -418,26 +417,6 @@ export async function openNotebook({ labs }: NotebookServices) {
 					}),
 		});
 	}
-	async function review(request: ReviewRequest) {
-		const message = reviewText(request);
-		if (message.length < 1200) return confirm(message);
-		// Native confirmation text can be truncated. Keep long reviews fully scrollable.
-		const panel = el("dialog", "review");
-		const answer = Promise.withResolvers<boolean>();
-		panel.append(
-			el("h2", "", "Review commands"),
-			el("pre", "", message),
-			button("Cancel", "Cancel", () => panel.close()),
-			button("Run", "Run reviewed commands", () => panel.close("run"), "accent"),
-		);
-		panel.onclose = () => {
-			answer.resolve(panel.returnValue === "run");
-			panel.remove();
-		};
-		root.append(panel);
-		panel.showModal();
-		return answer.promise;
-	}
 	let colored = "";
 	/** Draws the machine names again when the lab gained or lost a machine. */
 	function recolor() {
@@ -463,6 +442,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 		if (dirty) await flush();
 		return draft.revision;
 	};
+	const review = dialogReviewer(root);
 	const session = createWorkingSession({
 		labs,
 		document: doc,
