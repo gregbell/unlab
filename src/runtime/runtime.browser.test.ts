@@ -9,8 +9,10 @@ import { createCaptureLog } from "../capture/index.ts";
 import type { BootConfig, Effect, HostEntry, RuntimeEvent } from "../model/index.ts";
 import { parseSessionId } from "../model/index.ts";
 import { defaultAddress, macStr, nodeMac } from "../net/index.ts";
+import { sweepDisks } from "./disk-stores.ts";
 import type { DistroManifest } from "./image.ts";
 import { createRuntime } from "./runtime.ts";
+import { reclaimTemporaryDisks, reserveTemporaryDisks } from "./temporary-disks.ts";
 
 const manifest: DistroManifest | null = await fetch("/distros/distros.json")
 	.then((r) => (r.ok ? r.json() : null))
@@ -35,7 +37,7 @@ const config = (n: number): BootConfig => ({
 	hosts: HOSTS,
 });
 
-function lab() {
+function lab(scope?: string) {
 	if (!manifest) throw new Error("No mirrored images. Run: npm run distros alpine");
 	const t0 = performance.now();
 	const now = () => performance.now() - t0;
@@ -43,6 +45,7 @@ function lab() {
 	const waiting = new Set<() => void>();
 	const capture = createCaptureLog({ now, schedule: (fn) => requestAnimationFrame(fn) });
 	const engine = createRuntime({
+		scope,
 		store: {
 			dispatchRuntime(e) {
 				events.push(e);
@@ -295,3 +298,95 @@ test.skipIf(!manifest?.distros.some((d) => d.name === "debian"))(
 	},
 	120000,
 );
+
+test.skipIf(!haveImage)(
+	"desktop and two temporary labs isolate identical machine names",
+	async () => {
+		const open = async (temporary: boolean) => {
+			const owner = temporary ? await reserveTemporaryDisks() : undefined;
+			const { engine, run, until } = lab(owner?.id);
+			const close = async () => {
+				await engine.shutdown();
+				await owner?.dispose();
+			};
+			try {
+				run(
+					{ type: "screen/create", session: "node1:console" },
+					{ type: "port/attach", port: port0(1), machine: "node1", nic: 0 },
+					{ type: "vm/boot", machine: "node1", attempt: 1, config: config(1) },
+				);
+				await until("boot", (e) => e.type === "vm/ready");
+				const check = async (line: string) =>
+					(await engine.exec.inject("node1:console", line, "bar", AbortSignal.timeout(10000))).exitCode;
+				return { owner, check, close, engine };
+			} catch (error) {
+				await close();
+				throw error;
+			}
+		};
+		const labs = [];
+		try {
+			for (const name of ["desktop", "working", "verify"]) {
+				const current = await open(name !== "desktop");
+				labs.push(current);
+				expect(await current.check(`echo ${name} > ~/identity`)).toBe(0);
+			}
+			const [desktop, working, verify] = labs;
+			expect(() => working.engine.link(null)).toThrow("CLI");
+			await reclaimTemporaryDisks();
+			await sweepDisks(() => false);
+			const names = await indexedDB.databases();
+			for (const current of [working, verify])
+				expect(names.some((db) => db.name?.includes(String(current.owner?.id)))).toBe(true);
+			await working.close();
+			await working.close();
+			expect((await indexedDB.databases()).some((db) => db.name?.includes(String(working.owner?.id)))).toBe(false);
+			const fresh = await open(true);
+			labs.push(fresh);
+			expect(await fresh.check("test ! -e ~/identity")).toBe(0);
+			expect(await desktop.check('test "$(cat ~/identity)" = desktop')).toBe(0);
+			expect(await verify.check('test "$(cat ~/identity)" = verify')).toBe(0);
+		} finally {
+			await Promise.all(labs.map((l) => l.close()));
+		}
+	},
+	120000,
+);
+
+test("failed temporary startup leaves no owner or disk and sweeping skips active owners", async () => {
+	const owner = await reserveTemporaryDisks();
+	const name = `kwdisk:nb.${owner.id}.unlab-node1-v1`;
+	try {
+		await new Promise<void>((resolve, reject) => {
+			const request = indexedDB.open(name);
+			request.onsuccess = () => {
+				request.result.close();
+				resolve();
+			};
+			request.onerror = () => reject(request.error);
+		});
+		await sweepDisks(() => true);
+		await reclaimTemporaryDisks();
+		expect((await indexedDB.databases()).some((db) => db.name === name)).toBe(true);
+		if (!manifest) throw new Error("Missing manifest");
+		const failed = lab(owner.id);
+		try {
+			failed.run(
+				{ type: "screen/create", session: "node1:console" },
+				{
+					type: "vm/boot",
+					machine: "node1",
+					attempt: 1,
+					config: { ...config(1), spec: { ...config(1).spec, image: "missing" } },
+				},
+			);
+			await failed.until("boot failure", (e) => e.type === "vm/failed", 10000);
+		} finally {
+			await failed.engine.shutdown();
+		}
+	} finally {
+		await owner.dispose();
+	}
+	expect((await indexedDB.databases()).some((db) => db.name === name)).toBe(false);
+	expect((await navigator.locks.query()).held?.some((lock) => lock.name?.includes(owner.id))).toBe(false);
+});

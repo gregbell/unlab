@@ -15,4 +15,5 @@ export type { LineMark, Screen, ScreenIo, Screens } from "./screens.ts";
 export type { ShellEvent, ShellPhase } from "./shell-tracker.ts";
 export type { RuntimeReads } from "./switchboard.ts";
 export { startTailcat } from "./tailcat.ts";
+export { reclaimTemporaryDisks, reserveTemporaryDisks } from "./temporary-disks.ts";
 export { BODY_PADDING, ROW_HEIGHT_PX } from "./theme.ts";
