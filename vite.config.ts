@@ -29,7 +29,8 @@ function originTrials(): Plugin {
 
 /**
  * GitHub Pages has no single-page fallback, but it serves /notebook from
- * notebook.html. The Notebook is the same page, routed by its path.
+ * notebook.html and /notebook/ from notebook/index.html. The Notebook is the
+ * same page, routed by its path.
  */
 function notebookPage(): Plugin {
 	return {
@@ -39,7 +40,8 @@ function notebookPage(): Plugin {
 		generateBundle(_, bundle) {
 			const index = bundle["index.html"];
 			if (index?.type !== "asset") throw new Error("The build has no index.html to serve as notebook.html.");
-			this.emitFile({ type: "asset", fileName: "notebook.html", source: index.source });
+			for (const fileName of ["notebook.html", "notebook/index.html"])
+				this.emitFile({ type: "asset", fileName, source: index.source });
 		},
 	};
 }

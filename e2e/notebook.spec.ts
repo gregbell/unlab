@@ -42,14 +42,17 @@ async function staticHost(fallback?: string) {
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() };
 }
-test("a static host without a fallback, like GitHub Pages, serves the built Notebook at /notebook", async ({
+test("a static host without a fallback, like GitHub Pages, serves the built Notebook at /notebook and /notebook/", async ({
 	page,
 }) => {
 	const host = await staticHost();
 	try {
-		await page.goto(`${host.url}/notebook`);
-		await expect(page.getByRole("button", { name: "File menu" })).toBeVisible();
-		await expect(page).toHaveTitle("Notebook · unLAB");
+		for (const path of ["/notebook", "/notebook/"]) {
+			await page.goto(host.url + path);
+			await expect(page.getByRole("button", { name: "File menu" })).toBeVisible();
+			await expect(page).toHaveTitle("Notebook · unLAB");
+			await expect(page).toHaveURL(`${host.url}/notebook`);
+		}
 	} finally {
 		host.close();
 	}
