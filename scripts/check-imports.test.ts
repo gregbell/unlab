@@ -68,6 +68,15 @@ describe("checkImports", () => {
 		]);
 	});
 
+	it("refuses a file in no layer, so that none goes unchecked", () => {
+		const root = file("src/exercise-lab.ts", `import { startTailcat } from "./runtime/tailcat.ts";`);
+		const folder = file("src/lessons/plan.ts");
+		expect(checkImports([root, folder])).toEqual([
+			expect.objectContaining({ file: "src/exercise-lab.ts", reason: expect.stringContaining("in no layer") }),
+			expect.objectContaining({ file: "src/lessons/plan.ts", reason: expect.stringContaining("in no layer") }),
+		]);
+	});
+
 	it("covers dynamic imports as value imports", () => {
 		const v = checkImports([file("src/ui/desktop/desktop.ts", `void import("../../runtime/index.ts");`)]);
 		expect(v).toEqual([expect.objectContaining({ reason: "ui may not import runtime" })]);
