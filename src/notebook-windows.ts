@@ -1,8 +1,7 @@
 import type { CaptureRow, CaptureView } from "./capture/index.ts";
 import { addressOf, heldPorts, machineList, PORTS, type SessionId } from "./model/index.ts";
 import { ip4str } from "./net/index.ts";
-import type { NotebookLab } from "./notebook-lab.ts";
-import { button, el } from "./ui/index.ts";
+import { button, el, type NotebookLab } from "./ui/index.ts";
 
 export function topology(lab: NotebookLab) {
 	return machineList(lab.store.state)
@@ -40,7 +39,7 @@ export function windows(layer: HTMLElement, tell: (text: string) => void) {
 		const previous = tools.get(title);
 		if (previous) return previous();
 		const origin = document.activeElement;
-		const screen = session && lab.engine.screens.get(session);
+		const screen = session && lab.terminal(session);
 		if (session && !screen) throw new Error(`${session} is unavailable. Start the machine first.`);
 		const panel = el("aside", "window"),
 			bar = el("div", "titlebar"),

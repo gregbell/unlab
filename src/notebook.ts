@@ -3,10 +3,8 @@ import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
 import { machineList, parseSessionId, type SessionId } from "./model/index.ts";
-import { createNotebookLab, type NotebookLab } from "./notebook-lab.ts";
-import { runCell } from "./notebook-run.ts";
+import { type Attendant, runCell } from "./notebook-run.ts";
 import { networkFigure, windows } from "./notebook-windows.ts";
-import type { DistroManifest } from "./runtime/index.ts";
 import {
 	button,
 	type Cell,
@@ -14,7 +12,10 @@ import {
 	download,
 	type Execution,
 	el,
+	type LabId,
 	menu,
+	type NotebookLab,
+	type NotebookServices,
 	notebookEditor,
 	type Settling,
 } from "./ui/index.ts";
@@ -32,7 +33,7 @@ interface Result {
 	execution: Execution;
 	start: number;
 	end: number;
-	lab: string;
+	lab: LabId;
 	controller?: AbortController;
 	figure?: HTMLElement;
 }
@@ -45,7 +46,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal) {
 		void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
 	});
 }
-export async function openNotebook(load: () => Promise<DistroManifest>) {
+export async function openNotebook({ labs }: NotebookServices) {
 	const {
 		drafts,
 		newDraft,
@@ -512,21 +513,17 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		return answer.promise;
 	}
 	async function working() {
-		opening ??= load()
-			.then((manifest) =>
-				createNotebookLab(manifest, tell, {
-					show(session) {
-						if (lab) tools.show(lab, session ?? "Packets", session ? parseSessionId(session)?.session : undefined);
-					},
-					download(name, mime, bytes) {
-						const save = button(`Download ${name}`, `Download ${name}`, () => {
-							download(name, mime, bytes);
-							save.remove();
-						});
-						downloads.append(save);
-					},
-				}),
-			)
+		opening ??= labs
+			.open({
+				announce: tell,
+				download(name, mime, bytes) {
+					const save = button(`Download ${name}`, `Download ${name}`, () => {
+						download(name, mime, bytes);
+						save.remove();
+					});
+					downloads.append(save);
+				},
+			})
 			.catch((e) => {
 				opening = undefined;
 				throw e;
@@ -534,6 +531,12 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		lab = await opening;
 		return lab;
 	}
+	const attendant: Attendant = {
+		confirm: (question) => confirm(question),
+		show(session) {
+			if (lab) tools.show(lab, session ?? "Packets", session);
+		},
+	};
 	function markHistory(from: number) {
 		for (const [index, r] of results) {
 			if (index >= from && !r.historical) {
@@ -597,6 +600,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 					refresh(i);
 				},
 				stillCurrent,
+				attendant,
 			}).catch(
 				(e: unknown): Settling => ({
 					kind: "shell",
@@ -632,12 +636,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			}
 			if (lab === current) {
 				for (const [index, old] of results) {
-					if (
-						old.session &&
-						old.generation &&
-						!old.gone &&
-						old.generation !== current.engine.shellGeneration(old.session)
-					) {
+					if (old.session && old.generation && !old.gone && old.generation !== current.shellGeneration(old.session)) {
 						old.gone = true;
 						refresh(index);
 					}
@@ -718,16 +717,19 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				paper.setAttribute("aria-busy", "true");
 				update();
 			}
-			const manifest = await load();
-			controller.signal.throwIfAborted();
 			if (clean) {
-				const meta = manifest as DistroManifest & { unkernel?: string; distros: readonly { image?: string }[] };
+				const { kernel, unkernel, images } = await labs.environment();
+				controller.signal.throwIfAborted();
 				report.push(
-					`Revision ${revision} · ${runs.length} cells · unkernel ${meta.unkernel ?? "local"} · ${manifest.kernel.name}\n${meta.distros.map((d) => ("image" in d ? d.image : d.name)).join(", ")}`,
+					`Revision ${revision} · ${runs.length} cells · unkernel ${unkernel} · ${kernel}\n${images.join(", ")}`,
 				);
+				current = await labs.open();
+			} else {
+				current = await working();
+				const lease = current.reserveInput();
+				if ("refused" in lease) throw new Error(lease.refused);
+				release = lease.release;
 			}
-			current = clean ? await createNotebookLab(manifest, () => {}) : await working();
-			if (!clean) release = current.engine.reserveInput();
 			for (const [index, { cell, i }] of runs.entries()) {
 				controller.signal.throwIfAborted();
 				if (!clean && edits !== reviewedEdits) throw new Error("Source changed. Replay stopped.");

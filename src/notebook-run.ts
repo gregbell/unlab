@@ -1,7 +1,7 @@
 import { runConfirmed } from "./commands/approval.ts";
 import { isLineError } from "./commands/index.ts";
-import type { NotebookLab } from "./notebook-lab.ts";
-import type { Cell, LinesOutcome, Settling } from "./ui/index.ts";
+import type { SessionId } from "./model/index.ts";
+import type { Cell, LinesOutcome, NotebookLab, Settling } from "./ui/index.ts";
 
 export interface CellRun {
 	readonly signal: AbortSignal;
@@ -10,13 +10,21 @@ export interface CellRun {
 	readonly stream?: (text: string) => void;
 	/** Asked before each Lab Command line. False stops the cell there. */
 	readonly stillCurrent?: () => boolean;
+	/** The person at the page. Without one, a line that needs a yes is refused and no window opens. */
+	readonly attendant?: Attendant;
+}
+
+export interface Attendant {
+	confirm(question: string): boolean;
+	/** Shows a session's terminal, or the packets when none is named. */
+	show(session?: SessionId): void;
 }
 
 const active = new WeakSet<NotebookLab>();
 
 /** Runs one cell and says what became of it. A stop, a refusal and a failure are all answers, never rejections. */
 export async function runCell(lab: NotebookLab, cell: Cell, run: CellRun): Promise<Settling> {
-	const signal = AbortSignal.any([run.signal, lab.signal]);
+	const signal = AbortSignal.any([run.signal, lab.lifetime]);
 	if (cell.kind !== "run")
 		return {
 			kind: "lines",
@@ -56,20 +64,22 @@ async function lines(lab: NotebookLab, cell: Cell, signal: AbortSignal, run: Cel
 			if (isLineError(parsed)) return rejected(parsed.message);
 			if (!lab.commands.registry.find(parsed.verb)?.inNotebooks)
 				return rejected(`${parsed.verb} is unavailable in Notebooks.`);
-			if (parsed.danger && !lab.actions) return rejected(`Confirmation required for ${parsed.verb}.`);
+			const { attendant } = run;
+			if (parsed.danger && !attendant) return rejected(`Confirmation required for ${parsed.verb}.`);
 			if (!submitted) run.submitted?.();
 			submitted = true;
 			const context = { source: "bar", signal, waitForCompletion: true, unattended: true } as const;
-			const result = await runConfirmed(parsed, lab.store.state, context, (q) => window.confirm(q)).catch(
-				(error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+			const ask = (question: string) => attendant?.confirm(question) ?? false;
+			const result = await runConfirmed(parsed, lab.store.state, context, ask).catch((error: unknown) =>
+				error instanceof Error ? error : new Error(String(error)),
 			);
 			if (signal.aborted && result instanceof Error) return { kind: "stopped" };
 			if (result instanceof Error) return rejected(result.message);
 			if (result.kind === "failed") return rejected(result.error.message);
-			if (parsed.verb === "capture") lab.actions?.show();
+			if (parsed.verb === "capture") attendant?.show();
 			if (parsed.verb === "focus") {
 				const { keyboard, machines } = lab.store.state;
-				if (keyboard.kind === "pane") lab.actions?.show(machines[keyboard.machine]?.activeSession);
+				if (keyboard.kind === "pane") attendant?.show(machines[keyboard.machine]?.activeSession);
 			}
 			if (result.kind === "visible") printed.push(result.text);
 			else {

@@ -1,17 +1,17 @@
 import { afterEach, expect, test } from "vitest";
 import type { SessionId } from "./model/index.ts";
-import type { NotebookLab } from "./notebook-lab.ts";
 import { windows } from "./notebook-windows.ts";
+import type { NotebookLab } from "./ui/index.ts";
 
 const session = "client:console" as SessionId;
 const layer = document.createElement("div");
 document.body.append(layer);
 afterEach(() => layer.replaceChildren());
 
-/** A lab whose one terminal mounts as `mount` says. The windows read only the screens of a lab. */
+/** A lab whose one terminal mounts as `mount` says. A terminal window reads nothing else of a lab. */
 function labOf(mount: () => Promise<void>) {
-	const screen = { mount, setVisible() {}, setFocused() {} };
-	return { engine: { screens: { get: () => screen } } } as unknown as NotebookLab;
+	const terminal = { mount, setVisible() {}, setFocused() {} };
+	return { terminal: () => terminal } as unknown as NotebookLab;
 }
 
 test("a terminal that fails to mount closes its window, says why, and opens on the next try", async () => {

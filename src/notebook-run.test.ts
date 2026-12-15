@@ -1,9 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { storeLab } from "../test/support/store-lab.ts";
 import { createCommandService, type ParsedLine, VERBS } from "./commands/index.ts";
-import type { NotebookLab } from "./notebook-lab.ts";
-import { runCell } from "./notebook-run.ts";
-import type { Cell } from "./ui/index.ts";
+import { type Attendant, runCell } from "./notebook-run.ts";
+import type { Cell, NotebookLab } from "./ui/index.ts";
 import { outputOf } from "./ui/notebook/outcome.ts";
 
 const NOTEBOOK_VERBS =
@@ -14,34 +13,26 @@ function cell(code: string): Cell {
 	return { kind: "run", line: 1, header: range, body: range, info: "", code, language: "", ...range };
 }
 
+const never = new AbortController().signal;
+
 function notebookOf(lab: ReturnType<typeof storeLab>, confirm = true) {
 	const asked: string[] = [];
-	vi.stubGlobal("window", {
-		confirm(question: string) {
+	const attendant: Attendant = {
+		confirm(question) {
 			asked.push(question);
 			return confirm;
 		},
-	});
-	const commands = createCommandService({ registry: lab.registry, store: lab.store });
-	const notebook = {
-		signal: new AbortController().signal,
-		store: lab.store,
-		commands,
-		actions: { download() {}, show() {} },
+		show() {},
 	};
+	const commands = createCommandService({ registry: lab.registry, store: lab.store });
 	// The runner reads only these parts of a lab.
-	return { notebook: notebook as unknown as NotebookLab, commands, asked };
+	const notebook = { lifetime: never, store: lab.store, commands } as unknown as NotebookLab;
+	return { notebook, commands, asked, run: { signal: never, attendant } };
 }
-
-const never = new AbortController().signal;
-
-afterEach(() => {
-	vi.unstubAllGlobals();
-});
 
 describe("runCell", () => {
 	it("runs exactly the verbs that Notebooks offer", async () => {
-		const { notebook, commands } = notebookOf(storeLab());
+		const { notebook, commands, run } = notebookOf(storeLab());
 		commands.parse = (line) =>
 			({
 				verb: line,
@@ -50,7 +41,7 @@ describe("runCell", () => {
 			}) as unknown as ParsedLine;
 		const ran: string[] = [];
 		for (const { name } of VERBS) {
-			const { outcome } = await runCell(notebook, cell(name), { signal: never });
+			const { outcome } = await runCell(notebook, cell(name), run);
 			if (outcome.kind === "done") ran.push(name);
 			else
 				expect(outcome).toEqual({
@@ -66,8 +57,8 @@ describe("runCell", () => {
 	it("asks before a dangerous line and runs it with the approval for what was asked", async () => {
 		const lab = storeLab();
 		await lab.lab(2);
-		const { notebook, asked } = notebookOf(lab);
-		expect(await runCell(notebook, cell("rm node2"), { signal: never })).toMatchObject({ outcome: { kind: "done" } });
+		const { notebook, asked, run } = notebookOf(lab);
+		expect(await runCell(notebook, cell("rm node2"), run)).toMatchObject({ outcome: { kind: "done" } });
 		expect(asked).toEqual([expect.stringMatching(/^Remove node2\?\n\n/)]);
 		expect(lab.store.state.machines.node2).toBeUndefined();
 	});
@@ -75,10 +66,19 @@ describe("runCell", () => {
 	it("leaves the lab as it was when the person says no", async () => {
 		const lab = storeLab();
 		await lab.lab(2);
-		const { notebook } = notebookOf(lab, false);
-		const stopped = await runCell(notebook, cell("ls\nrm node2"), { signal: never });
+		const { notebook, run } = notebookOf(lab, false);
+		const stopped = await runCell(notebook, cell("ls\nrm node2"), run);
 		expect(stopped.outcome).toEqual({ kind: "rejected", line: 3, reason: "Cancelled.", dispatched: false });
 		expect(outputOf(stopped)).toBe("Line 3 · Cancelled.");
+		expect(lab.store.state.machines.node2).toBeDefined();
+	});
+
+	it("refuses a dangerous line when nobody is there to ask", async () => {
+		const lab = storeLab();
+		await lab.lab(2);
+		const { notebook } = notebookOf(lab);
+		const { outcome } = await runCell(notebook, cell("rm node2"), { signal: never });
+		expect(outcome).toEqual({ kind: "rejected", line: 2, reason: "Confirmation required for rm.", dispatched: false });
 		expect(lab.store.state.machines.node2).toBeDefined();
 	});
 });

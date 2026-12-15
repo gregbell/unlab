@@ -283,8 +283,11 @@ async function openWorkspace(): Promise<void> {
 		}
 	}
 	if (location.pathname === "/notebook") {
-		const { openNotebook } = await import("./notebook.ts");
-		await openNotebook(loadManifest);
+		const [{ openNotebook }, { notebookServices }] = await Promise.all([
+			import("./notebook.ts"),
+			import("./notebook-lab.ts"),
+		]);
+		await openNotebook(notebookServices(loadManifest));
 		return;
 	}
 	await navigator.locks.request("unlab.workspace.v1", { ifAvailable: true }, async (lock) => {

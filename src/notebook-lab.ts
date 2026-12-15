@@ -4,7 +4,6 @@ import {
 	clockHz,
 	createStore,
 	initialState,
-	type SessionId,
 	type Store,
 	selectNames,
 	severalNics,
@@ -17,23 +16,32 @@ import {
 	reclaimTemporaryDisks,
 	reserveTemporaryDisks,
 } from "./runtime/index.ts";
-import type { ShellOutcome } from "./ui/index.ts";
+import type { LabEvents, LabId, NotebookLab, NotebookServices, ShellOutcome, ShellRequest } from "./ui/index.ts";
 
-interface ShellRequest {
-	readonly session: SessionId;
-	readonly language: "bash" | "sh";
-	readonly body: string;
-	readonly signal: AbortSignal;
-	/** Called once, as the cell's line is typed into the shell. */
-	readonly submitted: () => void;
-	readonly stream: (text: string) => void;
+/** The manifest as it is fetched. A local mirror may leave out what only names the build. */
+interface Manifest extends DistroManifest {
+	readonly unkernel?: string;
+	readonly distros: readonly (DistroManifest["distros"][number] & { readonly image?: string })[];
 }
 
-export async function createNotebookLab(
-	manifest: DistroManifest,
-	announce: (message: string) => void,
-	actions?: { download: (name: string, mime: string, bytes: Uint8Array) => void; show: (session?: string) => void },
-) {
+/** The labs of the Notebook page: each has a store, a runtime, a command registry and temporary disks of its own. */
+export function notebookServices(load: () => Promise<Manifest>): NotebookServices {
+	return {
+		labs: {
+			open: async (events) => createNotebookLab(await load(), events),
+			async environment() {
+				const manifest = await load();
+				return {
+					kernel: manifest.kernel.name,
+					unkernel: manifest.unkernel ?? "local",
+					images: manifest.distros.map((d) => d.image ?? d.name),
+				};
+			},
+		},
+	};
+}
+
+async function createNotebookLab(manifest: DistroManifest, events?: LabEvents): Promise<NotebookLab> {
 	await reclaimTemporaryDisks();
 	const disks = await reserveTemporaryDisks();
 	const lifetime = new AbortController();
@@ -77,6 +85,7 @@ export async function createNotebookLab(
 				switchLabel: (on) => switchLabel(store.state, on),
 			},
 		});
+		const announce = (message: string) => events?.announce(message);
 		const engine = createRuntime({ store, capture, manifest, announce, now, scope: disks.id });
 		runtime = engine;
 		engine.run({ type: "clock", hz: clockHz(store.state) });
@@ -96,7 +105,7 @@ export async function createNotebookLab(
 				exec: { inject: (session, body, _source, signal) => engine.block({ session, body, language: "sh", signal }) },
 				files: engine.files,
 				download(name, mime, bytes) {
-					actions?.download(name, mime, bytes);
+					events?.download(name, mime, bytes);
 				},
 				offersDownloads: true,
 				async openExercise() {
@@ -122,10 +131,27 @@ export async function createNotebookLab(
 				return sent && !(error instanceof NotRun) ? { kind: "lost", reason } : { kind: "refused", reason };
 			}
 		}
-		return { actions, id: disks.id, store, engine, shell, capture, commands, now, signal: lifetime.signal, dispose };
+		return {
+			id: disks.id as LabId,
+			lifetime: lifetime.signal,
+			store,
+			commands,
+			capture,
+			now,
+			terminal: (session) => engine.screens.get(session),
+			shell,
+			shellGeneration: (session) => engine.shellGeneration(session),
+			reserveInput() {
+				try {
+					return { release: engine.reserveInput() };
+				} catch (error) {
+					return { refused: error instanceof Error ? error.message : String(error) };
+				}
+			},
+			dispose,
+		};
 	} catch (error) {
 		await dispose();
 		throw error;
 	}
 }
-export type NotebookLab = Awaited<ReturnType<typeof createNotebookLab>>;

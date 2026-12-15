@@ -1,16 +1,17 @@
 import { expect, test } from "vitest";
 import source from "../test/notebooks/two-crossings.unlab.md?raw";
 import type { MachineName, SessionId } from "./model/index.ts";
-import { createNotebookLab } from "./notebook-lab.ts";
+import { notebookServices } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
 import { outputOf, step } from "./ui/notebook/outcome.ts";
 import { parseNotebook } from "./ui/notebook/source.ts";
 
 const manifest = await (await fetch("/distros/distros.json")).json();
+const { labs } = notebookServices(async () => manifest);
 test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian"))(
 	"Two crossings runs without mounting a terminal",
 	async () => {
-		const lab = await createNotebookLab(manifest, () => {});
+		const lab = await labs.open();
 		try {
 			const cells = parseNotebook(source);
 			expect(cells).toHaveLength(6);
@@ -56,7 +57,7 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 	async () => {
 		const owned: string[] = [];
 		for (let cycle = 0; cycle < 5; cycle++) {
-			const verifier = await createNotebookLab(manifest, () => {});
+			const verifier = await labs.open();
 			owned.push(verifier.id);
 			const command = parseNotebook(source)[0];
 			const controller = new AbortController();
@@ -87,7 +88,7 @@ test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian")
 test.skipIf(!manifest.distros.some((d: { name: string }) => d.name === "debian"))(
 	"exec with a bare machine means its console, not the shell opened last",
 	async () => {
-		const lab = await createNotebookLab(manifest, () => {});
+		const lab = await labs.open();
 		try {
 			const cells = parseNotebook(
 				[
