@@ -5,16 +5,17 @@ export interface Range {
 	start: number;
 	end: number;
 }
-export interface Cell extends Range {
-	kind: "example" | "invalid" | "empty" | "run";
-	line: number;
-	header: Range;
-	body: Range;
-	info: string;
-	code: string;
-	language: string;
-	session?: SessionId;
-	diagnostic?: string;
+/** One fenced block of a notebook. Every caller of `parseNotebook` shares the same cells, so none may change one. */
+export interface Cell extends Readonly<Range> {
+	readonly kind: "example" | "invalid" | "empty" | "run";
+	readonly line: number;
+	readonly header: Readonly<Range>;
+	readonly body: Readonly<Range>;
+	readonly info: string;
+	readonly code: string;
+	readonly language: string;
+	readonly session?: SessionId;
+	readonly diagnostic?: string;
 }
 const markdown = new Marked({
 	extensions: [
@@ -34,7 +35,7 @@ interface Lexed {
 	/** Where an offset in `text` is in the source. */
 	position: (at: number) => number;
 	blocks: readonly Token[];
-	cells?: Cell[];
+	cells?: readonly Cell[];
 }
 // One keystroke asks about the same document several times, in the editor and in the page around it.
 let last: Lexed | undefined;
@@ -65,7 +66,7 @@ function lex(source: string) {
 }
 /** The top-level Markdown blocks of a notebook. */
 export const blocks = (source: string) => lex(source).blocks;
-export function parseNotebook(source: string) {
+export function parseNotebook(source: string): readonly Cell[] {
 	const lexed = lex(source);
 	if (lexed.cells) return lexed.cells;
 	const { text, position } = lexed;
@@ -93,36 +94,39 @@ export function parseNotebook(source: string) {
 		const close =
 			open && new RegExp(`^ {0,3}${open[1][0]}{${open[1].length},}[ \\t]*$`, "m").exec(text.slice(start, end));
 		const bodyEnd = close ? Math.max(start, start + close.index - 1) : end;
-		const cell: Cell = {
-			...range(at, end),
-			line: first,
-			kind: "example",
-			info,
-			language,
-			header: range(at, headerEnd),
-			body: range(start, bodyEnd),
-			code: text.slice(start, bodyEnd),
-		};
-		cells.push(cell);
-		if (!open || token.type !== "code") continue;
-		if (language === "lab" || language === "check") cell.diagnostic = "Inactive exercise block";
+		const code = text.slice(start, bodyEnd);
 		const shell = (language === "bash" || language === "sh") && target;
-		if (language !== "unlab" && !shell) continue;
-		cell.kind = cell.code.trim() ? "run" : "empty";
-		if (!close) cell.diagnostic = "Close the fence at the start of a line.";
-		else if (language === "unlab" && target) cell.diagnostic = "unlab takes no target.";
-		else if (shell) {
-			const address = parseSessionId(target.includes(":") ? target : `${target}:console`);
-			if (!address || address.machine === "all" || extra.length) cell.diagnostic = "Choose one machine or session.";
-			else cell.session = address.session;
+		const fenced = open && token.type === "code";
+		let diagnostic: string | undefined;
+		let session: SessionId | undefined;
+		if (fenced && (language === "lab" || language === "check")) diagnostic = "Inactive exercise block";
+		const runnable = fenced && (language === "unlab" || shell);
+		if (runnable) {
+			if (!close) diagnostic = "Close the fence at the start of a line.";
+			else if (language === "unlab" && target) diagnostic = "unlab takes no target.";
+			else if (shell) {
+				const address = parseSessionId(target.includes(":") ? target : `${target}:console`);
+				if (!address || address.machine === "all" || extra.length) diagnostic = "Choose one machine or session.";
+				else session = address.session;
+			}
 		}
-		if (cell.diagnostic) cell.kind = "invalid";
+		cells.push(
+			Object.freeze({
+				...range(at, end),
+				line: first,
+				kind: !runnable ? "example" : diagnostic ? "invalid" : code.trim() ? "run" : "empty",
+				info,
+				language,
+				header: range(at, headerEnd),
+				body: range(start, bodyEnd),
+				code,
+				...(session && { session }),
+				...(diagnostic && { diagnostic }),
+			}),
+		);
 	}
-	// Every caller gets these same cells, so none may change them.
-	for (const cell of cells) Object.freeze(cell);
-	Object.freeze(cells);
-	lexed.cells = cells;
-	return cells;
+	lexed.cells = Object.freeze(cells);
+	return lexed.cells;
 }
 export function splice(source: string, range: Range, replacement: string) {
 	return source.slice(0, range.start) + replacement + source.slice(range.end);

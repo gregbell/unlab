@@ -450,7 +450,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 					}),
 		});
 	}
-	async function review(cells: Cell[], scope: string) {
+	async function review(cells: readonly Cell[], scope: string) {
 		const imported = draft.origin;
 		if (!imported && lab && scope === "Run cell") return true;
 		const code = cells

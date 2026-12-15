@@ -99,9 +99,15 @@ test("cells point at their source whatever the line breaks", () => {
 });
 test("what a caller does with the cells leaves the next parse alone", () => {
 	const source = "Intro\n\n```unlab\nls\n```\n";
-	const [cell] = parseNotebook(source);
+	const cells = parseNotebook(source);
+	const [cell] = cells;
 	expect(() => {
+		// @ts-expect-error Every caller shares these cells.
 		cell.start = 0;
+	}).toThrow(TypeError);
+	expect(() => {
+		// @ts-expect-error The list is shared too.
+		cells.push(cell);
 	}).toThrow(TypeError);
 	expect(parseNotebook(source).map((c) => [c.start, c.end, c.code])).toEqual([[7, 22, "ls"]]);
 });

@@ -45,7 +45,7 @@ function renderProse(node: HTMLElement, text: string) {
 export interface EditorActions {
 	save: (source: string) => void;
 	targets: () => string[];
-	reconcile: (before: Cell[], after: Cell[]) => void;
+	reconcile: (before: readonly Cell[], after: readonly Cell[]) => void;
 	run: (cell: Cell, index: number, advance: boolean) => void;
 	terminal: (cell: Cell) => void;
 	result: (index: number, node: HTMLElement, cell: Cell) => void;
