@@ -822,6 +822,18 @@ test("restart during a submission discards old results before reusing a name", a
 	await expect(page.locator("article")).not.toContainText("previous");
 });
 
+test("Restart and run all takes the results of the discarded lab off the page", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.getByLabel("Run all").click();
+	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 60000 });
+	await expect(page.locator(".result")).toHaveCount(3);
+	await page.getByLabel("More options").click();
+	await page.getByRole("button", { name: "Restart and run all" }).click();
+	await expect(page.locator(".result")).toHaveCount(0);
+	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 60000 });
+	await expect(page.locator(".result")).toHaveCount(3);
+});
 test("an unsupported draft version is left intact", async ({ page }) => {
 	await page.goto("/notebook");
 	const record = JSON.stringify({ version: 2, id: "future", source: "keep this text" });

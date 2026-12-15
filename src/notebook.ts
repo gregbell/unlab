@@ -360,6 +360,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 	async function reset() {
 		batch?.abort();
 		results.clear();
+		for (const id of [...slots.keys()]) refresh(id);
 		runNumber = 0;
 		for (const run of manualRuns) run.abort();
 
