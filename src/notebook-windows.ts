@@ -30,7 +30,7 @@ function packetsIn(capture: CaptureView, [start, end]: [number, number]) {
 		? ["Earlier packets in this interval have expired.", ...rows].join("\n")
 		: "This interval has expired from the capture.";
 }
-export function windows(layer: HTMLElement) {
+export function windows(layer: HTMLElement, tell: (text: string) => void) {
 	let z = 1;
 	const dock = el("div", "minimized");
 	layer.append(dock);
@@ -95,10 +95,18 @@ export function windows(layer: HTMLElement) {
 			body.onclick = () => screen.setFocused(true);
 			// Show the window once its terminal can take the keyboard, or what is typed into it goes nowhere.
 			panel.style.visibility = "hidden";
-			void screen.mount(body).then(() => {
-				panel.style.visibility = "";
-				restore();
-			});
+			void screen.mount(body).then(
+				() => {
+					panel.style.visibility = "";
+					restore();
+				},
+				(reason: unknown) => {
+					tools.delete(title);
+					panel.remove();
+					if (origin instanceof HTMLElement) origin.focus({ preventScroll: true });
+					tell(`${title} did not open. ${reason instanceof Error ? reason.message : String(reason)}`);
+				},
+			);
 		} else {
 			const pre = el("pre");
 			body.append(pre);

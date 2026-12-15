@@ -54,7 +54,6 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	main.append(notice, verification, paper);
 	root.append(bar, main, overlay);
 	document.body.replaceChildren(root);
-	const tools = windows(overlay);
 	const downloads = el("div");
 	main.insertBefore(downloads, paper);
 	let draft = newDraft(),
@@ -76,6 +75,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		notice.textContent = text;
 	};
 	const error = (reason: unknown) => tell(reason instanceof Error ? reason.message : String(reason));
+	const tools = windows(overlay, tell);
 	const copy = (text: string, copied?: string) =>
 		navigator.clipboard.writeText(text).then(
 			() => copied && tell(copied),
