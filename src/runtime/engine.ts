@@ -45,6 +45,8 @@ export class ExecRefused extends Error {
 }
 
 export interface Engine {
+	reserveInput(): () => void;
+	shellGeneration(session: SessionId): string | undefined;
 	block(request: Submission): Promise<BlockResult>;
 	run(effect: Effect): void;
 	readonly exec: ExecPort;
@@ -128,6 +130,7 @@ interface Injection {
 }
 
 interface SessionEntry {
+	generation?: string;
 	readonly id: SessionId;
 	readonly machine: MachineName;
 	readonly tty: Tty;
@@ -240,7 +243,9 @@ export function createEngine(deps: EngineDeps): Engine {
 	};
 
 	/** What the session's terminal sends, from the person or answering the guest. */
+	let reserved = false;
 	const typed = (s: SessionEntry, data: string) => {
+		if (reserved && !isTerminalReply(data)) return;
 		if (s.injection?.staging) return;
 		if (s.state === "opening") {
 			s.typedAhead.push(data);
@@ -259,6 +264,7 @@ export function createEngine(deps: EngineDeps): Engine {
 	};
 
 	const abandon = (s: SessionEntry, why = `${s.id} closed`) => {
+		s.generation = undefined;
 		s.injection?.fail(new ExecRefused(`${why} before the command returned.`));
 	};
 
@@ -742,8 +748,14 @@ export function createEngine(deps: EngineDeps): Engine {
 						if (language === "bash" && interpreter !== "bash")
 							throw new Error(`Found ${interpreter}. Choose Bash or use sh.`);
 						if (exitCode === null) throw new Error("Unknown exit status. Check the terminal.");
+						const generation = `${entry.attempt}:${session}:${pid}`;
+						if (s.generation && s.generation !== generation) {
+							s.generation = undefined;
+							throw new Error("Shell changed. Check the terminal before running another cell.");
+						}
+						s.generation = generation;
 						resolve({
-							generation: `${entry.attempt}:${session}:${pid}`,
+							generation,
 							interpreter,
 							output,
 							truncated,
@@ -763,6 +775,7 @@ export function createEngine(deps: EngineDeps): Engine {
 			s.injection = job;
 			signal.addEventListener("abort", abort, { once: true });
 			// Source one private file in the existing shell. Unlink it while still open.
+			const expectedPid = s.generation?.split(":").at(-1);
 			const script = [
 				`command /bin/rm -f ${path}`,
 				`if [ -n "\${BASH_VERSION-}" ]; then`,
@@ -771,6 +784,7 @@ export function createEngine(deps: EngineDeps): Engine {
 				`printf '\\036${id}:%s:sh\\037' "$$"`,
 				...(language === "bash" ? ["return 126"] : []),
 				"fi",
+				...(expectedPid && /^\d+$/.test(expectedPid) ? [`[ "$$" = "${expectedPid}" ] || return 125`] : []),
 				body.replaceAll("\r\n", "\n"),
 			].join("\n");
 			files
@@ -789,6 +803,21 @@ export function createEngine(deps: EngineDeps): Engine {
 
 	return {
 		run,
+		shellGeneration(session) {
+			return sessions.get(session)?.generation;
+		},
+		reserveInput() {
+			if (reserved) throw new ExecRefused("Another replay owns the terminals.");
+			for (const s of sessions.values()) {
+				if (s.state !== "open" && s.state !== "opening") continue;
+				const reason = refusal(s, s.id);
+				if (reason) throw reason;
+			}
+			reserved = true;
+			return () => {
+				reserved = false;
+			};
+		},
 		block,
 		exec,
 		files,

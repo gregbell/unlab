@@ -9,7 +9,13 @@ const allowed = new Set(
 	),
 );
 const active = new WeakSet<NotebookLab>();
-export async function runCell(lab: NotebookLab, cell: Cell, signal: AbortSignal, stream?: (text: string) => void) {
+export async function runCell(
+	lab: NotebookLab,
+	cell: Cell,
+	signal: AbortSignal,
+	stream?: (text: string) => void,
+	stillCurrent?: () => boolean,
+) {
 	signal = AbortSignal.any([signal, lab.signal]);
 	signal.throwIfAborted();
 	if (cell.kind !== "run") throw new Error(cell.diagnostic ?? "Nothing to run");
@@ -31,6 +37,7 @@ export async function runCell(lab: NotebookLab, cell: Cell, signal: AbortSignal,
 		for (const [i, line] of cell.code.split("\n").entries()) {
 			if (!line.trim()) continue;
 			signal.throwIfAborted();
+			if (stillCurrent && !stillCurrent()) throw new Error("Source changed. Replay stopped.");
 			const parsed = lab.commands.parse(line);
 			const where = `Line ${cell.line + i + 1}`;
 			if (isLineError(parsed)) throw new Error(`${where} · ${parsed.message}`);

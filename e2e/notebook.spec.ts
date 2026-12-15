@@ -166,3 +166,74 @@ test("invalid and empty documents never pass Verify", async ({ page }) => {
 		await expect(page.getByRole("status")).toContainText(expected);
 	}
 });
+
+test("a verifier waiting for terminal input expires and releases its lab", async ({ page }) => {
+	test.setTimeout(280000);
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.getByLabel("Edit command").nth(1).fill("read answer");
+	await page.getByLabel("More options").click();
+	await page.getByRole("button", { name: "Verify", exact: true }).click();
+	await expect(page.getByRole("status")).toContainText("2 of 3", { timeout: 60000 });
+	await expect(page.locator(".verification summary")).toContainText("Failed", { timeout: 200000 });
+	await expect(page.getByRole("status")).toContainText(/timed out|timeout/i);
+	expect(
+		await page.evaluate(async () =>
+			(await navigator.locks.query()).held?.filter((l) => !l.name?.startsWith("unlab.draft.")),
+		),
+	).toEqual([]);
+});
+
+test("truncated shell output retains failure and permits a subsequent run", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.getByLabel("Edit command").nth(1).fill("printf '%270000s' x; false");
+	await page.getByLabel("Run all").click();
+	await expect(page.locator(".result").last()).toContainText("Output truncated", { timeout: 90000 });
+	await expect(page.locator(".result").last()).toContainText("Failed");
+	await expect(page.locator(".result")).toHaveCount(2);
+	await page.getByLabel("Edit command").last().fill("echo recovered");
+	await page.locator(".run").last().click();
+	await expect(page.locator(".result").last()).toContainText("recovered");
+});
+
+test("moving a pending command during replay prevents later submissions", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.getByLabel("Edit command").nth(1).fill("echo waiting; sleep 5");
+	await page.getByLabel("Run all").click();
+	await expect(page.locator(".result").last()).toContainText("waiting", { timeout: 60000 });
+	await page.locator(".command").last().hover();
+	await page.getByLabel("Cell actions").last().click();
+	await page.getByText("Move up", { exact: true }).click();
+	await expect(page.getByRole("status")).toContainText("Source changed");
+	await expect(page.locator(".result")).toHaveCount(2);
+	await expect(page.locator(".result").last()).toContainText("waiting");
+});
+
+test("restart during a submission discards old results before reusing a name", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "reproducible");
+	await page.locator(".run").first().click();
+	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 60000 });
+	await page.getByLabel("Edit command").nth(1).fill("echo previous; sleep 60");
+	await page.locator(".run").nth(1).click();
+	await expect(page.locator(".result").last()).toContainText("previous");
+	await page.getByLabel("More options").click();
+	await page.getByText("Restart lab", { exact: true }).click();
+	await expect(page.locator(".result")).toHaveCount(0);
+	await page.getByLabel("Edit command").nth(1).fill("peer=server");
+	await page.getByLabel("Run all").click();
+	await expect(page.getByRole("status")).toContainText("Run all passed", { timeout: 60000 });
+	await expect(page.locator(".result")).toHaveCount(3);
+	await expect(page.locator("article")).not.toContainText("previous");
+});
+
+test("an unsupported draft version is left intact", async ({ page }) => {
+	await page.goto("/notebook");
+	const record = JSON.stringify({ version: 2, id: "future", source: "keep this text" });
+	await page.evaluate((value) => localStorage.setItem("unlab.notebook.v1.future", value), record);
+	await page.goto("/notebook?draft=future");
+	await expect(page.getByRole("status")).toContainText("Unsupported draft format");
+	expect(await page.evaluate(() => localStorage.getItem("unlab.notebook.v1.future"))).toBe(record);
+});

@@ -2,7 +2,7 @@ import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
-import { machineList, parseSessionId } from "./model/index.ts";
+import { machineList, parseSessionId, type SessionId } from "./model/index.ts";
 import { createNotebookLab, type NotebookLab } from "./notebook-lab.ts";
 import { runCell } from "./notebook-run.ts";
 import { networkFigure, windows } from "./notebook-windows.ts";
@@ -10,6 +10,12 @@ import type { DistroManifest } from "./runtime/index.ts";
 import { button, type Cell, type Draft, download, el, menu, notebookEditor } from "./ui/index.ts";
 
 interface Result {
+	previous?: Result;
+	session?: SessionId;
+	generation?: string;
+	gone?: boolean;
+	historical?: boolean;
+	number: number;
 	source: string;
 	output: string;
 	status: string;
@@ -40,6 +46,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	root.append(bar, main, overlay);
 	document.body.replaceChildren(root);
 	const tools = windows(overlay);
+	const downloads = el("div");
+	main.insertBefore(downloads, paper);
 	let draft = newDraft(),
 		lab: NotebookLab | undefined,
 		opening: Promise<NotebookLab> | undefined;
@@ -47,6 +55,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	const results = new Map<number, Result>();
 	const slots = new Map<number, HTMLElement>();
 	let batch: AbortController | undefined, verify: AbortController | undefined;
+	let runNumber = 0;
+	let edits = 0;
 	let dirty = false,
 		timer = 0,
 		queue = Promise.resolve(),
@@ -133,6 +143,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		return queue;
 	}
 	function save(source: string) {
+		edits++;
 		if (!verification.hidden && !summary.textContent.includes("Earlier revision"))
 			summary.textContent += " · Earlier revision";
 		draft = { ...draft, source };
@@ -158,12 +169,20 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		const output = el(
 			"pre",
 			"",
-			[stale ? "Edited" : r.lab !== lab?.id ? "Earlier state" : "", r.status === "Passed" ? "" : r.status, r.output]
+			[
+				stale ? "Edited" : r.gone ? "Session gone" : r.historical || r.lab !== lab?.id ? "Earlier state" : "",
+				r.status === "Passed" ? "" : r.status,
+				r.output,
+			]
 				.filter(Boolean)
 				.join("\n"),
 		);
 		const extras = button("•••", "Result actions", () =>
 			menu(extras, {
+				"Submitted source": () => tell(r.source),
+				...(r.previous
+					? { "Previous run": () => tell([r.previous?.details, r.previous?.source, r.previous?.output].join("\n")) }
+					: {}),
 				"Copy output": () => navigator.clipboard.writeText(r.output),
 				"Show packets": () => {
 					if (lab && r.lab === lab.id)
@@ -236,8 +255,12 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 	}
 	async function reset() {
 		batch?.abort();
-		for (const r of results.values()) r.controller?.abort();
+		results.clear();
+		runNumber = 0;
+		for (const run of manualRuns) run.abort();
+
 		tools.clear();
+		downloads.replaceChildren();
 		const previous = lab ?? (await opening?.catch(() => undefined));
 		lab = undefined;
 		opening = undefined;
@@ -394,7 +417,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 							download(name, mime, bytes);
 							save.remove();
 						});
-						main.insertBefore(save, paper);
+						downloads.append(save);
 					},
 				}),
 			)
@@ -405,8 +428,35 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		lab = await opening;
 		return lab;
 	}
-	async function execute(current: NotebookLab, cell: Cell, i: number, controller: AbortController) {
+	function markHistory(from: number) {
+		for (const [index, r] of results) {
+			if (index >= from && !r.historical) {
+				r.historical = true;
+				refresh(index);
+			}
+		}
+	}
+	overlay.addEventListener(
+		"keydown",
+		(e) => {
+			if (e.key === "Enter" && (e.target as Element).closest(".terminal")) markHistory(0);
+		},
+		true,
+	);
+	async function execute(
+		current: NotebookLab,
+		cell: Cell,
+		i: number,
+		controller: AbortController,
+		stillCurrent?: () => boolean,
+	) {
+		if (!batch) markHistory(cell.session ? i : 0);
+		const previous = results.get(i);
+		if (previous) previous.previous = undefined;
 		const r: Result = {
+			number: ++runNumber,
+			session: cell.session,
+			previous,
 			lab: current.id,
 			source: draft.source.slice(cell.start, cell.end),
 			status: "Running",
@@ -419,11 +469,18 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		results.set(i, r);
 		refresh(i);
 		try {
-			const response = await runCell(current, cell, controller.signal, (text) => {
-				r.output = text;
-				refresh(i);
-			});
+			const response = await runCell(
+				current,
+				cell,
+				controller.signal,
+				(text) => {
+					r.output = text;
+					refresh(i);
+				},
+				stillCurrent,
+			);
 			controller.signal.throwIfAborted();
+			if ("generation" in response) r.generation = response.generation;
 			r.status = response.exitCode === 0 ? "Passed" : "Failed";
 			r.output = response.output + (response.truncated ? "\nOutput truncated" : "");
 			if (cell.language === "unlab" && cell.code.split("\n").some((l) => l.trim() === "topology"))
@@ -431,13 +488,17 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			r.details = `${cell.session ?? cell.info} · ${r.status} · exit ${response.exitCode}${"generation" in response ? ` · ${response.generation}` : ""}`;
 			return response.exitCode === 0;
 		} catch (e) {
-			r.status = controller.signal.aborted ? "Interrupted" : "Blocked";
+			r.status = controller.signal.aborted
+				? "Interrupted"
+				: e instanceof Error && /unknown|shell changed|before the command returned/i.test(e.message)
+					? "Unknown"
+					: "Blocked";
 			r.output = e instanceof Error ? e.message : String(e);
 			r.details = r.output;
 			return false;
 		} finally {
 			r.end = current.now();
-			r.details += ` · ${Math.round(r.end - r.start)} ms`;
+			r.details = `Run ${r.number} · ${r.details} · ${Math.round(r.end - r.start)} ms`;
 			r.controller = undefined;
 			let remaining = 8 * 1024 * 1024;
 			for (const [index, entry] of [...results].sort((a, b) => b[1].start - a[1].start)) {
@@ -446,6 +507,24 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 					entry.output = "Output expired";
 					refresh(index);
 				} else remaining -= length;
+				if (entry.previous) {
+					const size = new TextEncoder().encode(entry.previous.output).length;
+					if (size > remaining) entry.previous.output = "Output expired";
+					else remaining -= size;
+				}
+			}
+			if (lab === current) {
+				for (const [index, old] of results) {
+					if (
+						old.session &&
+						old.generation &&
+						!old.gone &&
+						old.generation !== current.engine.shellGeneration(old.session)
+					) {
+						old.gone = true;
+						refresh(index);
+					}
+				}
 			}
 			const currentIndex = [...results].find(([, result]) => result === r)?.[0];
 			if (currentIndex !== undefined) refresh(currentIndex);
@@ -462,6 +541,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		const snapshot = draft.source;
 		try {
 			const current = await working();
+			if (controller.signal.aborted || current !== lab) return;
 			if (snapshot !== draft.source) return tell("Source changed. Run again.");
 			if ((await execute(current, c, i, controller)) && advance) {
 				const inputs = Array.from(paper.querySelectorAll<HTMLElement>(".command pre"));
@@ -481,7 +561,8 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		if (clean ? verify : batch || manualRuns.size) return;
 		if (dirty) await flush();
 		const snapshot = draft.source,
-			revision = draft.revision;
+			revision = draft.revision,
+			reviewedEdits = edits;
 		const cells = parseNotebook(snapshot);
 		const bad = cells.find((c) => c.kind === "invalid");
 		if (bad) return tell(`Line ${bad.line} · ${bad.diagnostic}`);
@@ -500,10 +581,13 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 			return;
 		const controller = new AbortController();
 		let current: NotebookLab | undefined;
-		if (snapshot !== draft.source) return tell("Source changed during review. Run again.");
+		if (reviewedEdits !== edits || (batch && !clean) || (verify && clean))
+			return tell("Source changed during review. Run again.");
 		const report: string[] = [];
 		let reportBytes = 0;
+		let release: (() => void) | undefined;
 		let passed = false;
+		let outcome = "";
 		const documentId = draft.id;
 		const started = performance.now();
 		const stop = button("Stop", "Stop verification", () => controller.abort());
@@ -515,7 +599,7 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				if (restart) await reset();
 				batch = controller;
 				file.disabled = true;
-				paper.inert = true;
+				paper.setAttribute("aria-busy", "true");
 				overlay.inert = true;
 				update();
 			}
@@ -528,53 +612,67 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				);
 			}
 			current = clean ? await createNotebookLab(manifest, () => {}) : await working();
+			if (!clean) release = current.engine.reserveInput();
 			for (const [index, { cell, i }] of runs.entries()) {
 				controller.signal.throwIfAborted();
-				if (!clean && draft.source !== snapshot) throw new Error("Source changed. Replay stopped.");
+				if (!clean && edits !== reviewedEdits) throw new Error("Source changed. Replay stopped.");
 				tell(`${clean ? "Verify" : "Run all"} · ${index + 1} of ${runs.length} · ${cell.info}`);
 				if (clean) notice.append(stop);
+				else if (cell.session) notice.append(" · For interactive input, stop and run the cell manually.");
 				if (clean) {
 					const deadline = AbortSignal.timeout(180000);
-					const result = await runCell(current, cell, AbortSignal.any([controller.signal, deadline]));
+					const signal = AbortSignal.any([controller.signal, deadline]);
+					const result = await runCell(current, cell, signal);
+					signal.throwIfAborted();
 					const bytes = new TextEncoder().encode(result.output).length;
 					reportBytes += bytes;
 					report.push(
 						`${cell.info} · exit ${result.exitCode}\n${reportBytes <= 8 * 1024 * 1024 ? result.output : "Output expired"}${result.truncated ? "\nOutput truncated" : ""}`,
 					);
 					if (result.exitCode !== 0) throw new Error(`Line ${cell.line} · exit ${result.exitCode}`);
-				} else if (!(await execute(current, cell, i, controller)))
+				} else if (!(await execute(current, cell, i, controller, () => reviewedEdits === edits)))
 					throw new Error(`Stopped at line ${cell.line}. Check the result below.`);
 			}
+			controller.signal.throwIfAborted();
 			passed = true;
-			tell(
-				clean
-					? `Verify passed · revision ${revision}${draft.source !== snapshot ? " (earlier revision)" : ""} · ${runs.length} cells · ${Math.round(performance.now() - started)} ms\n${report.join("\n")}`
-					: "Run all passed",
-			);
+			if (!clean) tell(edits === reviewedEdits ? "Run all passed" : "Source changed. Replay stopped.");
 		} catch (e) {
-			tell(
-				`${(clean ? "Verify · " : "") + (controller.signal.aborted ? "Stopped" : e instanceof Error ? e.message : String(e))}\n${report.join("\n")}`,
-			);
+			outcome = controller.signal.aborted
+				? "Stopped"
+				: e instanceof DOMException && e.name === "TimeoutError"
+					? "Timed out after 180 seconds"
+					: e instanceof Error
+						? e.message
+						: String(e);
+			if (!clean) tell(outcome);
 		} finally {
 			if (clean) {
-				if (draft.source !== snapshot && !notice.textContent.includes("earlier revision"))
-					notice.prepend("Earlier revision · ");
 				try {
 					await current?.dispose();
 				} catch (reason) {
 					passed = false;
-					error(reason);
+					outcome += ` Cleanup failed. ${String(reason)}`;
+				}
+				if (controller.signal.aborted) {
+					passed = false;
+					outcome ||= "Stopped";
 				}
 				verify = undefined;
 				if (documentId === draft.id) {
 					verification.hidden = false;
 					summary.textContent = `Verify · ${passed ? "Passed" : controller.signal.aborted ? "Cancelled" : "Failed"} · ${Math.round(performance.now() - started)} ms${draft.source === snapshot ? "" : " · Earlier revision"}`;
-					reportText.textContent = notice.textContent;
+					const heading = passed
+						? `Verify passed · revision ${revision} · ${runs.length} cells · ${Math.round(performance.now() - started)} ms`
+						: `Verify · ${outcome}`;
+					const text = `${heading}${draft.source === snapshot ? "" : " (earlier revision)"}\n${report.join("\n")}`;
+					reportText.textContent = text;
+					tell(text);
 				}
 			} else {
+				release?.();
 				batch = undefined;
 				file.disabled = false;
-				paper.inert = false;
+				paper.removeAttribute("aria-busy");
 				overlay.inert = false;
 				update();
 			}
