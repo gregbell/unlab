@@ -9,8 +9,8 @@ async function remove(id: string) {
 			return new Promise<void>((resolve, reject) => {
 				const request = indexedDB.deleteDatabase(name);
 				request.onsuccess = () => resolve();
+				// A blocked delete stays queued and succeeds once the open connections close.
 				request.onerror = () => reject(request.error);
-				request.onblocked = () => reject(new Error("Notebook storage is still open."));
 			});
 		}),
 	);

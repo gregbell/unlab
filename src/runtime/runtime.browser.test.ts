@@ -434,3 +434,28 @@ test("failed temporary startup leaves no owner or disk and sweeping skips active
 	expect((await indexedDB.databases()).some((db) => db.name === name)).toBe(false);
 	expect((await navigator.locks.query()).held?.some((lock) => lock.name?.includes(owner.id))).toBe(false);
 });
+
+test("disposing temporary disks finishes once a connection still open closes", async () => {
+	const owner = await reserveTemporaryDisks();
+	const name = `kwdisk:nb.${owner.id}.unlab-node1-v1`;
+	const db = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open(name);
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	let outcome = "pending";
+	const disposed = owner.dispose().then(
+		() => {
+			outcome = "disposed";
+		},
+		(error: Error) => {
+			outcome = `failed: ${error.message}`;
+		},
+	);
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(outcome).toBe("pending");
+	db.close();
+	await disposed;
+	expect(outcome).toBe("disposed");
+	expect((await indexedDB.databases()).some((d) => d.name === name)).toBe(false);
+});
