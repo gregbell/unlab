@@ -191,13 +191,31 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 				history.replaceState(null, "", `/notebook?draft=${draft.id}`);
 				dirty = !same;
 				if (same) status.textContent = "Saved";
-				if (saved.id !== snapshot.id) tell("Another tab saved changes. Your edits are in a separate copy.");
+				if (saved.id !== snapshot.id) {
+					await guard(saved.id);
+					tell("Another tab saved changes. Your edits are in a separate copy.");
+				}
 			} catch {
 				status.textContent = "Save failed";
 				tell("Local save failed. Export Markdown now to keep your changes.");
 			}
 		});
 		return queue;
+	}
+	/** Hold the Web Lock of the draft this tab edits, then let go of the one it held. False while another tab holds it. */
+	async function guard(id: string) {
+		const held = Promise.withResolvers<boolean>();
+		const release = Promise.withResolvers<void>();
+		void navigator.locks
+			.request(`unlab.draft.${id}`, { ifAvailable: true }, async (lock) => {
+				held.resolve(lock !== null);
+				if (lock) await release.promise;
+			})
+			.catch(held.reject);
+		if (!(await held.promise)) return false;
+		unlock?.();
+		unlock = release.resolve;
+		return true;
 	}
 	function save(source: string) {
 		edits++;
@@ -335,25 +353,17 @@ export async function openNotebook(load: () => Promise<DistroManifest>) {
 		verify?.abort();
 		await reset();
 		unlock?.();
+		unlock = undefined;
 		results.clear();
 		verification.hidden = true;
 		reportText.textContent = "";
 		tell("");
 		draft = next;
-		const lock = Promise.withResolvers<void>();
-		const ready = Promise.withResolvers<void>();
-		void navigator.locks
-			.request(`unlab.draft.${next.id}`, { ifAvailable: true }, async (owner) => {
-				if (!owner) {
-					draft = newDraft(next.source, next.origin);
-					tell("This draft is open elsewhere. Editing an independent copy.");
-				}
-				ready.resolve();
-				await lock.promise;
-			})
-			.catch(ready.reject);
-		await ready.promise;
-		unlock = () => lock.resolve();
+		if (!(await guard(next.id))) {
+			draft = newDraft(next.source, next.origin);
+			await guard(draft.id);
+			tell("This draft is open elsewhere. Editing an independent copy.");
+		}
 		render();
 		status.textContent = draft.revision ? "Saved" : "Local draft";
 		if (draft.revision) history.replaceState(null, "", `/notebook?draft=${draft.id}`);

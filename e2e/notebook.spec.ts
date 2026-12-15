@@ -225,6 +225,35 @@ test("a second tab copies a draft without acquiring the desktop lock", async ({ 
 		),
 	).toBe(false);
 });
+test("a tab guards the copy it edits after a save conflict, and frees the draft it left", async ({ context, page }) => {
+	await open(page, "reproducible");
+	const original = new URL(page.url()).searchParams.get("draft");
+	const other = await context.newPage();
+	await other.goto("/notebook");
+	await other.evaluate((key) => {
+		const record = JSON.parse(localStorage.getItem(key) ?? "{}");
+		localStorage.setItem(key, JSON.stringify({ ...record, revision: record.revision + 1 }));
+	}, `unlab.notebook.v1.${original}`);
+	await page.getByLabel("Edit command").nth(1).fill("peer=edited");
+	await expect(page.getByRole("status")).toContainText("separate copy");
+	await expect(page).not.toHaveURL(new RegExp(`draft=${original}`));
+	const opened = async (url: string) => {
+		const tab = await context.newPage();
+		await tab.goto(url);
+		await expect(tab.getByLabel("Edit command").first()).toBeVisible();
+		return tab;
+	};
+	const copy = await opened(page.url());
+	await expect(copy.getByRole("status")).toContainText("independent copy");
+	await expect(copy).toHaveURL(/draft=/);
+	await expect(copy).not.toHaveURL(page.url());
+	const ofCopy = await opened(copy.url());
+	await expect(ofCopy.getByRole("status")).toContainText("independent copy");
+	const left = await opened(`/notebook?draft=${original}`);
+	await expect(left.getByLabel("Edit command").nth(1)).toHaveText("peer=server");
+	await expect(left.locator(".notice")).toBeEmpty();
+	await expect(left).toHaveURL(new RegExp(`draft=${original}`));
+});
 
 test("failed local saves retain an exportable document", async ({ page }) => {
 	await page.addInitScript(() => {
