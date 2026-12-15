@@ -263,7 +263,6 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		const actions = el("div", "actions");
 		if (c.session) actions.append(button("›_", `Open ${c.session}`, () => a.terminal(live() ?? c), "extra-actions"));
 		actions.append(target, more);
-		more.classList.add("extra-actions");
 		command.append(play, code, actions);
 		section.append(command, result);
 		root.append(section);
