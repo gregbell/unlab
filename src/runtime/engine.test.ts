@@ -91,6 +91,7 @@ function fakeVms() {
 			link: (target) => sent.push(["link", target]),
 			checkpoint: (copy) => sent.push(["checkpoint", copy]),
 			writeFile: (id, file) => sent.push(["writeFile", id, file]),
+			removeFile: (path) => sent.push(["removeFile", path]),
 			deliver: (nic, frame) => sent.push(["deliver", nic, frame]),
 			stop(how) {
 				vm.stops.push(how);
@@ -1462,6 +1463,22 @@ describe("block", () => {
 		await expect(staged.done).rejects.toThrow("No.");
 		expect(staged.submitted()).toBe(0);
 		expect(vm.sent.filter(([kind]) => kind === "write")).toEqual([]);
+	});
+
+	test("takes a cell cancelled while it is staged back out of the guest, and types nothing", async () => {
+		const t = setup();
+		const vm = t.atPrompt(1);
+		const cancel = new AbortController();
+		const done = t.engine.block({ session: "node1:console", body: "true", language: "sh", signal: cancel.signal });
+		const [, id, file] = vm.sent.find(([kind]) => kind === "writeFile") as [string, number, GuestFile];
+		cancel.abort(new Error("Cancelled"));
+		await expect(done).rejects.toThrow("Cancelled");
+		vm.sink.wrote(vm.ref, id, { kind: "written", path: file.path, owner: "user:user", mode: "600" });
+		await settle();
+		expect(vm.sent.slice(-2)).toEqual([
+			["writeFile", id, file],
+			["removeFile", file.path],
+		]);
 	});
 
 	test("says that nothing ran when a Bash cell finds another shell", async () => {

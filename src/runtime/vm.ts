@@ -76,6 +76,8 @@ export interface Vm {
 	checkpoint(copy: DiskCopy): void;
 	/** Put a file in the guest. Files are written in the order they were given. */
 	writeFile(id: number, file: GuestFile): void;
+	/** Take a file out of the guest, once every file given before it is written. */
+	removeFile(path: string): void;
 	/**
 	 * Stop the guest as `how` says, then drop its thread. Every call returns the
 	 * same promise, and `drop` hurries one that waits. It resolves with whether
@@ -289,6 +291,9 @@ export function startVm(boot: VmBoot, sink: VmSink, deps: VmDeps): Vm {
 		},
 		writeFile(id, file) {
 			post({ type: "write", id, name: identity.name, file });
+		},
+		removeFile(path) {
+			post({ type: "remove", path });
 		},
 		stop(how) {
 			const first = !stopped;

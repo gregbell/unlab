@@ -335,6 +335,7 @@ test.skipIf(!manifest?.distros.some((d) => d.name === "debian"))(
 				await expect(unsent).rejects.toThrow("Cancelled");
 				expect(await cell("echo recovered")).toBe("recovered");
 				expect(screen.readText()).not.toContain("unsent");
+				expect(await cell("ls -a /tmp")).not.toContain(".unlab-");
 			}
 		} finally {
 			engine.dispose();

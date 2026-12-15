@@ -770,6 +770,8 @@ export function createEngine(deps: EngineDeps): Engine {
 					}
 				},
 				fail(reason) {
+					// Never sourced, the file never removes itself, and the guest may still be writing it.
+					if (!sent && s.injection === job) entry.vm.removeFile(path);
 					over();
 					reject(reason);
 				},
