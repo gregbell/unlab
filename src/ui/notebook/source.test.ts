@@ -105,3 +105,28 @@ test("what a caller does with the cells leaves the next parse alone", () => {
 	}).toThrow(TypeError);
 	expect(parseNotebook(source).map((c) => [c.start, c.end, c.code])).toEqual([[7, 22, "ls"]]);
 });
+test.each(["<!-- note -->\n ", "<!-- note -->\r\n\t", "<div>\n</div>\n ", "- item\nlazy ", "1. item\n\tmore\t"])(
+	"a notebook ending in %j still has its cells",
+	(end) => {
+		expect(parseNotebook(`\`\`\`unlab\nls\n\`\`\`\n\n${end}`).map((c) => [c.kind, c.code])).toEqual([["run", "ls"]]);
+	},
+);
+test("any Markdown has its cells located", () => {
+	const line = fc.constantFrom(
+		...["", " ", "\t", "a", "a ", "# h", "<!-- c -->", "<!--", "-->", "<div>", "</div>", "<?x?>", "<pre>"],
+		...["[a]: /u", "[a]:", "/u 'title'", "```", "```unlab", "~~~", "    code", "\tcode", "> q", "- i", "1. i"],
+		...["---", "===", "| a |", "| - |", "  - n"],
+	);
+	fc.assert(
+		fc.property(
+			fc.array(line, { maxLength: 8 }),
+			fc.constantFrom("\n", "\r\n"),
+			fc.constantFrom("", " ", "\t"),
+			(lines, eol, end) => {
+				const source = lines.join(eol) + end;
+				for (const cell of parseNotebook(source))
+					expect(source.slice(cell.body.start, cell.body.end).replaceAll("\r\n", "\n")).toBe(cell.code);
+			},
+		),
+	);
+});

@@ -16,7 +16,17 @@ export interface Cell extends Range {
 	session?: SessionId;
 	diagnostic?: string;
 }
-const markdown = new Marked();
+const markdown = new Marked({
+	extensions: [
+		{
+			// marked folds a one-character space token into the block before it as a newline, which is that character
+			// everywhere but at the end, where a lone space or tab would turn into a newline the source lacks.
+			name: "end",
+			level: "block",
+			tokenizer: (src) => (/^[ \t]+$/.test(src) ? { type: "space", raw: src } : undefined),
+		},
+	],
+});
 interface Lexed {
 	source: string;
 	/** The source without a byte order mark, and with every line break as one newline. */
