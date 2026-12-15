@@ -21,5 +21,6 @@ export type {
 	ShellRequest,
 } from "./notebook/lab.ts";
 export type { Execution, LinesOutcome, Settling, ShellOutcome } from "./notebook/outcome.ts";
+export type { RunRecord } from "./notebook/results.ts";
 export type { Cell } from "./notebook/source.ts";
 export const notebookEditor = () => import("./notebook/index.ts");

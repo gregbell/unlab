@@ -1,9 +1,10 @@
 import type { CaptureRow, CaptureView } from "../../capture/index.ts";
-import { addressOf, type HueNo, heldPorts, machineList, PORTS, type SessionId } from "../../model/index.ts";
+import { addressOf, heldPorts, machineList, PORTS, type SessionId } from "../../model/index.ts";
 import { ip4str } from "../../net/index.ts";
 import { button, el } from "./dom.ts";
 import { hueStyle } from "./hue.ts";
 import type { NotebookLab } from "./lab.ts";
+import type { TopologyDevice, TopologySnapshot } from "./results.ts";
 
 export function topology(lab: NotebookLab) {
 	return machineList(lab.store.state)
@@ -137,28 +138,41 @@ export function floatingTools(layer: HTMLElement, tell: (text: string) => void) 
 	};
 }
 
-/** One row per live switch. Names and addresses come from the lab, including
+/** The network of a lab as it is now. Names and addresses come from the lab, including
  * machines whose address is not the default one for their number. */
-export function networkFigure(lab: NotebookLab) {
-	const figure = el("figure", "network");
+export function topologySnapshot(lab: NotebookLab): TopologySnapshot {
 	const state = lab.store.state;
-	figure.setAttribute("aria-label", topology(lab));
-	for (const name of state.switches) {
-		const ports = heldPorts(state, name);
+	return {
+		text: topology(lab),
+		rows: state.switches.map((name) => {
+			const ports = heldPorts(state, name);
+			const devices = ports.map((p): TopologyDevice => {
+				if (!("machine" in p)) return { name: p.far.switch, label: `Port ${p.far.port}`, hue: null };
+				const ip = addressOf(p.machine);
+				return { name: p.machine.name, label: ip ? ip4str(ip.ip) : "No address", hue: p.machine.hue };
+			});
+			devices.splice(Math.floor(devices.length / 2), 0, {
+				name,
+				label: `${ports.length} of ${PORTS.length} ports`,
+				hue: null,
+			});
+			return devices;
+		}),
+	};
+}
+/** One row per live switch. */
+export function networkFigure(snapshot: TopologySnapshot) {
+	const figure = el("figure", "network");
+	figure.setAttribute("aria-label", snapshot.text);
+	for (const devices of snapshot.rows) {
 		const row = el("div", "network-row");
-		const devices = ports.map((p) => {
-			if (!("machine" in p)) return device(p.far.switch, `Port ${p.far.port}`);
-			const ip = addressOf(p.machine);
-			return device(p.machine.name, ip ? ip4str(ip.ip) : "No address", p.machine.hue);
-		});
-		devices.splice(Math.floor(devices.length / 2), 0, device(name, `${ports.length} of ${PORTS.length} ports`));
-		row.append(...devices);
+		row.append(...devices.map(device));
 		figure.append(row);
 	}
 	return figure;
 }
-/** A machine in its identity hue, or a switch when no hue is given. */
-function device(name: string, label: string, hue: HueNo | null = null) {
+/** A machine in its identity hue, or a switch when it has none. */
+function device({ name, label, hue }: TopologyDevice) {
 	const node = el("div", "device");
 	const identity = hueStyle(hue);
 	if (identity) node.style.color = identity;

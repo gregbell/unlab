@@ -2,7 +2,7 @@ import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-sans/700.css";
-import { type MachineName, machineList, parseSessionId, type SessionId } from "./model/index.ts";
+import { type MachineName, machineList, parseSessionId } from "./model/index.ts";
 import {
 	type Attendant,
 	button,
@@ -10,35 +10,17 @@ import {
 	type CellId,
 	type Draft,
 	download,
-	type Execution,
 	el,
 	type KeyedCell,
-	type LabId,
 	menu,
 	type NotebookDocument,
 	type NotebookLab,
 	type NotebookServices,
 	notebookEditor,
+	type RunRecord,
 	type Settling,
 } from "./ui/index.ts";
 
-interface Result {
-	previous?: Result;
-	session?: SessionId;
-	target: string;
-	generation?: string;
-	gone?: boolean;
-	historical?: boolean;
-	number: number;
-	source: string;
-	output: string;
-	execution: Execution;
-	start: number;
-	end: number;
-	lab: LabId;
-	controller?: AbortController;
-	figure?: HTMLElement;
-}
 /** Stop waiting once the signal aborts. The work goes on and settles by itself. */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal) {
 	return new Promise<T>((resolve, reject) => {
@@ -58,14 +40,13 @@ export async function openNotebook({ labs }: NotebookServices) {
 		saveDraft,
 		title,
 		createDocument,
+		createResultBook,
+		drawResult,
 		editor,
 		executeCell,
 		floatingTools,
-		networkFigure,
-		resultText,
-		isLive,
 		outputOf,
-		step,
+		topologySnapshot,
 	} = await notebookEditor();
 	document.title = "Notebook · unLAB";
 	const root = el("div", "unlab-notebook"),
@@ -90,11 +71,12 @@ export async function openNotebook({ labs }: NotebookServices) {
 		opening: Promise<NotebookLab> | undefined;
 	let doc: NotebookDocument;
 	let view: ReturnType<typeof editor>;
-	// A result belongs to its cell wherever the cell goes. One whose cell was deleted stays here unseen, for Undo.
-	const results = new Map<CellId, Result>();
+	// A result belongs to its cell wherever the cell goes. One whose cell was deleted stays in the book unseen, for Undo.
+	const book = createResultBook();
 	const slots = new Map<CellId, HTMLElement>();
+	// The marks that each result was last drawn with, to tell when one has to be drawn again.
+	const marked = new Map<CellId, string>();
 	let batch: AbortController | undefined, verify: AbortController | undefined;
-	let runNumber = 0;
 	let edits = 0;
 	let dirty = false,
 		timer = 0,
@@ -264,74 +246,51 @@ export async function openNotebook({ labs }: NotebookServices) {
 		timer = window.setTimeout(flush, 250);
 		update();
 	}
-	function drawResult(node: HTMLElement, c: KeyedCell) {
-		slots.set(c.id, node);
-		node.replaceChildren();
-		const r = results.get(c.id);
-		if (!r) return;
-		const stale = r.source !== doc.text(c.id);
-		const line = el("div", "result");
-		const { lines, details } = resultText(r, {
-			edited: stale,
-			sessionGone: Boolean(r.gone),
-			earlierState: Boolean(r.historical) || r.lab !== lab?.id,
+	/** The marks on a result. None is kept with it: each is read from the document and the lab as they are. */
+	function flagsOf(run: RunRecord) {
+		const { session, generation } = run;
+		const here = lab?.id === run.lab ? lab : undefined;
+		return {
+			edited: run.source !== doc.text(run.cell),
+			sessionGone: Boolean(here && session && generation && generation !== here.shellGeneration(session)),
+			earlierState: run.earlierState || !here,
+		};
+	}
+	function showResult(node: HTMLElement, { id }: KeyedCell) {
+		slots.set(id, node);
+		const result = book.get(id);
+		if (!result) {
+			marked.delete(id);
+			node.replaceChildren();
+			return;
+		}
+		const flags = flagsOf(result.latest);
+		marked.set(id, JSON.stringify(flags));
+		drawResult(node, result, flags, {
+			tell,
+			copy,
+			// During Run all, stopping the cell that runs stops the replay.
+			interrupt: () => (batch ? batch.abort() : book.stop(id)),
+			packets(run) {
+				if (lab && run.lab === lab.id)
+					tools.show(lab, `Packets · ${run.start.toFixed(0)} ms`, undefined, [run.start, run.end]);
+				else tell("This capture has expired.");
+			},
+			clear: () => book.clear(id),
 		});
-		const passed = r.execution.kind === "passed";
-		const live = isLive(r.execution);
-		const interrupting = r.execution.kind === "interrupting";
-		const detail = button(
-			passed ? "✓" : live ? "■" : "!",
-			interrupting ? "Interrupt sent" : live ? "Interrupt" : "Run details",
-			() => (live ? r.controller?.abort() : tell(details)),
-			passed ? "good" : "error",
-		);
-		detail.disabled = interrupting;
-		const output = el("pre", "", lines.join("\n"));
-		const extras = button("•••", "Result actions", () => {
-			const { previous } = r;
-			menu(extras, {
-				"Submitted source": () => tell(r.source),
-				...(previous
-					? {
-							"Previous run": () =>
-								tell(
-									[
-										resultText(previous, { edited: false, sessionGone: false, earlierState: false }).details,
-										previous.source,
-										previous.output,
-									].join("\n"),
-								),
-						}
-					: {}),
-				"Copy output": () => copy(r.output),
-				"Show packets": () => {
-					if (lab && r.lab === lab.id)
-						tools.show(lab, `Packets · ${r.start.toFixed(0)} ms`, undefined, [r.start, r.end]);
-					else tell("This capture has expired.");
-				},
-				Collapse: () => {
-					output.hidden = !output.hidden;
-				},
-				Clear: () => {
-					if (!r.controller) {
-						results.delete(c.id);
-						node.replaceChildren();
-					}
-				},
-			});
-		});
-		if (r.figure && !stale) {
-			const summary = el("details");
-			summary.append(el("summary", "", "Command output"), output);
-			line.append(detail, summary, extras);
-			node.append(r.figure);
-		} else line.append(detail, output, extras);
-		node.append(line);
 	}
 	function refresh(id: CellId) {
 		const node = slots.get(id),
 			cell = doc.cell(id);
-		if (node && cell) drawResult(node, cell);
+		if (node && cell) showResult(node, cell);
+	}
+	book.subscribe(refresh);
+	/** Draws again the results whose marks are no longer the ones they were drawn with. */
+	function remark() {
+		for (const id of slots.keys()) {
+			const result = book.get(id);
+			if (result && JSON.stringify(flagsOf(result.latest)) !== marked.get(id)) refresh(id);
+		}
 	}
 	function render() {
 		slots.clear();
@@ -353,15 +312,13 @@ export async function openNotebook({ labs }: NotebookServices) {
 					error(e);
 				}
 			},
-			result: drawResult,
+			result: showResult,
 		});
 		update();
 	}
 	async function reset() {
 		batch?.abort();
-		results.clear();
-		for (const id of [...slots.keys()]) refresh(id);
-		runNumber = 0;
+		book.reset();
 		for (const run of manualRuns) run.abort();
 
 		tools.clear();
@@ -381,7 +338,6 @@ export async function openNotebook({ labs }: NotebookServices) {
 		await reset();
 		unlock?.();
 		unlock = undefined;
-		results.clear();
 		verification.hidden = true;
 		reportText.textContent = "";
 		tell("");
@@ -549,25 +505,8 @@ export async function openNotebook({ labs }: NotebookServices) {
 	/** Marks the results that a change to the lab may have left behind: all of them, or all but those above a cell. */
 	function markHistory(from?: CellId) {
 		const cells = doc.cells();
-		const above = new Set(
-			cells
-				.slice(
-					0,
-					from
-						? Math.max(
-								0,
-								cells.findIndex((c) => c.id === from),
-							)
-						: 0,
-				)
-				.map((c) => c.id),
-		);
-		for (const [id, r] of results) {
-			if (!above.has(id) && !r.historical) {
-				r.historical = true;
-				refresh(id);
-			}
-		}
+		const index = from ? cells.findIndex((c) => c.id === from) : 0;
+		book.markEarlier(new Set(cells.slice(0, Math.max(0, index)).map((c) => c.id)));
 	}
 	overlay.addEventListener(
 		"keydown",
@@ -585,41 +524,23 @@ export async function openNotebook({ labs }: NotebookServices) {
 	) {
 		const { id } = cell;
 		if (!batch) markHistory(cell.session ? id : undefined);
-		const previous = results.get(id);
-		if (previous) previous.previous = undefined;
-		const r: Result = {
-			number: ++runNumber,
-			session: cell.session,
-			previous,
+		const run = book.begin(id, {
 			lab: current.id,
-			target: cell.session ?? cell.info,
 			source: doc.source.slice(cell.start, cell.end),
-			execution: { kind: "preparing" },
-			output: "",
+			target: cell.session ?? cell.info,
+			session: cell.session,
 			start: current.now(),
-			end: 0,
-			controller,
-		};
-		results.set(id, r);
-		refresh(id);
-		const redraw = () => refresh(id);
-		const on = (event: Parameters<typeof step>[1]) => {
-			r.execution = step(r.execution, event);
-		};
-		const stop = () => {
-			on({ kind: "stop" });
-			redraw();
-		};
+		});
+		if (!run) return false;
+		const stop = () => run.stop();
+		if (controller.signal.aborted) stop();
 		controller.signal.addEventListener("abort", stop, { once: true });
 		try {
 			// The runner answers with an outcome. A rejection is a fault of its own, after which nothing is certain.
 			const event = await executeCell(current, cell, {
-				signal: controller.signal,
-				submitted: () => on({ kind: "submitted" }),
-				stream: (text) => {
-					r.output = text;
-					redraw();
-				},
+				signal: run.signal,
+				submitted: run.submitted,
+				stream: run.stream,
 				stillCurrent,
 				attendant,
 			}).catch(
@@ -628,48 +549,20 @@ export async function openNotebook({ labs }: NotebookServices) {
 					outcome: { kind: "lost", reason: e instanceof Error ? e.message : String(e) },
 				}),
 			);
-			on(event);
-			r.output = outputOf(event);
-			if (event.kind === "shell" && event.outcome.kind === "exited") r.generation = event.outcome.generation;
-			if (
+			const shows =
 				event.kind === "lines" &&
 				event.outcome.kind === "done" &&
-				cell.code.split("\n").some((l) => l.trim() === "topology")
-			)
-				r.figure = networkFigure(current);
-			return r.execution.kind === "passed";
+				cell.code.split("\n").some((l) => l.trim() === "topology");
+			return run.settle(event, current.now(), shows ? topologySnapshot(current) : undefined);
 		} finally {
 			controller.signal.removeEventListener("abort", stop);
-			r.end = current.now();
-			r.controller = undefined;
-			let remaining = 8 * 1024 * 1024;
-			for (const [other, entry] of [...results].sort((a, b) => b[1].start - a[1].start)) {
-				const length = new TextEncoder().encode(entry.output).length;
-				if (length > remaining) {
-					entry.output = "Output expired";
-					refresh(other);
-				} else remaining -= length;
-				if (entry.previous) {
-					const size = new TextEncoder().encode(entry.previous.output).length;
-					if (size > remaining) entry.previous.output = "Output expired";
-					else remaining -= size;
-				}
-			}
-			if (lab === current) {
-				for (const [other, old] of results) {
-					if (old.session && old.generation && !old.gone && old.generation !== current.shellGeneration(old.session)) {
-						old.gone = true;
-						refresh(other);
-					}
-				}
-			}
-			redraw();
+			remark();
 			update();
 		}
 	}
 	const manualRuns = new Set<AbortController>();
 	async function manual(c: KeyedCell, advance: boolean) {
-		if (batch || results.get(c.id)?.controller) return;
+		if (batch || book.live(c.id)) return;
 		const approved = draft;
 		if (!(await review([c], "Run cell")) || approved.source !== draft.source || approved.id !== draft.id) return;
 		const controller = new AbortController();
