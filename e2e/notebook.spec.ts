@@ -75,6 +75,11 @@ test("the Notebook opens at /notebook/ with its isolation and images", async ({ 
 		host.close();
 	}
 });
+const saved = (page: Page) =>
+	page.evaluate(() => {
+		const id = new URLSearchParams(location.search).get("draft");
+		return JSON.parse(localStorage.getItem(`unlab.notebook.v1.${id}`) ?? "null")?.source as string | undefined;
+	});
 test("create and reload a local Notebook", async ({ page }) => {
 	await page.goto("/notebook");
 	const prose = page.getByRole("textbox").first();
@@ -88,6 +93,31 @@ test("create and reload a local Notebook", async ({ page }) => {
 	await page.reload();
 	await expect(page.getByRole("heading", { name: "My network" })).toBeVisible();
 	await expect(page.getByLabel("Edit command")).toHaveText("spawn 1 debian --name client");
+});
+test("line breaks typed in a command or inserted into prose are saved", async ({ page }) => {
+	await open(page, "lines", "Intro\n\n```unlab\nhelp\n```\n\nAfter\n");
+	const code = page.getByLabel("Edit command");
+	await code.click();
+	await page.keyboard.press("End");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("ls");
+	await expect.poll(() => saved(page)).toBe("Intro\n\n```unlab\nhelp\nls\n```\n\nAfter\n");
+	await page.getByText("Intro").click();
+	await expect(code).toHaveText(/^help\nls$/);
+	await page.keyboard.press("Control+a");
+	await page.keyboard.insertText("One\n\nTwo\nThree");
+	await expect.poll(() => saved(page)).toContain("One\n\nTwo\nThree");
+
+	await page.goto("/notebook");
+	await expect(page.getByRole("textbox").first()).toBeFocused();
+	await page.keyboard.press("/");
+	await page.getByRole("button", { name: "Shell", exact: true }).click();
+	await page.keyboard.type("peer=server");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("echo $peer");
+	await expect.poll(() => saved(page)).toContain("```bash client\npeer=server\necho $peer\n```");
+	await page.reload();
+	await expect(page.getByLabel("Edit command")).toHaveText(/^peer=server\necho \$peer$/);
 });
 test("working run and Verify use independent Debian guests", async ({ page }) => {
 	page.on("dialog", (d) => d.accept());

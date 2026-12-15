@@ -3,6 +3,7 @@ import { Marked } from "marked";
 import { button, el, menu } from "./dom.ts";
 import { type Cell, fence, parseNotebook, type Range, splice } from "./source.ts";
 import { destination } from "./target.ts";
+import { read, shown } from "./text.ts";
 
 const markdown = new Marked({ renderer: { html: () => "", image: ({ text }) => text } });
 function renderProse(node: HTMLElement, text: string) {
@@ -120,10 +121,10 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			structure = parseNotebook(source)
 				.map((c) => c.kind)
 				.join();
-			area.textContent = current().replace(/\r\n/g, "\n");
+			area.textContent = shown(current().replace(/\r\n/g, "\n"));
 			area.classList.add("writing");
 		};
-		area.oninput = () => update(range, area.textContent.replace(/\r?\n/g, eol));
+		area.oninput = () => update(range, read(area).replace(/\r?\n/g, eol));
 		area.onblur = () => {
 			area.classList.remove("writing");
 			if (
@@ -173,11 +174,9 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		code.dataset.source = String(c.start);
 		code.contentEditable = "plaintext-only";
 		code.spellcheck = false;
-		code.textContent = c.code;
-		const highlight = () => {
-			const body = code.textContent;
+		const highlight = (body: string) => {
 			code.replaceChildren();
-			const words = body.split(/(\s+|[=;])/);
+			const words = shown(body).split(/(\s+|[=;])/);
 			let first = true;
 			for (const word of words) {
 				if (!word) continue;
@@ -203,8 +202,8 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 				first = word === ";";
 			}
 		};
-		code.onblur = highlight;
-		highlight();
+		code.onblur = () => highlight(read(code));
+		highlight(c.code);
 		code.setAttribute("aria-label", "Edit command");
 		code.setAttribute("role", "textbox");
 		const live = () => parseNotebook(source).find((x) => x.start === range.start);
@@ -221,9 +220,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			c.info,
 			"Edit destination",
 			() => {
-				destination(live()?.info ?? c.info, a.targets(), (value) =>
-					update(range, fence(value, code.textContent, eol), true),
-				);
+				destination(live()?.info ?? c.info, a.targets(), (value) => update(range, fence(value, read(code), eol), true));
 			},
 			"destination",
 		);
@@ -272,7 +269,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			if (updated) a.result(i, result, updated);
 		};
 		code.oninput = () => {
-			update(range, fence(c.info, code.textContent, eol));
+			update(range, fence(c.info, read(code), eol));
 			refresh();
 		};
 		code.onkeydown = (e) => {
