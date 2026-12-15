@@ -35,6 +35,8 @@ function stage(source: string, shell: (request: ShellRequest) => Promise<ShellOu
 		ran: [] as string[],
 		/** What a lab waits for before it opens. */
 		opening: Promise.resolve(),
+		/** What a lab waits for before it is discarded. */
+		disposing: Promise.resolve(),
 	};
 	const session = createWorkingSession({
 		labs: {
@@ -58,6 +60,7 @@ function stage(source: string, shell: (request: ShellRequest) => Promise<ShellOu
 						return { release: () => state.reserved-- };
 					},
 					async dispose() {
+						await stage.disposing;
 						state.disposed = true;
 					},
 				} as unknown as NotebookLab;
@@ -219,6 +222,23 @@ describe("a working session", () => {
 		expect(session.lab?.id).toBe("lab-2");
 		expect(doc.cells().map((cell) => book.get(cell.id)?.latest.lab)).toEqual(["lab-2", "lab-2", "lab-2"]);
 		expect(book.get(doc.cells()[0].id)?.latest.number).toBe(1);
+	});
+
+	it("holds the lab for a fresh replay while it discards the old one", async () => {
+		const { session, doc, stage: state, reviews, ran, opened } = stage(three);
+		await session.run(doc.cells()[0]);
+		const disposing = Promise.withResolvers<void>();
+		state.disposing = disposing.promise;
+		const replay = session.runAll({ fresh: true });
+		await settled();
+		expect(session.activity).toEqual({ kind: "replay", fresh: true });
+		expect(await session.run(doc.cells()[2])).toBe(false);
+		await session.runAll({ fresh: false });
+		expect(reviews.map((request) => request.scope)).toEqual(["Run cell", "Discard the working lab and run all"]);
+		disposing.resolve();
+		await replay;
+		expect(ran).toEqual(["one", "one", "two", "three"]);
+		expect(opened.map((lab) => lab.disposed)).toEqual([true, false]);
 	});
 
 	it("restarts by stopping every run, forgetting every result and discarding the lab", async () => {

@@ -112,8 +112,8 @@ export function createWorkingSession(deps: SessionDeps): WorkingSession {
 			notify();
 		}
 	}
-	async function restart() {
-		replay?.stop.abort();
+	/** Stops every run by hand, forgets every result and discards the lab. A replay is left to whoever started it. */
+	async function discard() {
 		book.reset();
 		for (const stop of manual) stop.abort();
 		deps.closing();
@@ -122,6 +122,10 @@ export function createWorkingSession(deps: SessionDeps): WorkingSession {
 		opening = undefined;
 		notify();
 		await previous?.dispose();
+	}
+	async function restart() {
+		replay?.stop.abort();
+		await discard();
 	}
 	return {
 		get lab() {
@@ -168,11 +172,12 @@ export function createWorkingSession(deps: SessionDeps): WorkingSession {
 			const current = () => doc.revision === plan.revision;
 			if (!current() || replay) return tell("Source changed during review. Run again.");
 			const stop = new AbortController();
+			// Held from here, so that no cell is run by hand in the lab it discards or the one it opens.
+			replay = { fresh, stop };
+			notify();
 			let release: (() => void) | undefined;
 			try {
-				if (fresh) await restart();
-				replay = { fresh, stop };
-				notify();
+				if (fresh) await discard();
 				const opened = await open();
 				// Typing in a terminal would change the lab under the replay.
 				const lease = opened.reserveInput();
