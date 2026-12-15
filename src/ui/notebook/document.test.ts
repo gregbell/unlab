@@ -201,6 +201,22 @@ describe("a document", () => {
 		expect(heard).toHaveLength(3);
 	});
 
+	it("opens another source with new cells, nothing to undo and a later revision", () => {
+		const doc = createDocument(notebook(fence("unlab", "one"), fence("unlab", "two")));
+		const before = ids(doc);
+		doc.apply({ kind: "delete", id: before[0] });
+		let heard = 0;
+		doc.subscribe(() => heard++);
+		const { revision } = doc;
+		doc.load("```unlab\r\nthree\r\n```");
+		expect(doc.cells().map((cell) => cell.code)).toEqual(["three"]);
+		expect(before).not.toContain(ids(doc)[0]);
+		expect(doc.eol).toBe("\r\n");
+		expect(doc.revision).toBeGreaterThan(revision);
+		expect(doc.undo()).toBe(false);
+		expect(heard).toBe(0);
+	});
+
 	it("keeps the line breaks it was opened with in a copy", () => {
 		const doc = createDocument("```unlab\r\nls\r\n```");
 		doc.apply({ kind: "duplicate", id: ids(doc)[0] });

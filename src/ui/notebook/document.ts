@@ -26,9 +26,9 @@ export type SourceEdit =
 
 export interface NotebookDocument {
 	readonly source: string;
-	/** The line break that the document was opened with. */
+	/** The line break that the source was opened with. */
 	readonly eol: string;
-	/** Goes up with every change, Undo included. */
+	/** Goes up with every change, Undo and the opening of another source included. */
 	readonly revision: number;
 	cells(): readonly KeyedCell[];
 	cell(id: CellId): KeyedCell | undefined;
@@ -38,6 +38,11 @@ export interface NotebookDocument {
 	apply(edit: SourceEdit): boolean;
 	/** Takes back the last step and gives every cell the id it had then. False when there is no step to take back. */
 	undo(): boolean;
+	/**
+	 * Opens another source in place of this one. Its cells are new and there is nothing to undo. Listeners are not
+	 * told: they hear of edits, and whoever opens a source draws it.
+	 */
+	load(source: string): void;
 	subscribe(listener: (change: { readonly structural: boolean }) => void): () => void;
 }
 
@@ -130,10 +135,15 @@ function difference(source: string, range: Readonly<Range>, text: string) {
 
 /** The one owner of a notebook's source, of the identity of its cells, and of what Undo restores. */
 export function createDocument(initial: string): NotebookDocument {
+	const opened = (text: string): Identities => ({
+		cells: parseNotebook(text).map((cell) => keyed(cell, mint())),
+		dormant: [],
+	});
+	const lineBreak = (text: string) => (text.includes("\r\n") ? "\r\n" : "\n");
 	let source = initial;
-	let identities: Identities = { cells: parseNotebook(source).map((cell) => keyed(cell, mint())), dormant: [] };
+	let identities = opened(source);
 	let revision = 0;
-	const eol = source.includes("\r\n") ? "\r\n" : "\n";
+	let eol = lineBreak(source);
 	const history: { readonly source: string; readonly ids: readonly CellId[]; readonly dormant: readonly Tracked[] }[] =
 		[];
 	const listeners = new Set<(change: { readonly structural: boolean }) => void>();
@@ -176,7 +186,9 @@ export function createDocument(initial: string): NotebookDocument {
 		get source() {
 			return source;
 		},
-		eol,
+		get eol() {
+			return eol;
+		},
 		get revision() {
 			return revision;
 		},
@@ -210,6 +222,13 @@ export function createDocument(initial: string): NotebookDocument {
 				true,
 			);
 			return true;
+		},
+		load(next) {
+			source = next;
+			identities = opened(next);
+			eol = lineBreak(next);
+			history.length = 0;
+			revision++;
 		},
 		subscribe(listener) {
 			listeners.add(listener);

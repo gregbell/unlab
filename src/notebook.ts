@@ -6,30 +6,19 @@ import { type MachineName, machineList, parseSessionId } from "./model/index.ts"
 import {
 	type Attendant,
 	button,
-	type Cell,
 	type CellId,
 	type Draft,
 	download,
 	el,
 	type KeyedCell,
 	menu,
-	type NotebookDocument,
-	type NotebookLab,
 	type NotebookServices,
 	notebookEditor,
+	type ReviewRequest,
 	type RunRecord,
-	type Settling,
+	type VerifyReport,
 } from "./ui/index.ts";
 
-/** Stop waiting once the signal aborts. The work goes on and settles by itself. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal) {
-	return new Promise<T>((resolve, reject) => {
-		const abort = () => reject(signal.reason);
-		if (signal.aborted) abort();
-		signal.addEventListener("abort", abort, { once: true });
-		void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-	});
-}
 export async function openNotebook({ labs }: NotebookServices) {
 	const {
 		drafts,
@@ -41,12 +30,14 @@ export async function openNotebook({ labs }: NotebookServices) {
 		title,
 		createDocument,
 		createResultBook,
+		createVerifier,
+		createWorkingSession,
 		drawResult,
 		editor,
-		executeCell,
 		floatingTools,
-		outputOf,
-		topologySnapshot,
+		reviewText,
+		verifySummary,
+		verifyText,
 	} = await notebookEditor();
 	document.title = "Notebook · unLAB";
 	const root = el("div", "unlab-notebook"),
@@ -66,18 +57,16 @@ export async function openNotebook({ labs }: NotebookServices) {
 	document.body.replaceChildren(root);
 	const downloads = el("div");
 	main.insertBefore(downloads, paper);
-	let draft = newDraft(),
-		lab: NotebookLab | undefined,
-		opening: Promise<NotebookLab> | undefined;
-	let doc: NotebookDocument;
+	let draft = newDraft();
+	const doc = createDocument(draft.source);
 	let view: ReturnType<typeof editor>;
 	// A result belongs to its cell wherever the cell goes. One whose cell was deleted stays in the book unseen, for Undo.
 	const book = createResultBook();
 	const slots = new Map<CellId, HTMLElement>();
 	// The marks that each result was last drawn with, to tell when one has to be drawn again.
 	const marked = new Map<CellId, string>();
-	let batch: AbortController | undefined, verify: AbortController | undefined;
-	let edits = 0;
+	// The Verify report on show.
+	let verified: VerifyReport | undefined;
 	let dirty = false,
 		timer = 0,
 		queue = Promise.resolve(),
@@ -117,14 +106,20 @@ export async function openNotebook({ labs }: NotebookServices) {
 		}
 	}
 	const file = button("Untitled", "File menu", files, "file");
-	const all = button("Run all", "Run all", () => (batch ? batch.abort() : void replay(false)), "accent");
+	const replaying = () => session.activity.kind === "replay";
+	const all = button(
+		"Run all",
+		"Run all",
+		() => (replaying() ? session.stopReplay() : void session.runAll({ fresh: false })),
+		"accent",
+	);
 	const machines = button("", "Machines", () => {
-		if (!lab) return;
-		const current = lab;
+		const current = session.lab;
+		if (!current) return;
 		menu(
 			machines,
 			Object.fromEntries(
-				Object.keys(lab.store.state.sessions).map((id) => [
+				Object.keys(current.store.state.sessions).map((id) => [
 					id,
 					() => tools.show(current, id, parseSessionId(id)?.session),
 				]),
@@ -187,14 +182,19 @@ export async function openNotebook({ labs }: NotebookServices) {
 		const filename = draft.origin.startsWith("File · ") ? draft.origin.slice(7) : title(draft.source);
 		file.textContent = `${filename}  ⌄`;
 		file.title = draft.origin || filename;
-		const count = lab ? machineList(lab.store.state).length : 0;
+		const count = session.lab ? machineList(session.lab.store.state).length : 0;
 		machines.hidden = !count;
 		machines.textContent = `● ${count} machine${count === 1 ? "" : "s"}`;
 		machines.className = "machines";
+		const batch = replaying();
 		all.classList.toggle("play", !batch);
 		all.hidden = !batch && !doc.cells().some((c) => c.kind === "run");
 		all.textContent = batch ? "■ Stop" : "Run all";
 		all.setAttribute("aria-label", batch ? "Stop" : "Run all");
+		// A replay runs the document as it was reviewed, so no other is opened under it.
+		file.disabled = batch;
+		if (batch) paper.setAttribute("aria-busy", "true");
+		else paper.removeAttribute("aria-busy");
 	}
 	function flush() {
 		clearTimeout(timer);
@@ -236,9 +236,6 @@ export async function openNotebook({ labs }: NotebookServices) {
 		return true;
 	}
 	function save(source: string) {
-		edits++;
-		if (!verification.hidden && !summary.textContent.includes("Earlier revision"))
-			summary.textContent += " · Earlier revision";
 		draft = { ...draft, source };
 		dirty = true;
 		status.textContent = "Saving…";
@@ -248,11 +245,12 @@ export async function openNotebook({ labs }: NotebookServices) {
 	}
 	/** The marks on a result. None is kept with it: each is read from the document and the lab as they are. */
 	function flagsOf(run: RunRecord) {
-		const { session, generation } = run;
+		const { session: shell, generation } = run;
+		const { lab } = session;
 		const here = lab?.id === run.lab ? lab : undefined;
 		return {
 			edited: run.source !== doc.text(run.cell),
-			sessionGone: Boolean(here && session && generation && generation !== here.shellGeneration(session)),
+			sessionGone: Boolean(here && shell && generation && generation !== here.shellGeneration(shell)),
 			earlierState: run.earlierState || !here,
 		};
 	}
@@ -269,9 +267,9 @@ export async function openNotebook({ labs }: NotebookServices) {
 		drawResult(node, result, flags, {
 			tell,
 			copy,
-			// During Run all, stopping the cell that runs stops the replay.
-			interrupt: () => (batch ? batch.abort() : book.stop(id)),
+			interrupt: () => session.interrupt(id),
 			packets(run) {
+				const { lab } = session;
 				if (lab && run.lab === lab.id)
 					tools.show(lab, `Packets · ${run.start.toFixed(0)} ms`, undefined, [run.start, run.end]);
 				else tell("This capture has expired.");
@@ -292,19 +290,22 @@ export async function openNotebook({ labs }: NotebookServices) {
 			if (result && JSON.stringify(flagsOf(result.latest)) !== marked.get(id)) refresh(id);
 		}
 	}
+	doc.subscribe(({ structural }) => {
+		// The editor draws every block again and fills these as it does.
+		if (structural) slots.clear();
+		save(doc.source);
+		if (verified) summary.textContent = verifySummary(verified, doc.source !== verified.plan.source);
+	});
+	/** Opens the draft in the editor. */
 	function render() {
 		slots.clear();
-		doc = createDocument(draft.source);
-		doc.subscribe(({ structural }) => {
-			// The editor draws every block again and fills these as it does.
-			if (structural) slots.clear();
-			save(doc.source);
-		});
+		doc.load(draft.source);
 		view = editor(paper, doc, {
-			targets: () => Object.keys(lab?.store.state.sessions ?? {}),
-			hue: (name) => lab?.store.state.machines[name as MachineName]?.hue ?? null,
+			targets: () => Object.keys(session.lab?.store.state.sessions ?? {}),
+			hue: (name) => session.lab?.store.state.machines[name as MachineName]?.hue ?? null,
 			run: (cell, advance) => void manual(cell, advance),
 			terminal: (cell) => {
+				const { lab } = session;
 				if (!cell.session || !lab) return tell("Start the target machine first.");
 				try {
 					tools.show(lab, cell.session, cell.session);
@@ -316,28 +317,15 @@ export async function openNotebook({ labs }: NotebookServices) {
 		});
 		update();
 	}
-	async function reset() {
-		batch?.abort();
-		book.reset();
-		for (const run of manualRuns) run.abort();
-
-		tools.clear();
-		downloads.replaceChildren();
-		const previous = lab ?? (await opening?.catch(() => undefined));
-		lab = undefined;
-		opening = undefined;
-		recolor();
-		await previous?.dispose();
-		update();
-	}
 	async function replace(next: Draft) {
-		if ((lab || dirty) && !confirm("Replace this document and discard its running machines?")) return;
+		if ((session.lab || dirty) && !confirm("Replace this document and discard its running machines?")) return;
 		await flush();
 		if (dirty && !confirm("Local save failed. Discard unsaved edits?")) return;
-		verify?.abort();
-		await reset();
+		verifier.cancel();
+		await session.restart();
 		unlock?.();
 		unlock = undefined;
+		verified = undefined;
 		verification.hidden = true;
 		reportText.textContent = "";
 		tell("");
@@ -396,8 +384,10 @@ export async function openNotebook({ labs }: NotebookServices) {
 		menu(file, actions);
 	}
 	function options() {
+		const batch = replaying();
+		const { lab } = session;
 		menu(more, {
-			[verify ? "Cancel Verify" : "Verify"]: () => (verify ? verify.abort() : replay(true)),
+			[verifier.running ? "Cancel Verify" : "Verify"]: () => (verifier.running ? verifier.cancel() : verify()),
 			"Export Markdown": () =>
 				download(`${title(draft.source)}.unlab.md`, "text/markdown", new TextEncoder().encode(draft.source)),
 			...(draft.origin.startsWith("https:")
@@ -420,29 +410,16 @@ export async function openNotebook({ labs }: NotebookServices) {
 				: {
 						"Restart lab": async () => {
 							if (confirm("Discard all machines, files and shell state?")) {
-								await reset();
+								await session.restart();
 								view.draw();
 							}
 						},
-						"Restart and run all": () => replay(false, true),
+						"Restart and run all": () => session.runAll({ fresh: true }),
 					}),
 		});
 	}
-	async function review(cells: readonly Cell[], scope: string) {
-		const imported = draft.origin;
-		if (!imported && lab && scope === "Run cell") return true;
-		const code = cells
-			.filter((c) => c.kind === "run")
-			.map((c) => `${c.info}\n${c.code}`)
-			.join("\n\n");
-		const ignored = cells.filter((c) => c.kind === "example").map((c) => c.info || "example");
-		const message = [
-			scope,
-			imported || "Local document",
-			"Machines can contact each other and use the package gateway. Reload discards guest files and shell state. CLI, SSH sharing and general forwarding are disabled.",
-			`${cells.filter((c) => c.kind === "run").length} runnable · Ignored: ${ignored.join(", ") || "none"}`,
-			code,
-		].join("\n\n");
+	async function review(request: ReviewRequest) {
+		const message = reviewText(request);
 		if (message.length < 1200) return confirm(message);
 		// Native confirmation text can be truncated. Keep long reviews fully scrollable.
 		const panel = el("dialog", "review");
@@ -461,32 +438,10 @@ export async function openNotebook({ labs }: NotebookServices) {
 		panel.showModal();
 		return answer.promise;
 	}
-	async function working() {
-		opening ??= labs
-			.open({
-				announce: tell,
-				download(name, mime, bytes) {
-					const save = button(`Download ${name}`, `Download ${name}`, () => {
-						download(name, mime, bytes);
-						save.remove();
-					});
-					downloads.append(save);
-				},
-			})
-			.then((opened) => {
-				opened.lifetime.addEventListener("abort", opened.store.subscribe(recolor), { once: true });
-				return opened;
-			})
-			.catch((e) => {
-				opening = undefined;
-				throw e;
-			});
-		lab = await opening;
-		return lab;
-	}
 	let colored = "";
 	/** Draws the machine names again when the lab gained or lost a machine. */
 	function recolor() {
+		const { lab } = session;
 		const now = lab
 			? machineList(lab.store.state)
 					.map((m) => `${m.name} ${m.hue}`)
@@ -498,231 +453,109 @@ export async function openNotebook({ labs }: NotebookServices) {
 	}
 	const attendant: Attendant = {
 		confirm: (question) => confirm(question),
-		show(session) {
-			if (lab) tools.show(lab, session ?? "Packets", session);
+		show(terminal) {
+			const { lab } = session;
+			if (lab) tools.show(lab, terminal ?? "Packets", terminal);
 		},
 	};
-	/** Marks the results that a change to the lab may have left behind: all of them, or all but those above a cell. */
-	function markHistory(from?: CellId) {
-		const cells = doc.cells();
-		const index = from ? cells.findIndex((c) => c.id === from) : 0;
-		book.markEarlier(new Set(cells.slice(0, Math.max(0, index)).map((c) => c.id)));
-	}
+	/** Settles what has yet to be saved. */
+	const saved = async () => {
+		if (dirty) await flush();
+		return draft.revision;
+	};
+	const session = createWorkingSession({
+		labs,
+		document: doc,
+		book,
+		review,
+		events: {
+			announce: tell,
+			download(name, mime, bytes) {
+				const save = button(`Download ${name}`, `Download ${name}`, () => {
+					download(name, mime, bytes);
+					save.remove();
+				});
+				downloads.append(save);
+			},
+		},
+		attendant,
+		origin: () => draft.origin,
+		tell,
+		saved,
+		closing() {
+			tools.clear();
+			downloads.replaceChildren();
+		},
+	});
+	// The lab whose machines the names are colored for.
+	let watched = session.lab;
+	let unwatch: (() => void) | undefined;
+	session.subscribe(() => {
+		if (session.lab !== watched) {
+			unwatch?.();
+			watched = session.lab;
+			unwatch = watched?.store.subscribe(recolor);
+			recolor();
+		}
+		remark();
+		update();
+	});
 	overlay.addEventListener(
 		"keydown",
 		(e) => {
-			// Run all holds terminal input, so an Enter then never reaches a shell.
-			if (!batch && e.key === "Enter" && (e.target as Element).closest(".terminal")) markHistory();
+			if (e.key === "Enter" && (e.target as Element).closest(".terminal")) session.typed();
 		},
 		true,
 	);
-	async function execute(
-		current: NotebookLab,
-		cell: KeyedCell,
-		controller: AbortController,
-		stillCurrent?: () => boolean,
-	) {
-		const { id } = cell;
-		if (!batch) markHistory(cell.session ? id : undefined);
-		const run = book.begin(id, {
-			lab: current.id,
-			source: doc.source.slice(cell.start, cell.end),
-			target: cell.session ?? cell.info,
-			session: cell.session,
-			start: current.now(),
-		});
-		if (!run) return false;
-		const stop = () => run.stop();
-		if (controller.signal.aborted) stop();
-		controller.signal.addEventListener("abort", stop, { once: true });
-		try {
-			// The runner answers with an outcome. A rejection is a fault of its own, after which nothing is certain.
-			const event = await executeCell(current, cell, {
-				signal: run.signal,
-				submitted: run.submitted,
-				stream: run.stream,
-				stillCurrent,
-				attendant,
-			}).catch(
-				(e: unknown): Settling => ({
-					kind: "shell",
-					outcome: { kind: "lost", reason: e instanceof Error ? e.message : String(e) },
-				}),
-			);
-			const shows =
-				event.kind === "lines" &&
-				event.outcome.kind === "done" &&
-				cell.code.split("\n").some((l) => l.trim() === "topology");
-			return run.settle(event, current.now(), shows ? topologySnapshot(current) : undefined);
-		} finally {
-			controller.signal.removeEventListener("abort", stop);
-			remark();
-			update();
-		}
+	/** Runs a cell, then moves on to the next when asked to and the cell passed. */
+	async function manual(cell: KeyedCell, advance: boolean) {
+		if (!(await session.run(cell)) || !advance) return;
+		const inputs = Array.from(paper.querySelectorAll<HTMLElement>(".command pre"));
+		const here = slots.get(cell.id)?.parentElement?.querySelector("pre");
+		const next =
+			inputs[(here ? inputs.indexOf(here) : -1) + 1] ??
+			paper.querySelector<HTMLElement>(".paragraph:last-child .prose");
+		next?.focus();
 	}
-	const manualRuns = new Set<AbortController>();
-	async function manual(c: KeyedCell, advance: boolean) {
-		if (batch || book.live(c.id)) return;
-		const approved = draft;
-		if (!(await review([c], "Run cell")) || approved.source !== draft.source || approved.id !== draft.id) return;
-		const controller = new AbortController();
-		manualRuns.add(controller);
-		const snapshot = draft.source;
-		try {
-			const current = await working();
-			if (controller.signal.aborted || current !== lab) return;
-			if (snapshot !== draft.source) return tell("Source changed. Run again.");
-			if ((await execute(current, c, controller)) && advance) {
-				const inputs = Array.from(paper.querySelectorAll<HTMLElement>(".command pre"));
-				const here = slots.get(c.id)?.parentElement?.querySelector("pre");
-				const next =
-					inputs[(here ? inputs.indexOf(here) : -1) + 1] ??
-					paper.querySelector<HTMLElement>(".paragraph:last-child .prose");
-				next?.focus();
-			}
-		} catch (e) {
-			error(e);
-		} finally {
-			manualRuns.delete(controller);
-		}
-	}
-	async function replay(clean: boolean, restart = false) {
-		if (clean ? verify : batch || manualRuns.size) return;
-		if (dirty) await flush();
-		const snapshot = draft.source,
-			revision = draft.revision,
-			reviewedEdits = edits;
-		const cells = doc.cells();
-		const bad = cells.find((c) => c.kind === "invalid");
-		if (bad) return tell(`Line ${bad.line} · ${bad.diagnostic}`);
-		const runs = cells.filter((cell) => cell.kind === "run");
-		if (!runs.length) return tell("Nothing to run");
-		if (
-			!(await review(
-				cells,
-				clean
-					? "Verify in a clean lab · 180 seconds per cell"
-					: restart
-						? "Discard the working lab and run all"
-						: "Run all in the working lab",
-			))
-		)
-			return;
-		const controller = new AbortController();
-		let current: NotebookLab | undefined;
-		if (reviewedEdits !== edits || (batch && !clean) || (verify && clean))
-			return tell("Source changed during review. Run again.");
-		const report: string[] = [];
-		let reportBytes = 0;
-		let release: (() => void) | undefined;
-		let passed = false;
-		let outcome = "";
-		const documentId = draft.id;
-		const started = performance.now();
-		const stop = button("Stop", "Stop verification", () => controller.abort());
-		try {
-			if (clean) {
-				verify = controller;
-				verification.hidden = true;
-			} else {
-				if (restart) await reset();
-				batch = controller;
-				file.disabled = true;
-				paper.setAttribute("aria-busy", "true");
-				update();
-			}
-			if (clean) {
-				const { kernel, unkernel, images } = await labs.environment();
-				controller.signal.throwIfAborted();
-				report.push(
-					`Revision ${revision} · ${runs.length} cells · unkernel ${unkernel} · ${kernel}\n${images.join(", ")}`,
-				);
-				current = await labs.open();
-			} else {
-				current = await working();
-				const lease = current.reserveInput();
-				if ("refused" in lease) throw new Error(lease.refused);
-				release = lease.release;
-			}
-			for (const [index, cell] of runs.entries()) {
-				controller.signal.throwIfAborted();
-				if (!clean && edits !== reviewedEdits) throw new Error("Source changed. Replay stopped.");
-				tell(`${clean ? "Verify" : "Run all"} · ${index + 1} of ${runs.length} · ${cell.info}`);
-				if (clean) notice.append(stop);
-				else if (cell.session) notice.append(" · For interactive input, stop and run the cell manually.");
-				if (clean) {
-					const deadline = AbortSignal.timeout(180000);
-					const signal = AbortSignal.any([controller.signal, deadline]);
-					const event = await untilAborted(executeCell(current, cell, { signal }), signal);
-					signal.throwIfAborted();
-					const { outcome } = event;
-					if (outcome.kind !== "exited" && outcome.kind !== "done") throw new Error(outputOf(event));
-					const exit = outcome.kind === "exited" ? outcome.exit : 0;
-					reportBytes += new TextEncoder().encode(outcome.output).length;
-					report.push(
-						`${cell.info} · exit ${exit}\n${reportBytes <= 8 * 1024 * 1024 ? outcome.output : "Output expired"}${outcome.kind === "exited" && outcome.truncated ? "\nOutput truncated" : ""}`,
-					);
-					if (exit !== 0) throw new Error(`Line ${cell.line} · exit ${exit}`);
-				} else if (
-					!(await untilAborted(
-						execute(current, cell, controller, () => reviewedEdits === edits),
-						controller.signal,
-					))
-				)
-					throw new Error(`Stopped at line ${cell.line}. Check the result below.`);
-			}
-			controller.signal.throwIfAborted();
-			passed = true;
-			if (!clean) tell(edits === reviewedEdits ? "Run all passed" : "Source changed. Replay stopped.");
-		} catch (e) {
-			outcome = controller.signal.aborted
-				? "Stopped"
-				: e instanceof DOMException && e.name === "TimeoutError"
-					? "Timed out after 180 seconds"
-					: e instanceof Error
-						? e.message
-						: String(e);
-			if (!clean) tell(outcome);
-		} finally {
-			if (clean) {
-				try {
-					await current?.dispose();
-				} catch (reason) {
-					passed = false;
-					outcome += ` Cleanup failed. ${String(reason)}`;
-				}
-				if (controller.signal.aborted) {
-					passed = false;
-					outcome ||= "Stopped";
-				}
-				verify = undefined;
-				if (documentId === draft.id) {
-					verification.hidden = false;
-					summary.textContent = `Verify · ${passed ? "Passed" : controller.signal.aborted ? "Cancelled" : "Failed"} · ${Math.round(performance.now() - started)} ms${draft.source === snapshot ? "" : " · Earlier revision"}`;
-					const heading = passed
-						? `Verify passed · revision ${revision} · ${runs.length} cells · ${Math.round(performance.now() - started)} ms`
-						: `Verify · ${outcome}`;
-					const text = `${heading}${draft.source === snapshot ? "" : " (earlier revision)"}\n${report.join("\n")}`;
-					reportText.textContent = text;
-					tell(text);
-				}
-			} else {
-				release?.();
-				batch = undefined;
-				file.disabled = false;
-				paper.removeAttribute("aria-busy");
-				update();
-			}
-		}
+	const stopVerify = button("Stop", "Stop verification", () => verifier.cancel());
+	const verifier = createVerifier({
+		labs,
+		document: doc,
+		review,
+		origin: () => draft.origin,
+		tell,
+		progress(text) {
+			tell(text);
+			notice.append(stopVerify);
+		},
+		saved,
+	});
+	verifier.subscribe(() => {
+		if (!verifier.running) return;
+		verified = undefined;
+		verification.hidden = true;
+	});
+	async function verify() {
+		const { id } = draft;
+		const report = await verifier.start();
+		// A report of a document that has since been replaced is of no use here.
+		if (!report || id !== draft.id) return;
+		const earlier = doc.source !== report.plan.source;
+		const text = verifyText(report, earlier);
+		verified = report;
+		verification.hidden = false;
+		summary.textContent = verifySummary(report, earlier);
+		reportText.textContent = text;
+		tell(text);
 	}
 	window.addEventListener("pagehide", () => {
 		incoming?.abort();
-		verify?.abort();
+		verifier.cancel();
 		unlock?.();
-		void reset();
+		void session.restart();
 	});
 	window.addEventListener("beforeunload", (e) => {
-		if (dirty || lab) {
+		if (dirty || session.lab) {
 			e.preventDefault();
 			e.returnValue = true;
 		}
