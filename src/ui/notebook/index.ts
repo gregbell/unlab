@@ -1,5 +1,6 @@
 import "./notebook.css";
 
+export * from "./document.ts";
 export * from "./draft.ts";
 export * from "./editor.ts";
 export * from "./execute.ts";

@@ -718,6 +718,65 @@ test("moving a pending command during replay prevents later submissions", async 
 	await expect(page.locator(".result")).toHaveCount(2);
 	await expect(page.locator(".result").last()).toContainText("waiting");
 });
+test("a cell moved while it runs takes its output with it and stays busy", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(
+		page,
+		"moving",
+		[
+			"```unlab\nspawn 1 debian --name client\n```",
+			"```bash client\necho started; sleep 6; echo middle; sleep 6; echo finished\n```",
+			"```bash client\necho other\n```",
+		].join("\n\n"),
+	);
+	await page.locator(".run").first().click();
+	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 60000 });
+	await page.locator(".run").nth(1).click();
+	await expect(page.locator(".feedback").nth(1)).toContainText("started", { timeout: 30000 });
+	await page.locator(".command").nth(1).hover();
+	await page.getByLabel("Cell actions").nth(1).click();
+	await page.getByText("Move down", { exact: true }).click();
+	const moved = page.locator(".feedback").nth(2);
+	const other = page.locator(".feedback").nth(1);
+	await expect(page.getByLabel("Edit command").nth(2)).toContainText("echo started");
+	await expect(moved).toContainText("started");
+	await expect(other).toBeEmpty();
+	// Output that arrives after the move is drawn where the cell now is, while it still runs.
+	await expect(moved.locator("pre")).toHaveText(/middle(?![\s\S]*finished)/, { timeout: 15000 });
+	await expect(other).toBeEmpty();
+	await page.locator(".run").nth(2).click();
+	await expect(moved).toContainText("finished", { timeout: 30000 });
+	await expect(other).toBeEmpty();
+	await moved.getByLabel("Run details").click();
+	await expect(page.getByRole("status")).toContainText("Run 2 ·");
+});
+test("a result stays with its cell when the document has a twin of it and gains a block", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "twins", ["Twins.", "```unlab\nls\n```", "```unlab\nls\n```"].join("\n\n"));
+	await page.locator(".run").nth(1).click();
+	await expect(page.locator(".feedback").nth(1).getByLabel("Run details")).toBeVisible({ timeout: 30000 });
+	await page.locator(".paragraph").first().hover();
+	await page.getByLabel("Insert block").first().click();
+	await page.getByRole("button", { name: "unLAB", exact: true }).click();
+	await expect(page.locator(".feedback")).toHaveCount(3);
+	await expect(page.locator(".feedback").nth(2).getByLabel("Run details")).toBeVisible();
+	await expect(page.locator(".result")).toHaveCount(1);
+});
+test("Undo brings a deleted cell back with its result", async ({ page }) => {
+	page.on("dialog", (d) => d.accept());
+	await open(page, "undelete", ["Keep.", "```unlab\nls\n```", "```unlab\nhelp\n```"].join("\n\n"));
+	await page.locator(".run").first().click();
+	await expect(page.getByLabel("Run details")).toBeVisible({ timeout: 30000 });
+	await page.locator(".command").first().hover();
+	await page.getByLabel("Cell actions").first().click();
+	await page.getByText("Delete", { exact: true }).click();
+	await expect(page.getByLabel("Edit command")).toHaveCount(1);
+	await expect(page.locator(".result")).toHaveCount(0);
+	await page.getByLabel("More options").click();
+	await page.getByRole("button", { name: "Undo", exact: true }).click();
+	await expect(page.getByLabel("Edit command")).toHaveCount(2);
+	await expect(page.locator(".feedback").first().getByLabel("Run details")).toBeVisible();
+});
 test("during Run all, More options watches and exports but leaves the lab and document alone", async ({ page }) => {
 	page.on("dialog", (d) => d.accept());
 	await open(page, "reproducible");

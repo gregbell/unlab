@@ -7,12 +7,15 @@ import {
 	type Attendant,
 	button,
 	type Cell,
+	type CellId,
 	type Draft,
 	download,
 	type Execution,
 	el,
+	type KeyedCell,
 	type LabId,
 	menu,
+	type NotebookDocument,
 	type NotebookLab,
 	type NotebookServices,
 	notebookEditor,
@@ -54,11 +57,11 @@ export async function openNotebook({ labs }: NotebookServices) {
 		readDraft,
 		saveDraft,
 		title,
+		createDocument,
 		editor,
 		executeCell,
 		floatingTools,
 		networkFigure,
-		parseNotebook,
 		resultText,
 		isLive,
 		outputOf,
@@ -85,9 +88,11 @@ export async function openNotebook({ labs }: NotebookServices) {
 	let draft = newDraft(),
 		lab: NotebookLab | undefined,
 		opening: Promise<NotebookLab> | undefined;
+	let doc: NotebookDocument;
 	let view: ReturnType<typeof editor>;
-	const results = new Map<number, Result>();
-	const slots = new Map<number, HTMLElement>();
+	// A result belongs to its cell wherever the cell goes. One whose cell was deleted stays here unseen, for Undo.
+	const results = new Map<CellId, Result>();
+	const slots = new Map<CellId, HTMLElement>();
 	let batch: AbortController | undefined, verify: AbortController | undefined;
 	let runNumber = 0;
 	let edits = 0;
@@ -205,7 +210,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 		machines.textContent = `● ${count} machine${count === 1 ? "" : "s"}`;
 		machines.className = "machines";
 		all.classList.toggle("play", !batch);
-		all.hidden = !batch && !parseNotebook(draft.source).some((c) => c.kind === "run");
+		all.hidden = !batch && !doc.cells().some((c) => c.kind === "run");
 		all.textContent = batch ? "■ Stop" : "Run all";
 		all.setAttribute("aria-label", batch ? "Stop" : "Run all");
 	}
@@ -259,12 +264,12 @@ export async function openNotebook({ labs }: NotebookServices) {
 		timer = window.setTimeout(flush, 250);
 		update();
 	}
-	function drawResult(i: number, node: HTMLElement, c: Cell) {
-		slots.set(i, node);
+	function drawResult(node: HTMLElement, c: KeyedCell) {
+		slots.set(c.id, node);
 		node.replaceChildren();
-		const r = results.get(i);
+		const r = results.get(c.id);
 		if (!r) return;
-		const stale = r.source !== draft.source.slice(c.start, c.end);
+		const stale = r.source !== doc.text(c.id);
 		const line = el("div", "result");
 		const { lines, details } = resultText(r, {
 			edited: stale,
@@ -309,7 +314,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 				},
 				Clear: () => {
 					if (!r.controller) {
-						results.delete(i);
+						results.delete(c.id);
 						node.replaceChildren();
 					}
 				},
@@ -323,30 +328,23 @@ export async function openNotebook({ labs }: NotebookServices) {
 		} else line.append(detail, output, extras);
 		node.append(line);
 	}
-	function refresh(i: number) {
-		const node = slots.get(i),
-			cell = parseNotebook(draft.source)[i];
-		if (node && cell) drawResult(i, node, cell);
+	function refresh(id: CellId) {
+		const node = slots.get(id),
+			cell = doc.cell(id);
+		if (node && cell) drawResult(node, cell);
 	}
 	function render() {
 		slots.clear();
-		view = editor(paper, draft.source, {
+		doc = createDocument(draft.source);
+		doc.subscribe(({ structural }) => {
+			// The editor draws every block again and fills these as it does.
+			if (structural) slots.clear();
+			save(doc.source);
+		});
+		view = editor(paper, doc, {
 			targets: () => Object.keys(lab?.store.state.sessions ?? {}),
 			hue: (name) => lab?.store.state.machines[name as MachineName]?.hue ?? null,
-			reconcile(before, after) {
-				const entries = [...results];
-				results.clear();
-				slots.clear();
-				for (const [index, result] of entries) {
-					const old = before[index];
-					if (!old) continue;
-					const matches = (cell: Cell) => cell.info === old.info && cell.code === old.code;
-					if (before.filter(matches).length !== 1 || after.filter(matches).length !== 1) continue;
-					results.set(after.findIndex(matches), result);
-				}
-			},
-			save,
-			run: (cell, i, advance) => void manual(cell, i, advance),
+			run: (cell, advance) => void manual(cell, advance),
 			terminal: (cell) => {
 				if (!cell.session || !lab) return tell("Start the target machine first.");
 				try {
@@ -356,16 +354,6 @@ export async function openNotebook({ labs }: NotebookServices) {
 				}
 			},
 			result: drawResult,
-			change: (from, to, copy) => {
-				const before = new Map(results);
-				results.clear();
-				for (const [i, r] of before) {
-					if (to === null) {
-						if (i !== from) results.set(i > from ? i - 1 : i, r);
-					} else if (copy) results.set(i >= to ? i + 1 : i, r);
-					else results.set(i === from ? to : i === to ? from : i, r);
-				}
-			},
 		});
 		update();
 	}
@@ -557,11 +545,26 @@ export async function openNotebook({ labs }: NotebookServices) {
 			if (lab) tools.show(lab, session ?? "Packets", session);
 		},
 	};
-	function markHistory(from: number) {
-		for (const [index, r] of results) {
-			if (index >= from && !r.historical) {
+	/** Marks the results that a change to the lab may have left behind: all of them, or all but those above a cell. */
+	function markHistory(from?: CellId) {
+		const cells = doc.cells();
+		const above = new Set(
+			cells
+				.slice(
+					0,
+					from
+						? Math.max(
+								0,
+								cells.findIndex((c) => c.id === from),
+							)
+						: 0,
+				)
+				.map((c) => c.id),
+		);
+		for (const [id, r] of results) {
+			if (!above.has(id) && !r.historical) {
 				r.historical = true;
-				refresh(index);
+				refresh(id);
 			}
 		}
 	}
@@ -569,19 +572,19 @@ export async function openNotebook({ labs }: NotebookServices) {
 		"keydown",
 		(e) => {
 			// Run all holds terminal input, so an Enter then never reaches a shell.
-			if (!batch && e.key === "Enter" && (e.target as Element).closest(".terminal")) markHistory(0);
+			if (!batch && e.key === "Enter" && (e.target as Element).closest(".terminal")) markHistory();
 		},
 		true,
 	);
 	async function execute(
 		current: NotebookLab,
-		cell: Cell,
-		i: number,
+		cell: KeyedCell,
 		controller: AbortController,
 		stillCurrent?: () => boolean,
 	) {
-		if (!batch) markHistory(cell.session ? i : 0);
-		const previous = results.get(i);
+		const { id } = cell;
+		if (!batch) markHistory(cell.session ? id : undefined);
+		const previous = results.get(id);
 		if (previous) previous.previous = undefined;
 		const r: Result = {
 			number: ++runNumber,
@@ -589,19 +592,16 @@ export async function openNotebook({ labs }: NotebookServices) {
 			previous,
 			lab: current.id,
 			target: cell.session ?? cell.info,
-			source: draft.source.slice(cell.start, cell.end),
+			source: doc.source.slice(cell.start, cell.end),
 			execution: { kind: "preparing" },
 			output: "",
 			start: current.now(),
 			end: 0,
 			controller,
 		};
-		results.set(i, r);
-		refresh(i);
-		const redraw = () => {
-			const index = [...results].find(([, result]) => result === r)?.[0];
-			if (index !== undefined) refresh(index);
-		};
+		results.set(id, r);
+		refresh(id);
+		const redraw = () => refresh(id);
 		const on = (event: Parameters<typeof step>[1]) => {
 			r.execution = step(r.execution, event);
 		};
@@ -617,7 +617,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 				submitted: () => on({ kind: "submitted" }),
 				stream: (text) => {
 					r.output = text;
-					refresh(i);
+					redraw();
 				},
 				stillCurrent,
 				attendant,
@@ -642,11 +642,11 @@ export async function openNotebook({ labs }: NotebookServices) {
 			r.end = current.now();
 			r.controller = undefined;
 			let remaining = 8 * 1024 * 1024;
-			for (const [index, entry] of [...results].sort((a, b) => b[1].start - a[1].start)) {
+			for (const [other, entry] of [...results].sort((a, b) => b[1].start - a[1].start)) {
 				const length = new TextEncoder().encode(entry.output).length;
 				if (length > remaining) {
 					entry.output = "Output expired";
-					refresh(index);
+					refresh(other);
 				} else remaining -= length;
 				if (entry.previous) {
 					const size = new TextEncoder().encode(entry.previous.output).length;
@@ -655,10 +655,10 @@ export async function openNotebook({ labs }: NotebookServices) {
 				}
 			}
 			if (lab === current) {
-				for (const [index, old] of results) {
+				for (const [other, old] of results) {
 					if (old.session && old.generation && !old.gone && old.generation !== current.shellGeneration(old.session)) {
 						old.gone = true;
-						refresh(index);
+						refresh(other);
 					}
 				}
 			}
@@ -667,8 +667,8 @@ export async function openNotebook({ labs }: NotebookServices) {
 		}
 	}
 	const manualRuns = new Set<AbortController>();
-	async function manual(c: Cell, i: number, advance: boolean) {
-		if (batch || results.get(i)?.controller) return;
+	async function manual(c: KeyedCell, advance: boolean) {
+		if (batch || results.get(c.id)?.controller) return;
 		const approved = draft;
 		if (!(await review([c], "Run cell")) || approved.source !== draft.source || approved.id !== draft.id) return;
 		const controller = new AbortController();
@@ -678,9 +678,9 @@ export async function openNotebook({ labs }: NotebookServices) {
 			const current = await working();
 			if (controller.signal.aborted || current !== lab) return;
 			if (snapshot !== draft.source) return tell("Source changed. Run again.");
-			if ((await execute(current, c, i, controller)) && advance) {
+			if ((await execute(current, c, controller)) && advance) {
 				const inputs = Array.from(paper.querySelectorAll<HTMLElement>(".command pre"));
-				const here = slots.get(i)?.parentElement?.querySelector("pre");
+				const here = slots.get(c.id)?.parentElement?.querySelector("pre");
 				const next =
 					inputs[(here ? inputs.indexOf(here) : -1) + 1] ??
 					paper.querySelector<HTMLElement>(".paragraph:last-child .prose");
@@ -698,10 +698,10 @@ export async function openNotebook({ labs }: NotebookServices) {
 		const snapshot = draft.source,
 			revision = draft.revision,
 			reviewedEdits = edits;
-		const cells = parseNotebook(snapshot);
+		const cells = doc.cells();
 		const bad = cells.find((c) => c.kind === "invalid");
 		if (bad) return tell(`Line ${bad.line} · ${bad.diagnostic}`);
-		const runs = cells.map((cell, i) => ({ cell, i })).filter(({ cell }) => cell.kind === "run");
+		const runs = cells.filter((cell) => cell.kind === "run");
 		if (!runs.length) return tell("Nothing to run");
 		if (
 			!(await review(
@@ -750,7 +750,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 				if ("refused" in lease) throw new Error(lease.refused);
 				release = lease.release;
 			}
-			for (const [index, { cell, i }] of runs.entries()) {
+			for (const [index, cell] of runs.entries()) {
 				controller.signal.throwIfAborted();
 				if (!clean && edits !== reviewedEdits) throw new Error("Source changed. Replay stopped.");
 				tell(`${clean ? "Verify" : "Run all"} · ${index + 1} of ${runs.length} · ${cell.info}`);
@@ -771,7 +771,7 @@ export async function openNotebook({ labs }: NotebookServices) {
 					if (exit !== 0) throw new Error(`Line ${cell.line} · exit ${exit}`);
 				} else if (
 					!(await untilAborted(
-						execute(current, cell, i, controller, () => reviewedEdits === edits),
+						execute(current, cell, controller, () => reviewedEdits === edits),
 						controller.signal,
 					))
 				)

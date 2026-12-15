@@ -1,8 +1,9 @@
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
+import type { KeyedCell, NotebookDocument, SourceEdit } from "./document.ts";
 import { button, el, menu } from "./dom.ts";
 import { type HueOf, hueStyle } from "./hue.ts";
-import { type Cell, fence, parseNotebook, type Range, splice } from "./source.ts";
+import { type Cell, fence, type Range } from "./source.ts";
 import { destination } from "./target.ts";
 import { caret, point, read, select, shown } from "./text.ts";
 
@@ -45,28 +46,26 @@ function renderProse(node: HTMLElement, text: string, hueOf: HueOf) {
 }
 
 export interface EditorActions {
-	save: (source: string) => void;
 	targets: () => string[];
 	hue: HueOf;
-	reconcile: (before: readonly Cell[], after: readonly Cell[]) => void;
-	run: (cell: Cell, index: number, advance: boolean) => void;
+	run: (cell: KeyedCell, advance: boolean) => void;
 	terminal: (cell: Cell) => void;
-	result: (index: number, node: HTMLElement, cell: Cell) => void;
-	change: (from: number, to: number | null, copy: boolean) => void;
+	/** Draws what the page has to show under a cell. */
+	result: (node: HTMLElement, cell: KeyedCell) => void;
 }
-export function editor(root: HTMLElement, initial: string, a: EditorActions) {
-	let source = initial;
-	const history: string[] = [];
-	const eol = source.includes("\r\n") ? "\r\n" : "\n";
+/** Draws a document for editing. Every change it makes goes to the document as an edit. */
+export function editor(root: HTMLElement, doc: NotebookDocument, a: EditorActions) {
+	const { eol } = doc;
 	let ranges: Range[] = [];
-	// The area whose typing the last history entry precedes: Undo takes back a structural edit, or what was typed in
+	// The area that the document's last step of typing is in: Undo takes back a structural edit, or what was typed in
 	// one area since it took the focus, and never the changes made after it.
 	let typing: Range | undefined;
 	const rangeOf = new WeakMap<Element, Range>();
 	// What draws the machine names of each area that is on the page.
 	let colorings: (() => void)[] = [];
 	const kinds = () =>
-		parseNotebook(source)
+		doc
+			.cells()
 			.map((c) => c.kind)
 			.join();
 	// What a blur changes waits while a mouse button is down, as it also is during a tap. A click needs its press and
@@ -91,43 +90,35 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		// Dragging selected text ends with dragend and no mouseup.
 		for (const type of ["mouseup", "dragend"]) addEventListener(type, lift, { capture: true, signal: lifted.signal });
 	};
-	function update(range: Range, next: string, structural = false) {
-		const updated = splice(source, range, next);
-		if (source === updated) return;
-		if (structural || typing !== range) history.push(source);
+	function update(range: Range, text: string, structural = false) {
+		const length = doc.source.length;
+		const continues = !structural && typing === range;
+		if (!doc.apply({ kind: "splice", range, text, structural, continues })) return;
 		typing = structural ? undefined : range;
-		const before = parseNotebook(source),
-			after = parseNotebook(updated);
-		if (before.length !== after.length) a.reconcile(before, after);
-		const delta = updated.length - source.length;
+		const delta = doc.source.length - length;
 		for (const other of ranges.slice(ranges.indexOf(range) + 1)) {
 			other.start += delta;
 			other.end += delta;
 		}
 		range.end += delta;
-		source = updated;
-		a.save(source);
 		if (structural) draw();
 	}
+	function arrange(edit: Exclude<SourceEdit, { kind: "splice" }>) {
+		if (doc.apply(edit)) draw();
+	}
 	function undo() {
-		const previous = history.pop();
-		if (previous !== undefined) {
-			a.reconcile(parseNotebook(source), parseNotebook(previous));
-			source = previous;
-			a.save(source);
-			draw();
-		}
+		if (doc.undo()) draw();
 	}
 	function prose(start: number, end: number, prev: boolean, next: boolean) {
 		const range = { start, end };
 		ranges.push(range);
-		const gap = source.slice(start, end);
+		const gap = doc.source.slice(start, end);
 		// The line breaks beside a block stay out of the editable text, so typing at an edge never joins a fence line.
 		let head = prev ? (/^(?:\r?\n)+/.exec(gap)?.[0] ?? "") : "";
 		let tail = /(?:\r?\n)*$/.exec(gap.slice(head.length))?.[0] ?? "";
 		const area = el("div", "prose");
 		rangeOf.set(area, range);
-		const current = () => source.slice(range.start + head.length, range.end - tail.length).replace(/\r\n/g, "\n");
+		const current = () => doc.source.slice(range.start + head.length, range.end - tail.length).replace(/\r\n/g, "\n");
 		const write = (text: string, structural = false) => {
 			if (text && prev) head ||= eol + eol;
 			if (text && next) tail ||= eol + eol;
@@ -218,7 +209,7 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		wrap.append(plus, area);
 		root.append(wrap);
 	}
-	function command(c: Cell) {
+	function command(c: KeyedCell) {
 		const range = { start: c.start, end: c.end };
 		ranges.push(range);
 		const section = el("section", "execution");
@@ -260,18 +251,13 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		});
 		code.setAttribute("aria-label", "Edit command");
 		code.setAttribute("role", "textbox");
-		// Prose typed since the last redraw can add or remove cells, so the cell's place is read from the source.
-		const locate = () => {
-			const cells = parseNotebook(source);
-			const index = cells.findIndex((x) => x.start === range.start);
-			return { cells, index, cell: cells[index] };
-		};
-		const live = () => locate().cell;
+		// Prose typed since the last redraw can change this cell or take it away, so it is asked for by its id.
+		const live = () => doc.cell(c.id);
 		const run = (advance = false) => {
-			const { cell, index } = locate();
+			const cell = live();
 			if (cell?.kind === "run") {
 				code.focus({ preventScroll: true });
-				a.run(cell, index, advance);
+				a.run(cell, advance);
 			}
 		};
 		const play = button("", "Run cell", () => run(), "run");
@@ -285,34 +271,12 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		);
 		const result = el("div", "feedback");
 		const more = button("•••", "Cell actions", () => {
-			const move = (step: number | null, copy = false) => {
-				const { cells, index, cell: from } = locate();
-				const to = step === null ? null : index + step,
-					other = to !== null ? cells[to] : null;
-				if (!from || (!copy && to !== null && !other)) return;
-				const raw = source.slice(from.start, from.end);
-				let next = splice(source, from, copy ? raw + eol + eol + raw : "");
-				if (other && !copy) {
-					const [first, last] = from.start < other.start ? [from, other] : [other, from];
-					next =
-						source.slice(0, first.start) +
-						source.slice(last.start, last.end) +
-						source.slice(first.end, last.start) +
-						source.slice(first.start, first.end) +
-						source.slice(last.end);
-				}
-				history.push(source);
-				source = next;
-				a.change(index, to, copy);
-				a.save(source);
-				draw();
-			};
 			menu(more, {
 				"Open terminal": () => a.terminal(live() ?? c),
-				"Move up": () => move(-1),
-				"Move down": () => move(1),
-				Duplicate: () => move(1, true),
-				Delete: () => move(null),
+				"Move up": () => arrange({ kind: "move", id: c.id, by: -1 }),
+				"Move down": () => arrange({ kind: "move", id: c.id, by: 1 }),
+				Duplicate: () => arrange({ kind: "duplicate", id: c.id }),
+				Delete: () => arrange({ kind: "delete", id: c.id }),
 				Undo: undo,
 			});
 		});
@@ -323,9 +287,9 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		section.append(command, result);
 		root.append(section);
 		const refresh = () => {
-			const { cell, index } = locate();
+			const cell = live();
 			play.disabled = cell?.kind !== "run";
-			if (cell) a.result(index, result, cell);
+			if (cell) a.result(result, cell);
 		};
 		code.oninput = () => {
 			update(range, fence(c.info, read(code), eol));
@@ -350,10 +314,10 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		ranges = [];
 		colorings = [];
 		root.replaceChildren();
+		const { source } = doc;
 		let offset = source.startsWith("\ufeff") ? 1 : 0;
 		let prev = false;
-		const cells = parseNotebook(source);
-		for (const c of cells) {
+		for (const c of doc.cells()) {
 			if (c.kind === "example" && !c.diagnostic) continue;
 			if (c.diagnostic) {
 				prose(offset, c.end, prev, false);
@@ -374,7 +338,6 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 	return {
 		draw,
 		undo,
-		source: () => source,
 		/** Draws the machine names again, after the lab gained or lost a machine. */
 		recolor() {
 			for (const color of colorings) color();
