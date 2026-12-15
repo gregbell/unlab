@@ -82,49 +82,56 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 			draw();
 		}
 	}
-	function prose(start: number, end: number) {
+	function prose(start: number, end: number, prev: boolean, next: boolean) {
 		const range = { start, end };
 		ranges.push(range);
+		const gap = source.slice(start, end);
+		// The line breaks beside a block stay out of the editable text, so typing at an edge never joins a fence line.
+		let head = prev ? (/^(?:\r?\n)+/.exec(gap)?.[0] ?? "") : "";
+		let tail = /(?:\r?\n)*$/.exec(gap.slice(head.length))?.[0] ?? "";
 		const area = el("div", "prose");
-		const current = () => source.slice(range.start, range.end);
+		const current = () => source.slice(range.start + head.length, range.end - tail.length).replace(/\r\n/g, "\n");
+		const write = (text: string, structural = false) => {
+			if (text && prev) head ||= eol + eol;
+			if (text && (next || structural)) tail ||= eol + eol;
+			update(range, head + text.replace(/\n/g, eol) + tail, structural);
+		};
 		let structure = "";
 		const preview = () => renderProse(area, current());
 		area.contentEditable = "plaintext-only";
 		area.setAttribute("role", "textbox");
 		area.setAttribute("aria-label", "Write Markdown");
-		area.dataset.placeholder = start === 0 ? "Untitled" : "Type / to insert a command";
+		area.dataset.placeholder = prev ? "Type / to insert a command" : "Untitled";
 		preview();
 		function insert() {
 			const before = current();
 			const caret = document.getSelection();
-			const pos =
-				caret?.anchorNode?.parentNode === area
-					? area.textContent.slice(0, caret.anchorOffset).replaceAll("\n", eol).length
-					: before.length;
-			const add = (value: string) => {
-				const left = before.slice(0, pos);
-				const right = before.slice(pos);
-				update(range, left + (left || range.start > 0 ? eol + eol : "") + value + eol + eol + right, true);
-				const next = Array.from(root.querySelectorAll<HTMLElement>(".command pre")).find(
-					(n) => Number(n.dataset.source) >= start + left.length,
-				);
-				next?.focus();
+			const pos = caret?.anchorNode?.parentNode === area ? caret.anchorOffset : before.length;
+			const add = (block: string) => {
+				const left = before.slice(0, pos).replace(/\n+$/, "");
+				const right = before.slice(pos).replace(/^\n+/, "");
+				const lead = left && `${left}\n\n`;
+				write(lead + block + (right && `\n\n${right}`), true);
+				const at = range.start + head.length + lead.replace(/\n/g, eol).length;
+				Array.from(root.querySelectorAll<HTMLElement>(".command pre"))
+					.find((n) => Number(n.dataset.source) >= at)
+					?.focus();
 			};
 			menu(area, {
-				Shell: () => add(fence("bash client", "", eol)),
-				unLAB: () => add(fence("unlab", "", eol)),
+				Shell: () => add(fence("bash client", "")),
+				unLAB: () => add(fence("unlab", "")),
 				Heading: () => add("## Heading"),
-				"Code example": () => add(fence("text", "", eol)),
+				"Code example": () => add(fence("text", "")),
 			});
 		}
 		area.onfocus = () => {
 			structure = parseNotebook(source)
 				.map((c) => c.kind)
 				.join();
-			area.textContent = shown(current().replace(/\r\n/g, "\n"));
+			area.textContent = shown(current());
 			area.classList.add("writing");
 		};
-		area.oninput = () => update(range, read(area).replace(/\r?\n/g, eol));
+		area.oninput = () => write(read(area));
 		area.onblur = () => {
 			area.classList.remove("writing");
 			if (
@@ -284,20 +291,21 @@ export function editor(root: HTMLElement, initial: string, a: EditorActions) {
 		ranges = [];
 		root.replaceChildren();
 		let offset = source.startsWith("\ufeff") ? 1 : 0;
+		let prev = false;
 		const cells = parseNotebook(source);
 		for (const [i, c] of cells.entries()) {
-			if (c.kind === "invalid" || c.diagnostic) {
-				prose(offset, c.end);
+			if (c.kind === "example" && !c.diagnostic) continue;
+			if (c.diagnostic) {
+				prose(offset, c.end, prev, false);
 				root.append(el("div", "diagnostic", `Line ${c.line} · ${c.diagnostic}`));
-				offset = c.end;
-				continue;
+			} else {
+				prose(offset, c.start, prev, true);
+				command(c, i);
 			}
-			if (c.kind === "example") continue;
-			prose(offset, c.start);
-			command(c, i);
 			offset = c.end;
+			prev = true;
 		}
-		prose(offset, source.length);
+		prose(offset, source.length, prev, false);
 	}
 	draw();
 	return { draw, undo, source: () => source };

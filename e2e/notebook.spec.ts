@@ -119,6 +119,33 @@ test("line breaks typed in a command or inserted into prose are saved", async ({
 	await page.reload();
 	await expect(page.getByLabel("Edit command")).toHaveText(/^peer=server\necho \$peer$/);
 });
+test("typing at an edge of prose leaves the neighbouring commands intact", async ({ page }) => {
+	await open(page, "edges", "Intro\n\n```unlab\nhelp\n```\n```unlab\nls\n```\n\nAfter\n\n```bash all\nx\n```\n\nLast");
+	const prose = page.getByLabel("Write Markdown");
+	for (const [index, key, typed, expected] of [
+		[3, "Control+Home", "Y", "```bash all\nx\n```\n\nYLast"],
+		[2, "Control+Home", "X", "```\n\nXAfter\n\n```bash all\nx\n```\n\nYLast"],
+		[1, "Control+End", "between", "```\nbetween\n\n```unlab\nls\n```\n\nXAfter"],
+		[0, "Control+End", "abc", "Introabc\n\n```unlab\nhelp\n```\nbetween"],
+	] as const) {
+		await prose.nth(index).click();
+		await page.keyboard.press(key);
+		await page.keyboard.type(typed);
+		await expect.poll(() => saved(page)).toContain(expected);
+	}
+	await page.getByLabel("Edit command").first().click();
+	await expect(page.getByLabel("Edit command")).toHaveText(["help", "ls"]);
+	await expect(page.locator(".diagnostic")).toContainText("Choose one machine or session.");
+	await expect(prose.nth(0)).toHaveText("Introabc");
+	await expect(prose.nth(1)).toHaveText("between");
+	await expect(prose.nth(2)).toContainText("XAfter");
+	await expect(prose.nth(3)).toHaveText("YLast");
+
+	await open(page, "end", "```unlab\nhelp\n```");
+	await prose.last().click();
+	await page.keyboard.type("end");
+	await expect.poll(() => saved(page)).toBe("```unlab\nhelp\n```\n\nend");
+});
 test("working run and Verify use independent Debian guests", async ({ page }) => {
 	page.on("dialog", (d) => d.accept());
 	await open(page, "reproducible");
