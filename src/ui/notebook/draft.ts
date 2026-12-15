@@ -1,4 +1,5 @@
 import { rawUrl } from "../exercise/format.ts";
+import { blocks } from "./source.ts";
 
 const prefix = "unlab.notebook.v1.";
 const limit = 2 * 1024 * 1024;
@@ -32,8 +33,12 @@ export function drafts() {
 		})
 		.sort((a, b) => b.modified - a.modified);
 }
+/** The text of the first level-1 heading written with `#`. A `#` line in a code block is not one. */
 export function title(source: string) {
-	return /^#\s+([^\n]+)/m.exec(source)?.[1]?.trim() || "Untitled";
+	for (const token of blocks(source.replace(/^\ufeff/, "")))
+		if (token.type === "heading" && token.depth === 1 && token.raw.trimStart().startsWith("#"))
+			return token.text.trim() || "Untitled";
+	return "Untitled";
 }
 export async function saveDraft(draft: Draft) {
 	return navigator.locks.request(prefix + draft.id, () => {

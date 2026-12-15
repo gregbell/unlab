@@ -17,6 +17,8 @@ export interface Cell extends Range {
 	diagnostic?: string;
 }
 const markdown = new Marked();
+/** The top-level Markdown blocks of `text`. */
+export const blocks = (text: string) => markdown.lexer(text);
 export function parseNotebook(source: string) {
 	const positions: number[] = [];
 	const lines: number[] = [];
@@ -37,7 +39,7 @@ export function parseNotebook(source: string) {
 	const range = (a: number, b: number) => ({ start: positions[a], end: positions[b] });
 	const cells: Cell[] = [];
 	let offset = 0;
-	for (const token of markdown.lexer(text)) {
+	for (const token of blocks(text)) {
 		const raw = token.raw;
 		const at = offset;
 		if (!text.startsWith(raw, at)) throw new Error("Cannot safely locate Markdown source. Edit the raw text.");

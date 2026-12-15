@@ -452,6 +452,29 @@ test("an indented fence line typed in a command stays inside it", async ({ page 
 	await expect(page.getByLabel("Edit command")).toHaveText([/^echo hi\n {3}```$/, "help"]);
 	await expect(page.locator(".diagnostic")).toHaveCount(0);
 });
+test("the title comes from a heading and never from a comment in a command", async ({ page }) => {
+	await page.goto("/notebook");
+	await expect(page.getByRole("textbox").first()).toBeFocused();
+	await page.keyboard.type("Some prose");
+	await page.keyboard.press("Enter");
+	await page.keyboard.press("/");
+	await page.getByRole("button", { name: "Shell", exact: true }).click();
+	await page.keyboard.type("# set peer");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("peer=server");
+	await expect.poll(() => saved(page)).toBe("Some prose\n\n```bash client\n# set peer\npeer=server\n```\n\n");
+	const file = page.getByRole("button", { name: "File menu" });
+	await expect(file).toHaveText(/^Untitled/);
+	await page.getByLabel("More options").click();
+	const download = page.waitForEvent("download");
+	await page.getByRole("button", { name: "Export Markdown" }).click();
+	expect((await download).suggestedFilename()).toBe("Untitled.unlab.md");
+	await page.getByText("Some prose").click();
+	await page.keyboard.press("Control+Home");
+	await page.keyboard.type("# Lab one");
+	await page.keyboard.press("Enter");
+	await expect(file).toHaveText(/^Lab one/);
+});
 test("a second tab copies a draft without acquiring the desktop lock", async ({ context, page }) => {
 	await open(page, "reproducible");
 	const second = await context.newPage();
